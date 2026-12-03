@@ -68,6 +68,9 @@ describe.each(["flat", "pointy"] as const)("honeycomb on a %s hex grid", (orient
     const fills = ctx.log.filter((o) => o.op === "fill").map((o) => o.style);
     expect(fills).toHaveLength(cells.length);
     expect(new Set(fills).size).toBeGreaterThan(5);
+    cells.forEach((c, i) => {
+      expect(fills[i]).toBe(`hsl(${c.q! * 40 + c.s! * 20} 70% 50% / 1)`);
+    });
     const a = cells.findIndex((c) => c.q === 0 && c.s === 0);
     expect(fills[a]).toBe("hsl(0 70% 50% / 1)");
   });

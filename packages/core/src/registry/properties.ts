@@ -20,7 +20,7 @@ const DEFS: PropertyDef[] = [
   { name: "strokeAlpha", default: 1, min: 0, max: 1, unit: "0-1", description: "Opacity of the stroke. 0 draws no stroke." },
   {
     name: "strokeWidth", default: 0, min: 0, unit: "fraction of cell",
-    description: "Stroke thickness as a fraction of the cell's smaller side. 0 draws no stroke.",
+    description: "Stroke thickness as a fraction of the cell's size unit: the smaller side for square cells, the circumscribed diameter (fit) for hex cells. 0 draws no stroke.",
   },
   {
     name: "strokeAlign", default: 0, min: 0, max: 1, unit: "0-1",
@@ -28,7 +28,7 @@ const DEFS: PropertyDef[] = [
   },
   {
     name: "size", default: 1, min: 0, unit: "fraction of cell",
-    description: "Diameter of the shape's circumscribed circle as a fraction of the cell's smaller side. 1 fills the cell.",
+    description: "Diameter of the shape's circumscribed circle as a fraction of the cell's size unit: the smaller side for square cells, the circumscribed diameter (fit) for hex cells. 1 fills the cell; on hex cells a 6-sided polygon at size 1 fills the cell edge to edge.",
   },
   {
     name: "rotation", default: 0, unit: "radians",

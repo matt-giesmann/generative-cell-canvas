@@ -7,6 +7,7 @@ import {
 const SIZE = 600;
 const MIN_DIM = 1;
 const MAX_DIM = 100;
+const MAX_CANVAS_HEIGHT = 4000;
 
 type GridKindChoice = "square" | "hex-flat" | "hex-pointy";
 
@@ -84,12 +85,12 @@ const EXAMPLES: { label: string; grid: { kind: GridKindChoice; cols: number; row
 ];
 
 /** Parses a dimension input. Returns null for empty or non-numeric text, otherwise the value clamped to 1..100. */
-function parseDim(raw: string): { value: number; clamped: boolean } | null {
+function parseDim(raw: string): { value: number; clamped: boolean; rounded: boolean } | null {
   if (raw.trim() === "") return null;
   const n = Math.round(Number(raw));
   if (!Number.isFinite(n)) return null;
   const value = Math.min(MAX_DIM, Math.max(MIN_DIM, n));
-  return { value, clamped: value !== n };
+  return { value, clamped: value !== n, rounded: n !== Number(raw) };
 }
 
 function describeError(err: unknown): string {
@@ -145,14 +146,18 @@ export function App() {
       const warnings: string[] = [];
       if (cols.clamped) warnings.push(`columns limited to ${cols.value}`);
       if (rows.clamped) warnings.push(`rows limited to ${rows.value}`);
+      if (cols.rounded) warnings.push(`columns rounded to ${cols.value}`);
+      if (rows.rounded) warnings.push(`rows rounded to ${rows.value}`);
       const scene = evaluateScene(grid, spec, {
         seed: 1,
         onNonFinite: (layer, property, count, total) =>
           warnings.push(`layer ${layer + 1} ${property}: ${count} of ${total} cells were not finite numbers; the default is used there`),
       });
       // Resizing clears the canvas, so only do it once evaluation has succeeded.
-      canvas.width = SIZE;
-      canvas.height = Math.max(1, Math.round((SIZE * grid.height) / grid.width));
+      const scale = Math.min(SIZE / grid.width, MAX_CANVAS_HEIGHT / grid.height);
+      canvas.width = Math.max(1, Math.round(grid.width * scale));
+      canvas.height = Math.max(1, Math.round(grid.height * scale));
+      if (scale < SIZE / grid.width) warnings.push(`canvas height limited to ${MAX_CANVAS_HEIGHT} px; width reduced to ${canvas.width} px`);
       renderScene(ctx, grid, scene, canvas.width, canvas.height);
       setError(null);
       setWarning(warnings.length > 0 ? warnings.join("; ") : null);

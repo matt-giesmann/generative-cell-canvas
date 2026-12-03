@@ -98,7 +98,7 @@ Decided with the user on 2026-12-03.
 Status: Phase 2a built everything below on the square grid (registries, layers, geometry, renderer, hexagon-ring acceptance test, web scene JSON editor). Hex grid support was built in Phase 2b.
 
 - **Layers are real from the start.** A scene is a background plus a `layers` array; each layer is one shape with its own formula per property. Layers draw in array order, so a second shape can sit on top of the first with its own varying size, thickness and color. The web UI for editing several layers comes in Phase 3, but the engine, renderer and JSON already support any number of layers.
-- **Units are fractions of the cell.** `size` is the diameter of the shape's circumscribed circle as a fraction of the cell's smaller side (1 fills the cell). `strokeWidth` is a fraction of the same cell side. Presets therefore look the same at any grid or output size.
+- **Units are fractions of the cell.** `size` is the diameter of the shape's circumscribed circle as a fraction of the cell's smaller side (1 fills the cell). `strokeWidth` is a fraction of the same cell side. Presets therefore look the same at any grid or output size. On hex cells the unit is the cell's circumscribed diameter (`fit`), so a 6-sided polygon at `size 1` fills the cell (see "Phase 2b decisions").
 - **Stroke alignment is configurable, default inward.** `strokeAlign`: 0 grows the stroke inward from the shape outline (default), 0.5 is centered on the outline, 1 grows outward. Inward strokes are clamped so they never pass the shape center.
 - **Polygons are flat-top by default.** A regular polygon's first vertex points right, so 6 sides is a flat-top hexagon at `rotation` 0. `rotation` is in radians (consistent with `theta` and the trig functions); pointy-top hexagon is `rotation = pi / 6`.
 - **Color is separate channels.** Fill and stroke each have hue (degrees, wraps), saturation (0-1), lightness (0-1) and alpha (0-1) properties, each with its own formula. A ring is a polygon with a stroke and a different (or zero-alpha) fill; there is no separate ring shape.
@@ -237,7 +237,7 @@ Measured on Node 22.22.3 on the same machine, core compiled with tsc (commonjs) 
 - `u` and `v` measure from the extent, so staggered edge cells have slightly asymmetric values.
 - The web grid inputs clamp to 1..100.
 - The example select label stays on the last chosen example after manual edits.
-- A 1-column square grid makes a very tall canvas.
+- A 1-column square grid is very tall; the web page caps the canvas height at 4000 px and shrinks the width to keep the aspect (with a warning), because browsers fail on canvases above about 32767 px.
 
 **Phase 3 notes**
 - Grid settings (kind, orientation, cols, rows) belong in the Phase 4 preset format; the web grid controls are a stand-in to be replaced by the Phase 3 viewport controls.
