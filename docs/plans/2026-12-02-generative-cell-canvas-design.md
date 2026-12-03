@@ -77,7 +77,7 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 ## Phases
 
 1. Foundation: scaffold, formula engine, square grid, one layer and one property formula, Canvas 2D still image.
-2a. Cell model (square grid): property and shape registries, layers (multiple per cell, drawn in order), fill and stroke, background, shape renderer. Acceptance target: a hexagon ring in each cell whose size, ring thickness, ring color and inner color all vary per cell, plus a second shape layered on top. See "Phase 2 decisions".
+2a. (DONE 2026-12-03, branch phase-2a-cell-model; see "Phase 2a findings") Cell model (square grid): property and shape registries, layers (multiple per cell, drawn in order), fill and stroke, background, shape renderer. Acceptance target: a hexagon ring in each cell whose size, ring thickness, ring color and inner color all vary per cell, plus a second shape layered on top. See "Phase 2 decisions".
 2b. Hex grid: hex cells behind the `Grid` interface, `q`/`s` variables, grid-dependent built-in variables. Separate plan after 2a.
 3. Web UI: split pane, editor, sliders, viewport controls.
 4. Presets and export: preset manager, JSON import/export, test presets, PNG at any size, SVG with cap.
@@ -94,6 +94,8 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 ## Phase 2 decisions (cell model)
 
 Decided with the user on 2026-12-03.
+
+Status: Phase 2a built everything below on the square grid (registries, layers, geometry, renderer, hexagon-ring acceptance test, web scene JSON editor). Hex grid support is Phase 2b.
 
 - **Layers are real from the start.** A scene is a background plus a `layers` array; each layer is one shape with its own formula per property. Layers draw in array order, so a second shape can sit on top of the first with its own varying size, thickness and color. The web UI for editing several layers comes in Phase 3, but the engine, renderer and JSON already support any number of layers.
 - **Units are fractions of the cell.** `size` is the diameter of the shape's circumscribed circle as a fraction of the cell's smaller side (1 fills the cell). `strokeWidth` is a fraction of the same cell side. Presets therefore look the same at any grid or output size.
@@ -129,8 +131,8 @@ Decided with the user on 2026-12-03.
   - `expectGridContract` (in `packages/core/src/testing/gridContract.ts`) is a reusable test helper for the hex grid. It has no negative tests of its own yet.
   - Hex needs `neighbors(cell)` and an optional `Grid.kind`/orientation.
 - **Renderer:**
-  - The 1px neighbor overlap is only valid for opaque fills. With Phase 2 opacity, switch to shared-edge rounding (`Math.round(edge * scale)` for both neighbors) or an opaque base layer.
-  - Grow `Ctx2D` by adding `ShapeCtx2D extends Ctx2D` (strokeStyle, lineWidth, globalAlpha, path methods, save/restore/translate/rotate) with the same accessor pattern; do not widen `Ctx2D`.
+  - (Resolved in 2a: rectangles are gone, so the 1px overlap is moot.) The 1px neighbor overlap is only valid for opaque fills. With Phase 2 opacity, switch to shared-edge rounding (`Math.round(edge * scale)` for both neighbors) or an opaque base layer.
+  - (Done in 2a: `ShapeCtx2D extends Ctx2D`; `hsla` in `render/color.ts` replaces the shared colour helper.) Grow `Ctx2D` by adding `ShapeCtx2D extends Ctx2D` (strokeStyle, lineWidth, globalAlpha, path methods, save/restore/translate/rotate) with the same accessor pattern; do not widen `Ctx2D`.
   - Move the hard-coded `70% 50%` colour mapping into a shared `cellColor(values)` used by the Canvas renderer and the SVG writer.
   - For animation, profile `fillStyle` assignment in a browser, then consider integer hues, colour batching or ImageData.
 - **Public API** (`packages/core/src/index.ts`): `PROPERTY_DEFAULTS`, `FUNCTION_ARITY`, `createFunctions` and `CompileOptions.functions` are provisional (the Phase 2 registry will change them); `createNoise` and `MAX_CELLS` are stable. Consider `isolatedModules`/`verbatimModuleSyntax` in tsconfig.base.json, and a named `PipelineErrorKind` type.
@@ -142,6 +144,45 @@ Decided with the user on 2026-12-03.
   - Slider names are validated by the pipeline only (reserved: built-ins, `pi`, `e`, function names, prototype names, mathjs literal names such as `true`, `NaN`, `Infinity`, and `not`), while `compileFormula` trusts `opts.variables`. Phase 2's registry should derive reserved names from one source of truth.
   - `evaluateGrid` reports non-finite fallbacks only through the optional `onNonFinite` callback, so a CLI/MCP consumer will not see them unless it passes one; consider returning warnings in the result type.
   - Scope `x`/`y` are column/row, which needs a decision for hex before the preset format freezes.
+
+## Phase 2a findings (carry into 2b)
+
+Measured on Node 22.22, core compiled with tsc to a temp dir, two-layer hexagon-ring scene (HEXAGON_RING from `hexagonRing.test.ts`, seed 7), median of 8 runs after one warmup. The fake context only counts calls, so real Canvas cost is extra.
+
+| Grid | evaluateScene | renderScene (counting fake ctx) | ctx calls |
+|---|---|---|---|
+| 100x100 (10,000 cells) | 76 ms | 163 ms | 350,001 |
+| 250x250 (62,500 cells) | 415 ms | 1068 ms | 2,187,501 |
+
+About 35 context calls per cell for two layers. Not animation-ready: evaluateScene is about 6.6 us/cell (Phase 1's single-property noise formula was about 0.2 us/cell), so animation needs struct-of-arrays plus compile-once, and the renderer needs profiling in a real browser.
+
+**Deviations from the plan made during execution**
+- Sparse layers fix (0329d81): layers that omit properties now fall back to registry defaults correctly.
+- Geometry hardened against non-finite input, and stroke width capped at one cell side (72cd576).
+- The renderer skips the stroke when the resolved stroke size is 0.
+- `ShapeCtx2D` was verified assignable to a real browser `CanvasRenderingContext2D` and to a napi-like stand-in (the `@napi-rs/canvas` shape).
+- The web page gained a scene JSON editor (hexagon-ring preset by default) instead of per-property fields.
+
+**Open items for 2b**
+- Hex `Grid` implementation, validated with `expectGridContract`.
+- `q`/`s` variables and grid-dependent built-ins (`BUILTIN_VARIABLES`).
+- Polygon fit inside hex cells (the `size` unit is a fraction of the cell's smaller side; define it for hex).
+- Whether `x`/`y` mean column/row on hex.
+- Aspect-correct `r` is still undecided; decide before polar presets ship.
+- The SVG writer should reuse `resolveGeometry`, `polygonVertices` and `hsla` so Canvas and SVG match.
+
+**Rendering notes**
+- Miter joins on low-sided polygons: `miterLimit` is 10, and a triangle's miter ratio is 2, so spikes stay bounded but are pointy. Consider round or bevel joins as a property.
+- Stroke is drawn after fill, so translucent strokes blend over the fill (not under it).
+- The renderer does save/restore per shape. Profile in a browser before animation; consider batching or avoiding the transform.
+- There is no try/finally around save/restore, so a throwing context call leaves state unbalanced.
+- `hsla` and `renderScene` do not guard non-finite values in a hand-built `EvaluatedScene` (`evaluateScene` output is guarded by its own fallback).
+- Background values are not range-clamped by `evaluateScene`: the renderer/`hsla` clamps s and l, hue passes through (wraps in CSS).
+
+**Scene format and web page**
+- Scene JSON is a preview of the Phase 4 preset format. It still needs a version field, a zod schema, grid settings and sliders.
+- The web page rejects partial background objects (all of hue, saturation, lightness are required there).
+- Reviewers noted sparse and inherited-property edge cases (omitted properties, formulas keyed by inherited names); revisit when the zod schema is written.
 
 ## Doc inconsistencies resolved
 
