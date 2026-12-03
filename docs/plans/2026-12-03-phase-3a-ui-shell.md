@@ -1402,8 +1402,8 @@ git commit -m "feat(web): sliders panel, scene JSON panel and presets menu"
 
 **Step 1: Write the failing test** `SplitPane.test.tsx`:
 ```tsx
-import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { SplitPane, clampPaneWidth, MIN_LEFT, MIN_RIGHT } from "./SplitPane";
 
 describe("clampPaneWidth", () => {
@@ -1457,6 +1457,63 @@ describe("SplitPane", () => {
     fireEvent.pointerMove(sep, { pointerId: 1, clientX: 700 });
     expect(Number(sep.getAttribute("aria-valuenow"))).toBe(MIN_LEFT); // not dragging any more
   });
+
+  it("ignores a non-primary button, and stops dragging on pointercancel", () => {
+    render(<SplitPane left={<p>a</p>} right={<p>b</p>} initialLeft={600} />);
+    const sep = screen.getByRole("separator");
+    fireEvent.pointerDown(sep, { pointerId: 1, button: 2 });
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 400 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(600);
+    fireEvent.pointerDown(sep, { pointerId: 1, button: 0 });
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 400 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(400);
+    fireEvent.pointerCancel(sep, { pointerId: 1 });
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 500 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(400);
+  });
+});
+
+describe("SplitPane container width", () => {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  let width = 1200;
+  const stub = () =>
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
+  afterEach(() => {
+    if (original) Object.defineProperty(HTMLElement.prototype, "clientWidth", original);
+    else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+    vi.restoreAllMocks();
+  });
+  const resizeTo = (w: number) => { width = w; act(() => { window.dispatchEvent(new Event("resize")); }); };
+
+  it("clamps to a narrow container and restores the preferred width when it grows back", () => {
+    width = 1200; stub();
+    render(<SplitPane left={<p>a</p>} right={<p>b</p>} initialLeft={800} />);
+    const sep = screen.getByRole("separator");
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(800);
+    expect(Number(sep.getAttribute("aria-valuemax"))).toBe(1200 - MIN_RIGHT);
+    resizeTo(900);
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(900 - MIN_RIGHT);
+    expect(Number(sep.getAttribute("aria-valuemax"))).toBe(900 - MIN_RIGHT);
+    resizeTo(1200);
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(800);
+  });
+
+  it("clamps a drag to the upper limit", () => {
+    width = 1000; stub();
+    render(<SplitPane left={<p>a</p>} right={<p>b</p>} initialLeft={600} />);
+    const sep = screen.getByRole("separator");
+    fireEvent.pointerDown(sep, { pointerId: 1 });
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 5000 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(1000 - MIN_RIGHT);
+  });
+
+  it("removes the resize listener on unmount", () => {
+    width = 1000; stub();
+    const remove = vi.spyOn(window, "removeEventListener");
+    const { unmount } = render(<SplitPane left={<p>a</p>} right={<p>b</p>} />);
+    unmount();
+    expect(remove).toHaveBeenCalledWith("resize", expect.any(Function));
+  });
 });
 ```
 
@@ -1488,13 +1545,13 @@ export function SplitPane({ left, right, initialLeft = 640 }: { left: ReactNode;
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, []);
-  const total = () => measured || 1200; // jsdom reports 0
+  const total = () => measured || 1200; // fallback for jsdom / zero-width containers
   const leftWidth = clampPaneWidth(wanted, total());
 
   const set = (w: number) => setWanted(clampPaneWidth(w, total()));
 
   return (
-    <div ref={container} className="flex h-screen w-full overflow-hidden">
+    <div ref={container} className={`flex h-screen w-full overflow-hidden ${dragging ? "select-none" : ""}`}>
       <div className="relative min-w-0 overflow-auto p-4" style={{ width: leftWidth }}>{left}</div>
       <div
         role="separator"
@@ -1504,14 +1561,16 @@ export function SplitPane({ left, right, initialLeft = 640 }: { left: ReactNode;
         aria-valuemin={MIN_LEFT}
         aria-valuemax={Math.max(MIN_LEFT, total() - MIN_RIGHT)}
         tabIndex={0}
-        className={`w-1.5 shrink-0 cursor-col-resize touch-none bg-neutral-800 hover:bg-neutral-600 focus:bg-sky-600 ${dragging ? "bg-sky-600" : ""}`}
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); setDragging(true); }}
+        className={`w-1.5 shrink-0 cursor-col-resize touch-none ${dragging ? "bg-sky-600" : "bg-neutral-800 hover:bg-neutral-600 focus:bg-sky-600"}`}
+        onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture?.(e.pointerId); setDragging(true); }}
         onPointerMove={(e) => {
           if (!dragging) return;
           const rect = container.current?.getBoundingClientRect();
           if (rect) set(e.clientX - rect.left);
         }}
         onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => setDragging(false)}
+        onLostPointerCapture={() => setDragging(false)}
         onKeyDown={(e) => {
           if (e.key === "ArrowLeft") { e.preventDefault(); set(leftWidth - KEY_STEP); }
           if (e.key === "ArrowRight") { e.preventDefault(); set(leftWidth + KEY_STEP); }

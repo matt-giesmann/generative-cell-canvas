@@ -22,13 +22,13 @@ export function SplitPane({ left, right, initialLeft = 640 }: { left: ReactNode;
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, []);
-  const total = () => measured || 1200; // jsdom reports 0
+  const total = () => measured || 1200; // fallback for jsdom / zero-width containers
   const leftWidth = clampPaneWidth(wanted, total());
 
   const set = (w: number) => setWanted(clampPaneWidth(w, total()));
 
   return (
-    <div ref={container} className="flex h-screen w-full overflow-hidden">
+    <div ref={container} className={`flex h-screen w-full overflow-hidden ${dragging ? "select-none" : ""}`}>
       <div className="relative min-w-0 overflow-auto p-4" style={{ width: leftWidth }}>{left}</div>
       <div
         role="separator"
@@ -38,14 +38,16 @@ export function SplitPane({ left, right, initialLeft = 640 }: { left: ReactNode;
         aria-valuemin={MIN_LEFT}
         aria-valuemax={Math.max(MIN_LEFT, total() - MIN_RIGHT)}
         tabIndex={0}
-        className={`w-1.5 shrink-0 cursor-col-resize touch-none bg-neutral-800 hover:bg-neutral-600 focus:bg-sky-600 ${dragging ? "bg-sky-600" : ""}`}
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); setDragging(true); }}
+        className={`w-1.5 shrink-0 cursor-col-resize touch-none ${dragging ? "bg-sky-600" : "bg-neutral-800 hover:bg-neutral-600 focus:bg-sky-600"}`}
+        onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture?.(e.pointerId); setDragging(true); }}
         onPointerMove={(e) => {
           if (!dragging) return;
           const rect = container.current?.getBoundingClientRect();
           if (rect) set(e.clientX - rect.left);
         }}
         onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => setDragging(false)}
+        onLostPointerCapture={() => setDragging(false)}
         onKeyDown={(e) => {
           if (e.key === "ArrowLeft") { e.preventDefault(); set(leftWidth - KEY_STEP); }
           if (e.key === "ArrowRight") { e.preventDefault(); set(leftWidth + KEY_STEP); }

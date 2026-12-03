@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { SplitPane, clampPaneWidth, MIN_LEFT, MIN_RIGHT } from "./SplitPane";
 
 describe("clampPaneWidth", () => {
@@ -52,5 +52,62 @@ describe("SplitPane", () => {
     fireEvent.pointerUp(sep, { pointerId: 1 });
     fireEvent.pointerMove(sep, { pointerId: 1, clientX: 700 });
     expect(Number(sep.getAttribute("aria-valuenow"))).toBe(MIN_LEFT); // not dragging any more
+  });
+
+  it("ignores a non-primary button, and stops dragging on pointercancel", () => {
+    render(<SplitPane left={<p>a</p>} right={<p>b</p>} initialLeft={600} />);
+    const sep = screen.getByRole("separator");
+    fireEvent.pointerDown(sep, { pointerId: 1, button: 2 });
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 400 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(600);
+    fireEvent.pointerDown(sep, { pointerId: 1, button: 0 });
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 400 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(400);
+    fireEvent.pointerCancel(sep, { pointerId: 1 });
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 500 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(400);
+  });
+});
+
+describe("SplitPane container width", () => {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  let width = 1200;
+  const stub = () =>
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
+  afterEach(() => {
+    if (original) Object.defineProperty(HTMLElement.prototype, "clientWidth", original);
+    else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+    vi.restoreAllMocks();
+  });
+  const resizeTo = (w: number) => { width = w; act(() => { window.dispatchEvent(new Event("resize")); }); };
+
+  it("clamps to a narrow container and restores the preferred width when it grows back", () => {
+    width = 1200; stub();
+    render(<SplitPane left={<p>a</p>} right={<p>b</p>} initialLeft={800} />);
+    const sep = screen.getByRole("separator");
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(800);
+    expect(Number(sep.getAttribute("aria-valuemax"))).toBe(1200 - MIN_RIGHT);
+    resizeTo(900);
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(900 - MIN_RIGHT);
+    expect(Number(sep.getAttribute("aria-valuemax"))).toBe(900 - MIN_RIGHT);
+    resizeTo(1200);
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(800);
+  });
+
+  it("clamps a drag to the upper limit", () => {
+    width = 1000; stub();
+    render(<SplitPane left={<p>a</p>} right={<p>b</p>} initialLeft={600} />);
+    const sep = screen.getByRole("separator");
+    fireEvent.pointerDown(sep, { pointerId: 1 });
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 5000 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(1000 - MIN_RIGHT);
+  });
+
+  it("removes the resize listener on unmount", () => {
+    width = 1000; stub();
+    const remove = vi.spyOn(window, "removeEventListener");
+    const { unmount } = render(<SplitPane left={<p>a</p>} right={<p>b</p>} />);
+    unmount();
+    expect(remove).toHaveBeenCalledWith("resize", expect.any(Function));
   });
 });
