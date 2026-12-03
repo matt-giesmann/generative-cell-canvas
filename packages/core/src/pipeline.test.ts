@@ -27,7 +27,7 @@ describe("evaluateGrid", () => {
 
   it("gives r and theta distinct values on an off-center grid", () => {
     const rs = evaluateGrid(grid, { formulas: { fillHue: "r" }, seed: 1 });
-    for (const rec of rs) expect(rec.values.fillHue).toBeCloseTo(Math.hypot(0.25, 0.25));
+    for (const rec of rs) expect(rec.values.fillHue).toBeCloseTo(Math.SQRT1_2); // 2x2: center (1,1), half side 1, dx = dy = 0.5
     const thetas = evaluateGrid(grid, { formulas: { fillHue: "theta" }, seed: 1 });
     const expected = [-3 * Math.PI / 4, -Math.PI / 4, 3 * Math.PI / 4, Math.PI / 4];
     thetas.forEach((rec, i) => expect(rec.values.fillHue).toBeCloseTo(expected[i]));
@@ -232,12 +232,47 @@ describe("evaluateGrid", () => {
     const r = evaluateGrid(g, { formulas: { fillHue: "r" }, seed: 1 }).map((c) => c.values.fillHue);
     const th = evaluateGrid(g, { formulas: { fillHue: "theta" }, seed: 1 }).map((c) => c.values.fillHue);
     // cell (col 2, row 1): u = 5/6, v = 3/4
-    expect(r[5]).toBeCloseTo(Math.hypot(5 / 6 - 0.5, 0.25));
-    expect(th[5]).toBeCloseTo(Math.atan2(0.25, 5 / 6 - 0.5));
-    // cell (col 1, row 0): u = 1/2, v = 1/4, straight above center
-    expect(r[1]).toBeCloseTo(0.25);
+    // extent 3x2, center (1.5, 1), half the smaller side = 1
+    // cell (col 2, row 1): center (2.5, 1.5), dx = 1, dy = 0.5
+    expect(r[5]).toBeCloseTo(Math.hypot(1, 0.5));
+    expect(th[5]).toBeCloseTo(Math.atan2(0.5, 1));
+    // cell (col 1, row 0): center (1.5, 0.5), dx = 0, dy = -0.5, straight above center
+    expect(r[1]).toBeCloseTo(0.5);
     expect(th[1]).toBeCloseTo(-Math.PI / 2);
   });
+  describe("aspect-correct r and theta", () => {
+    it("is 0 at the center and 1 at distance min(W, H) / 2", () => {
+      // 3x3 grid: extent 3x3, center (1.5, 1.5), half the smaller side = 1.5.
+      const recs = evaluateGrid(createSquareGrid(3, 3), { formulas: { fillHue: "r", fillSat: "theta" }, seed: 1 });
+      const at = (col: number, row: number) => recs[row * 3 + col].values;
+      expect(at(1, 1).fillHue).toBeCloseTo(0, 12);
+      expect(at(0, 1).fillHue).toBeCloseTo(1 / 1.5, 12); // dx = -1
+      expect(at(0, 1).fillSat).toBeCloseTo(Math.PI, 12);
+      expect(at(2, 1).fillSat).toBeCloseTo(0, 12);
+      expect(at(0, 0).fillHue).toBeCloseTo(Math.SQRT2 / 1.5, 12); // corner
+    });
+
+    it("gives equal r for equal true distances on a non-square grid", () => {
+      // 4x2 grid: extent 4x2, center (2, 1), half the smaller side = 1.
+      const recs = evaluateGrid(createSquareGrid(4, 2), { formulas: { fillHue: "r", fillSat: "theta" }, seed: 1 });
+      const a = recs[0].values; // cell (0,0): center (0.5, 0.5), dx -1.5, dy -0.5
+      const b = recs[7].values; // cell (3,1): center (3.5, 1.5), dx 1.5, dy 0.5
+      expect(a.fillHue).toBeCloseTo(Math.hypot(1.5, 0.5), 12);
+      expect(b.fillHue).toBeCloseTo(a.fillHue, 12);
+      expect(a.fillSat).toBeCloseTo(Math.atan2(-0.5, -1.5), 12);
+      expect(b.fillSat).toBeCloseTo(Math.atan2(0.5, 1.5), 12);
+    });
+
+    it("uses true distances on hex grids too", () => {
+      const hg = createHexGrid(5, 5, "flat");
+      const recs = evaluateGrid(hg, { formulas: { fillHue: "r" }, seed: 1 });
+      const half = Math.min(hg.width, hg.height) / 2;
+      hg.cells().forEach((c, i) => {
+        expect(recs[i].values.fillHue).toBeCloseTo(Math.hypot(c.cx - hg.width / 2, c.cy - hg.height / 2) / half, 12);
+      });
+    });
+  });
+
   it("gives every cell a value for every registry property, using defaults when no formula is set", () => {
     const records = evaluateGrid(grid, { formulas: {}, seed: 1 });
     for (const r of records) expect(r.values).toEqual({ ...PROPERTY_DEFAULTS });

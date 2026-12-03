@@ -129,15 +129,20 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
 
   // One scope object is reused for every cell: compiled formulas only read from it.
   // u, v: cell center divided by the grid extent, so 0 to 1 across the grid.
-  // r: distance from the center (0.5, 0.5) in u/v units: 0 at the center, about
-  //    0.707 at the corners; distorted by the aspect ratio on non-square grids.
-  // theta: atan2(v - 0.5, u - 0.5). v points down, so it runs clockwise on
-  //    screen; range (-PI, PI], 0 points right.
+  // r: true distance from the grid center divided by half the smaller side of
+  //    the extent: 0 at the center, 1 at the edge of the largest inscribed
+  //    circle, about 1.41 at the corners of a square grid. The same on every grid.
+  // theta: atan2(dy, dx) of the true offsets from the center. y points down, so
+  //    it runs clockwise on screen; range (-PI, PI], 0 points right.
   // t: fixed at 0 until animation lands.
   // x, y: always the column and row, on every grid.
   // q, s: cube coordinates on hex grids (undefined variables, and a compile
   //    error, on square grids). Only q and s are exposed because r means radius.
   const scope: Record<string, number> = { ...sliders, t: 0, x: 0, y: 0, q: 0, s: 0, u: 0, v: 0, r: 0, theta: 0 };
+
+  const halfW = grid.width / 2;
+  const halfH = grid.height / 2;
+  const rScale = Math.min(grid.width, grid.height) / 2;
 
   const cells = grid.cells();
   const records: CellRecord[] = new Array(cells.length);
@@ -151,8 +156,10 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
     scope.s = cell.s ?? 0;
     scope.u = u;
     scope.v = v;
-    scope.r = Math.hypot(u - 0.5, v - 0.5);
-    scope.theta = Math.atan2(v - 0.5, u - 0.5);
+    const dx = cell.cx - halfW;
+    const dy = cell.cy - halfH;
+    scope.r = Math.hypot(dx, dy) / rScale;
+    scope.theta = Math.atan2(dy, dx);
     const values: Record<string, number> = {};
     for (let p = 0; p < props.length; p++) {
       const [prop, fallback, fn] = props[p];
