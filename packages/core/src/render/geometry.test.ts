@@ -178,3 +178,40 @@ describe("resolveGeometry: hardening and clamps", () => {
     }
   );
 });
+
+describe("resolveGeometry: cells with a fit diameter (hex)", () => {
+  // A flat-top hex cell, circumradius 1 grid unit, drawn at 50 px per grid unit.
+  const hexCell: Cell = { col: 0, row: 0, cx: 1, cy: Math.sqrt(3) / 2, width: 2, height: Math.sqrt(3), q: 0, s: 0, fit: 2 };
+
+  it("makes size 1 a polygon with the cell's own circumradius", () => {
+    const g = resolveGeometry("polygon", vals({ size: 1 }), hexCell, 50, 50);
+    expect(g.fillRadius).toBeCloseTo(50, 9);
+    expect(g.cx).toBeCloseTo(50, 9);
+    expect(g.cy).toBeCloseTo(50 * Math.sqrt(3) / 2, 9);
+  });
+
+  it("scales size linearly", () => {
+    expect(resolveGeometry("polygon", vals({ size: 0.5 }), hexCell, 50, 50).fillRadius).toBeCloseTo(25, 9);
+  });
+
+  it("uses the smaller scale when sx and sy differ, so shapes are never stretched", () => {
+    expect(resolveGeometry("polygon", vals({ size: 1 }), hexCell, 50, 100).fillRadius).toBeCloseTo(50, 9);
+    expect(resolveGeometry("polygon", vals({ size: 1 }), hexCell, 100, 50).fillRadius).toBeCloseTo(50, 9);
+  });
+
+  it("takes strokeWidth as a fraction of the same unit (fit diameter, 100 px here)", () => {
+    const g = resolveGeometry("polygon", vals({ strokeWidth: 0.1 }), hexCell, 50, 50);
+    expect(g.strokeWidth).toBeCloseTo(10, 9);
+  });
+
+  it("ignores a non-positive or non-finite fit and uses the smaller cell side", () => {
+    for (const fit of [0, -2, NaN, Infinity]) {
+      const g = resolveGeometry("polygon", vals({ size: 1 }), { ...hexCell, fit }, 50, 50);
+      expect(g.fillRadius).toBeCloseTo((Math.sqrt(3) * 50) / 2, 9);
+    }
+  });
+
+  it("leaves square cells (no fit) unchanged", () => {
+    expect(resolveGeometry("circle", vals(), cell, 100, 100).fillRadius).toBe(50);
+  });
+});

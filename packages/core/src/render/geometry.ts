@@ -23,7 +23,10 @@ const finite = (x: number | undefined, fallback: number): number =>
 
 /**
  * Turn one cell's property values into pixel geometry. `sx` and `sy` convert
- * grid units to pixels. Sizes are fractions of the cell's smaller pixel side.
+ * grid units to pixels. Sizes are fractions of the cell's unit: its smaller
+ * pixel side for square cells, or its `fit` diameter (times the smaller scale,
+ * so shapes are never stretched) for hex cells, where `size` 1 makes a
+ * 6-sided polygon fill the cell edge to edge.
  *
  * The stroke band lies between `apothem - w * (1 - align)` and
  * `apothem + w * align`, where the apothem is the distance from the center to
@@ -44,7 +47,8 @@ export function resolveGeometry(
   sy: number
 ): Geometry {
   if (shape !== "polygon" && shape !== "circle") throw new Error(`Unknown shape '${shape}'`);
-  const cellPx = Math.min(cell.width * sx, cell.height * sy);
+  const fitPx = cell.fit !== undefined && Number.isFinite(cell.fit) && cell.fit > 0 ? cell.fit * Math.min(sx, sy) : 0;
+  const cellPx = fitPx > 0 ? fitPx : Math.min(cell.width * sx, cell.height * sy);
   const fillRadius = (Math.max(finite(values.size, 0), 0) * cellPx) / 2;
   const sides = shape === "polygon" ? clamp(Math.round(finite(values.sides, 6)), 3, 64) : 0;
   const apothem = shape === "polygon" ? fillRadius * Math.cos(Math.PI / sides) : fillRadius;

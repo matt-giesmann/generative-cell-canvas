@@ -28,7 +28,7 @@ export type GridKind = "square" | "hex";
  * this interface, so square and hex grids are interchangeable.
  */
 export interface Grid {
-  /** Which kind of cells this grid has. The pipeline offers the `q` and `s` variables only on hex grids. */
+  /** Which kind of cells this grid has. The pipeline offers the `q` and `s` variables only on hex grids. A "hex" grid must set integer `q` and `s` (and normally `fit`) on every cell, since formulas read them (cells without them read as 0). */
   readonly kind: GridKind;
   readonly cols: number;
   readonly rows: number;
