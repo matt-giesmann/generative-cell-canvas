@@ -1319,7 +1319,8 @@ git commit -m "feat(core): evaluate formulas per grid cell"
 import { describe, it, expect } from "vitest";
 import { renderCanvas, type Ctx2D } from "./canvas";
 import { createSquareGrid } from "../grid/square";
-import { evaluateGrid } from "../pipeline";
+import { evaluateGrid, type CellRecord } from "../pipeline";
+import type { Grid } from "../grid/types";
 
 class FakeCtx implements Ctx2D {
   fillStyle: string = "";
@@ -1352,6 +1353,84 @@ describe("renderCanvas", () => {
     expect(edges[1][0]).toBeLessThanOrEqual(edges[0][1]);
     expect(edges[2][0]).toBeLessThanOrEqual(edges[1][1]);
   });
+
+  it("floors the near edge and ceils the far edge", () => {
+    // Cell 1 spans 33.33..66.67 px, so it must be drawn as 33..67.
+    const grid = createSquareGrid(3, 1);
+    const records = evaluateGrid(grid, { formulas: {}, seed: 1 });
+    const ctx = new FakeCtx();
+    renderCanvas(ctx, grid, records, 100, 10);
+    expect(ctx.calls[1].rect).toEqual([33, 0, 34, 10]);
+  });
+
+  it("scales x and y independently on a non-square grid", () => {
+    const grid = createSquareGrid(3, 2);
+    const records = evaluateGrid(grid, { formulas: {}, seed: 1 });
+    const ctx = new FakeCtx();
+    renderCanvas(ctx, grid, records, 300, 100);
+    expect(ctx.calls).toHaveLength(6);
+    expect(ctx.calls[0].rect).toEqual([0, 0, 100, 50]);
+    expect(ctx.calls[1].rect).toEqual([100, 0, 100, 50]);
+    expect(ctx.calls[2].rect).toEqual([200, 0, 100, 50]);
+    expect(ctx.calls[3].rect).toEqual([0, 50, 100, 50]);
+    expect(ctx.calls[4].rect).toEqual([100, 50, 100, 50]);
+    expect(ctx.calls[5].rect).toEqual([200, 50, 100, 50]);
+  });
+
+  it("makes no calls and does not throw for empty records", () => {
+    const grid = createSquareGrid(2, 2);
+    const ctx = new FakeCtx();
+    expect(() => renderCanvas(ctx, grid, [], 100, 100)).not.toThrow();
+    expect(ctx.calls).toEqual([]);
+  });
+
+  it("passes fractional and out-of-range hues through unchanged", () => {
+    const grid = createSquareGrid(3, 1);
+    const cells = grid.cells();
+    const hues = [12.5, -30, 720];
+    const records: CellRecord[] = cells.map((cell, i) => ({ cell, values: { hue: hues[i] } }));
+    const ctx = new FakeCtx();
+    renderCanvas(ctx, grid, records, 30, 10);
+    expect(ctx.calls.map((c) => c.style)).toEqual([
+      "hsl(12.5 70% 50%)",
+      "hsl(-30 70% 50%)",
+      "hsl(720 70% 50%)",
+    ]);
+  });
+
+  it("draws each cell from its own center and size, not assuming a tiling", () => {
+    const grid: Grid = {
+      cols: 2,
+      rows: 1,
+      width: 10,
+      height: 10,
+      cells: () => [],
+    };
+    const records: CellRecord[] = [
+      { cell: { col: 0, row: 0, cx: 5, cy: 5, width: 10, height: 10 }, values: { hue: 10 } },
+      { cell: { col: 1, row: 0, cx: 7.5, cy: 2.5, width: 5, height: 5 }, values: { hue: 20 } },
+    ];
+    const ctx = new FakeCtx();
+    renderCanvas(ctx, grid, records, 100, 200);
+    expect(ctx.calls).toEqual([
+      { style: "hsl(10 70% 50%)", rect: [0, 0, 100, 200] },
+      { style: "hsl(20 70% 50%)", rect: [50, 0, 50, 100] },
+    ]);
+  });
+
+  it.each([0, -1, NaN, Infinity, -Infinity])("throws RangeError for pixelWidth %s", (bad) => {
+    const grid = createSquareGrid(1, 1);
+    const ctx = new FakeCtx();
+    expect(() => renderCanvas(ctx, grid, [], bad, 10)).toThrow(RangeError);
+    expect(() => renderCanvas(ctx, grid, [], bad, 10)).toThrow(/pixelWidth/);
+  });
+
+  it.each([0, -1, NaN, Infinity, -Infinity])("throws RangeError for pixelHeight %s", (bad) => {
+    const grid = createSquareGrid(1, 1);
+    const ctx = new FakeCtx();
+    expect(() => renderCanvas(ctx, grid, [], 10, bad)).toThrow(RangeError);
+    expect(() => renderCanvas(ctx, grid, [], 10, bad)).toThrow(/pixelHeight/);
+  });
 });
 ```
 
@@ -1371,16 +1450,22 @@ import type { CellRecord } from "../pipeline";
  * The slice of the Canvas 2D API the renderer uses. A browser
  * CanvasRenderingContext2D and a Node canvas context both satisfy it, which
  * keeps core free of DOM types.
+ *
+ * `fillStyle` is write-only as far as the renderer is concerned: it assigns a
+ * CSS color string and never reads it back. The getter is typed `unknown` so
+ * that real contexts, whose fillStyle also admits CanvasGradient and
+ * CanvasPattern, are assignable without core naming those DOM types.
  */
 export interface Ctx2D {
-  fillStyle: string | CanvasGradient | CanvasPattern;
+  get fillStyle(): unknown;
+  set fillStyle(value: string);
   fillRect(x: number, y: number, w: number, h: number): void;
 }
 
-declare global {
-  // Core builds without the DOM lib, so declare the two types the interface mentions.
-  interface CanvasGradient {}
-  interface CanvasPattern {}
+function checkSize(name: string, value: number): void {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new RangeError(`${name} must be a positive finite number, got ${value}`);
+  }
 }
 
 export function renderCanvas(
@@ -1390,6 +1475,8 @@ export function renderCanvas(
   pixelWidth: number,
   pixelHeight: number
 ): void {
+  checkSize("pixelWidth", pixelWidth);
+  checkSize("pixelHeight", pixelHeight);
   const sx = pixelWidth / grid.width;
   const sy = pixelHeight / grid.height;
   for (const { cell, values } of records) {
@@ -1399,19 +1486,23 @@ export function renderCanvas(
     const x1 = Math.ceil((cell.cx + cell.width / 2) * sx);
     const y0 = Math.floor((cell.cy - cell.height / 2) * sy);
     const y1 = Math.ceil((cell.cy + cell.height / 2) * sy);
+    // The hue goes into the CSS string unchanged: hsl() accepts fractional,
+    // negative and over-360 hues and wraps them itself.
     ctx.fillStyle = `hsl(${values.hue} 70% 50%)`;
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
   }
 }
 ```
 
+`Ctx2D` declares `fillStyle` as a getter typed `unknown` plus a setter typed `string`. A plain `fillStyle: string` would not accept a real `CanvasRenderingContext2D` (its property type is `string | CanvasGradient | CanvasPattern`), and naming those types would need a `declare global` block that merges with the DOM types. The accessor form accepts a browser context, a Node canvas context and the test's `FakeCtx` with no global declarations.
+
 **Step 4: Run to verify it passes**
 
 Run: `pnpm --filter @gcc/core test canvas`
-Expected: 2 tests pass.
+Expected: 17 tests pass (the 2 plan tests, 5 behavior tests, and 5 bad-pixelWidth plus 5 bad-pixelHeight cases).
 
 Then run: `pnpm --filter @gcc/core typecheck`
-Expected: no errors. If the `declare global` block conflicts or errors under the no-DOM lib, replace the `fillStyle` type with `string` and delete the block. A browser context accepts assigning a string.
+Expected: no errors.
 
 **Step 5: Commit**
 
