@@ -1,1 +1,11 @@
-export {};
+export { compileFormula, FormulaError } from "./formula/compile";
+export type { CompiledFormula, CompileOptions, Scope } from "./formula/compile";
+export { createFunctions, FUNCTION_ARITY } from "./formula/functions";
+export type { FormulaFunctions } from "./formula/functions";
+export { createNoise } from "./formula/noise";
+export { createSquareGrid, MAX_CELLS } from "./grid/square";
+export type { Cell, Grid } from "./grid/types";
+export { evaluateGrid, PipelineError, PROPERTY_DEFAULTS } from "./pipeline";
+export type { CellRecord, PipelineOptions } from "./pipeline";
+export { renderCanvas } from "./render/canvas";
+export type { Ctx2D } from "./render/canvas";
