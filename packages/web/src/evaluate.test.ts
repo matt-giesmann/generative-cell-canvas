@@ -1,0 +1,139 @@
+import { describe, it, expect } from "vitest";
+import { computeFrame, parseDim, canvasSize, MAX_CANVAS_HEIGHT, SIZE } from "./evaluate";
+import { initialState, reducer, type EditorState } from "./state/editorState";
+
+const base = (): EditorState => initialState();
+const withFormula = (s: EditorState, index: number, property: string, text: string) =>
+  reducer(s, { type: "setFormula", index, property, text });
+
+describe("parseDim", () => {
+  it("accepts integers in range", () => {
+    expect(parseDim("20")).toEqual({ value: 20, clamped: false, rounded: false });
+  });
+  it("clamps to 1..100 and reports it", () => {
+    expect(parseDim("0")).toMatchObject({ value: 1, clamped: true });
+    expect(parseDim("5000")).toMatchObject({ value: 100, clamped: true });
+  });
+  it("rounds fractions and reports it", () => {
+    expect(parseDim("20.5")).toMatchObject({ value: 21, rounded: true, clamped: false });
+  });
+  it("rejects empty and non-numeric text", () => {
+    expect(parseDim("")).toBeNull();
+    expect(parseDim("abc")).toBeNull();
+    expect(parseDim("  ")).toBeNull();
+  });
+});
+
+describe("canvasSize", () => {
+  it("is 600 wide with the grid's aspect", () => {
+    expect(canvasSize({ width: 20, height: 20 })).toEqual({ width: SIZE, height: SIZE, capped: false });
+    const s = canvasSize({ width: 28.58, height: 21.5 });
+    expect(s.width).toBe(600);
+    expect(s.height).toBe(Math.round((600 * 21.5) / 28.58));
+  });
+  it("caps very tall grids and narrows the canvas to keep the aspect", () => {
+    const s = canvasSize({ width: 1, height: 100 });
+    expect(s).toEqual({ width: 40, height: MAX_CANVAS_HEIGHT, capped: true });
+  });
+  it("never returns less than 1 pixel", () => {
+    const s = canvasSize({ width: 100, height: 0.001 });
+    expect(s.height).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("computeFrame", () => {
+  it("evaluates the default scene on a 600x600 canvas without warnings", () => {
+    const r = computeFrame(base());
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.frame.width).toBe(600);
+      expect(r.frame.height).toBe(600);
+      expect(r.frame.warnings).toEqual([]);
+      expect(r.frame.scene.layers).toHaveLength(2);
+      expect(r.frame.grid.cols).toBe(20);
+    }
+  });
+
+  it("builds hex grids and sizes the canvas to their aspect", () => {
+    const s = reducer(reducer(reducer(base(), { type: "setGridKind", kind: "hex-pointy" }), { type: "setCols", text: "16" }), { type: "setRows", text: "14" });
+    const r = computeFrame(s);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.frame.grid.kind).toBe("hex");
+      expect(r.frame.width).toBe(600);
+      expect(r.frame.height).toBe(451);
+    }
+  });
+
+  it("warns when columns or rows are clamped or rounded, and when the canvas is capped", () => {
+    let s = reducer(base(), { type: "setCols", text: "1" });
+    s = reducer(s, { type: "setRows", text: "100" });
+    let r = computeFrame(s);
+    expect(r.ok && r.frame.warnings.join(";")).toMatch(/canvas height limited to 4000 px; width reduced to 40 px/);
+    r = computeFrame(reducer(base(), { type: "setCols", text: "5000" }));
+    expect(r.ok && r.frame.warnings).toContain("columns limited to 100");
+    r = computeFrame(reducer(base(), { type: "setRows", text: "20.5" }));
+    expect(r.ok && r.frame.warnings).toContain("rows rounded to 21");
+  });
+
+  it("reports bad columns and rows as errors", () => {
+    const r = computeFrame(reducer(base(), { type: "setCols", text: "" }));
+    expect(r).toMatchObject({ ok: false, error: "Columns must be a number from 1 to 100" });
+    expect(computeFrame(reducer(base(), { type: "setRows", text: "x" }))).toMatchObject({ ok: false, error: "Rows must be a number from 1 to 100" });
+  });
+
+  it("locates a formula error by layer and property", () => {
+    const r = computeFrame(withFormula(base(), 1, "strokeWidth", "nope"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.layerIndex).toBe(1);
+      expect(r.property).toBe("strokeWidth");
+      expect(r.error).toMatch(/layer 2, strokeWidth: .*Unknown variable 'nope'/);
+    }
+  });
+
+  it("locates an unknown property or shape error by layer", () => {
+    let s = reducer(base(), { type: "setShape", index: 0, shape: "star" });
+    let r = computeFrame(s);
+    expect(r).toMatchObject({ ok: false, error: "Layer 1: unknown shape 'star'", layerIndex: 0 });
+    s = withFormula(base(), 0, "sparkle", "1");
+    r = computeFrame(s);
+    expect(r).toMatchObject({ ok: false, layerIndex: 0, property: "sparkle" });
+  });
+
+  it("passes sliders to formulas and reports slider errors", () => {
+    let s = reducer(base(), { type: "addSlider" }); // k1 = 0.5
+    s = withFormula(s, 0, "size", "k1");
+    const r = computeFrame(s);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.frame.scene.layers[0].records[0].values.size).toBe(0.5);
+
+    const bad = reducer(s, { type: "updateSlider", id: s.sliders[0].id, patch: { name: "a b" } });
+    expect(computeFrame(bad)).toMatchObject({ ok: false, error: "Invalid slider name 'a b'" });
+  });
+
+  it("offers q and s on hex grids only", () => {
+    const hex = reducer(withFormula(base(), 0, "size", "0.5 + q * 0.01"), { type: "setGridKind", kind: "hex-flat" });
+    expect(computeFrame(hex).ok).toBe(true);
+    const square = withFormula(base(), 0, "size", "q");
+    expect(computeFrame(square)).toMatchObject({ ok: false, layerIndex: 0, property: "size" });
+  });
+
+  it("warns about non-finite results with the layer and property", () => {
+    const r = computeFrame(withFormula(base(), 1, "size", "sqrt(0 - 1)"));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.frame.warnings.join(";")).toMatch(/layer 2 size: 400 of 400 cells were not finite numbers/);
+  });
+
+  it("uses the seed", () => {
+    const a = computeFrame(base());
+    const b = computeFrame(reducer(base(), { type: "setSeed", seed: 2 }));
+    expect(a.ok && b.ok && JSON.stringify(a.frame.scene) !== JSON.stringify(b.frame.scene)).toBe(true);
+  });
+
+  it("evaluates with no layers: background only", () => {
+    const s = reducer(reducer(base(), { type: "removeLayer", index: 0 }), { type: "removeLayer", index: 0 });
+    const r = computeFrame(s);
+    expect(r.ok && r.frame.scene.layers).toEqual([]);
+  });
+});

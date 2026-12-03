@@ -1,0 +1,96 @@
+import {
+  createSquareGrid, createHexGrid, evaluateScene, FormulaError, PipelineError,
+  type EvaluatedScene, type Grid,
+} from "@gcc/core";
+import { toSceneSpec, toSliderValues, type EditorState } from "./state/editorState";
+
+export const SIZE = 600;
+export const MIN_DIM = 1;
+export const MAX_DIM = 100;
+export const MAX_CANVAS_HEIGHT = 4000;
+
+export interface Frame {
+  grid: Grid;
+  scene: EvaluatedScene;
+  /** Bitmap size to draw at. */
+  width: number;
+  height: number;
+  warnings: string[];
+}
+
+export type FrameResult =
+  | { ok: true; frame: Frame }
+  | { ok: false; error: string; layerIndex?: number; property?: string };
+
+/** Parses a dimension input. Returns null for empty or non-numeric text, otherwise the value clamped to 1..100. */
+export function parseDim(raw: string): { value: number; clamped: boolean; rounded: boolean } | null {
+  if (raw.trim() === "") return null;
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n)) return null;
+  const value = Math.min(MAX_DIM, Math.max(MIN_DIM, n));
+  return { value, clamped: value !== n, rounded: n !== Number(raw) };
+}
+
+/** Canvas bitmap size for a grid: SIZE wide with the grid's aspect, shrunk if the height would exceed the cap. */
+export function canvasSize(grid: Pick<Grid, "width" | "height">): { width: number; height: number; capped: boolean } {
+  const scale = Math.min(SIZE / grid.width, MAX_CANVAS_HEIGHT / grid.height);
+  return {
+    width: Math.max(1, Math.round(grid.width * scale)),
+    height: Math.max(1, Math.round(grid.height * scale)),
+    capped: scale < SIZE / grid.width,
+  };
+}
+
+/** Turn any error from core into a message and, when known, the layer and property it came from. */
+export function describeError(err: unknown): { error: string; layerIndex?: number; property?: string } {
+  if (err instanceof FormulaError) {
+    const where = err.start === err.end ? `at char ${err.start}` : `chars ${err.start}-${err.end}`;
+    const place = [err.layerIndex !== undefined ? `layer ${err.layerIndex + 1}` : null, err.property ?? null]
+      .filter(Boolean)
+      .join(", ");
+    return { error: `${place ? `${place}: ` : ""}${err.message} (${where})`, layerIndex: err.layerIndex, property: err.property };
+  }
+  if (err instanceof PipelineError) {
+    const property = err.kind === "property" || err.kind === "formulas" ? err.propertyName : undefined;
+    return {
+      error:
+        err.layerIndex !== undefined && !err.message.startsWith("Layer ")
+          ? `layer ${err.layerIndex + 1}: ${err.message}`
+          : err.message,
+      layerIndex: err.layerIndex,
+      property,
+    };
+  }
+  return { error: err instanceof Error ? err.message : String(err) };
+}
+
+/** Evaluate the whole editor state. Never throws: errors come back as `{ ok: false }`. */
+export function computeFrame(state: EditorState): FrameResult {
+  const cols = parseDim(state.colsText);
+  const rows = parseDim(state.rowsText);
+  if (!cols || !rows) {
+    return { ok: false, error: `${!cols ? "Columns" : "Rows"} must be a number from ${MIN_DIM} to ${MAX_DIM}` };
+  }
+  try {
+    const grid: Grid =
+      state.gridKind === "square"
+        ? createSquareGrid(cols.value, rows.value)
+        : createHexGrid(cols.value, rows.value, state.gridKind === "hex-pointy" ? "pointy" : "flat");
+    const warnings: string[] = [];
+    if (cols.clamped) warnings.push(`columns limited to ${cols.value}`);
+    if (rows.clamped) warnings.push(`rows limited to ${rows.value}`);
+    if (cols.rounded) warnings.push(`columns rounded to ${cols.value}`);
+    if (rows.rounded) warnings.push(`rows rounded to ${rows.value}`);
+    const scene = evaluateScene(grid, toSceneSpec(state), {
+      seed: state.seed,
+      sliders: toSliderValues(state.sliders),
+      onNonFinite: (layer, property, count, total) =>
+        warnings.push(`layer ${layer + 1} ${property}: ${count} of ${total} cells were not finite numbers; the default is used there`),
+    });
+    const size = canvasSize(grid);
+    if (size.capped) warnings.push(`canvas height limited to ${MAX_CANVAS_HEIGHT} px; width reduced to ${size.width} px`);
+    return { ok: true, frame: { grid, scene, width: size.width, height: size.height, warnings } };
+  } catch (err) {
+    return { ok: false, ...describeError(err) };
+  }
+}
