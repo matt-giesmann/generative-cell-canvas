@@ -1,12 +1,13 @@
 import { describe, it, expect } from "vitest";
 import * as core from "./index";
-import type { Grid, CellRecord, Ctx2D, PipelineOptions, SceneSpec, EvaluatedScene, ShapeCtx2D, PropertyDef } from "./index";
+import type { Grid, GridKind, HexOrientation, CellRecord, Ctx2D, PipelineOptions, SceneSpec, EvaluatedScene, ShapeCtx2D, PropertyDef } from "./index";
 
 describe("core public API", () => {
   it("exports the Phase 1 surface", () => {
     expect(typeof core.compileFormula).toBe("function");
     expect(typeof core.createFunctions).toBe("function");
     expect(typeof core.createSquareGrid).toBe("function");
+    expect(typeof core.createHexGrid).toBe("function");
     expect(typeof core.evaluateGrid).toBe("function");
     expect(typeof core.FormulaError).toBe("function");
   });
@@ -39,6 +40,7 @@ describe("core public API", () => {
       "PipelineError",
       "compileFormula",
       "createFunctions",
+      "createHexGrid",
       "createNoise",
       "createSquareGrid",
       "evaluateGrid",
@@ -56,6 +58,9 @@ describe("core public API", () => {
 
   it("exports usable types (checked by typecheck)", () => {
     const grid: Grid = core.createSquareGrid(1, 1);
+    const orientation: HexOrientation = "pointy";
+    const hex: Grid = core.createHexGrid(2, 2, orientation);
+    const kind: GridKind = hex.kind;
     const opts: PipelineOptions = { formulas: {}, seed: 1 };
     const records: CellRecord[] = core.evaluateGrid(grid, opts);
     const ctx = {
@@ -71,6 +76,7 @@ describe("core public API", () => {
     const spec: SceneSpec = { layers: [{ shape: "polygon" }] };
     const scene: EvaluatedScene = core.evaluateScene(grid, spec, { seed: 1 });
     const props: readonly PropertyDef[] = core.listProperties();
+    expect(kind).toBe("hex");
     expect(records).toHaveLength(1);
     expect(scene.layers).toHaveLength(1);
     expect(props.length).toBeGreaterThan(0);
