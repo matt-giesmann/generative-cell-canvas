@@ -1,0 +1,100 @@
+import { FormulaError } from "./formula/compile";
+import type { Grid } from "./grid/types";
+import { checkSliders, evaluateGrid, PipelineError, type CellRecord } from "./pipeline";
+import { getShape } from "./registry/shapes";
+
+/** Scene background color. Saturation and lightness are 0-1. */
+export interface Background {
+  hue: number;
+  saturation: number;
+  lightness: number;
+}
+
+export const DEFAULT_BACKGROUND: Readonly<Background> = Object.freeze({ hue: 0, saturation: 0, lightness: 0.07 });
+
+/** One layer: a shape and a formula per property (missing or blank means the property default). */
+export interface LayerSpec {
+  shape: string;
+  formulas?: Record<string, string>;
+}
+
+/** A scene: a background and layers drawn in array order (later layers on top). */
+export interface SceneSpec {
+  background?: Background;
+  layers: LayerSpec[];
+}
+
+export interface SceneOptions {
+  seed: number;
+  sliders?: Record<string, number>;
+  /** Like the pipeline's onNonFinite, plus the zero-based layer index. */
+  onNonFinite?: (layerIndex: number, property: string, count: number, total: number) => void;
+}
+
+export interface EvaluatedLayer {
+  shape: string;
+  records: CellRecord[];
+}
+
+export interface EvaluatedScene {
+  background: Background;
+  layers: EvaluatedLayer[];
+}
+
+function sceneError(message: string, layerIndex?: number): PipelineError {
+  return new PipelineError(message, "scene", undefined, layerIndex);
+}
+
+function resolveBackground(bg: unknown): Background {
+  if (bg === undefined) return { ...DEFAULT_BACKGROUND };
+  const b = bg as Partial<Background> | null;
+  if (
+    b === null || typeof b !== "object" ||
+    ![b.hue, b.saturation, b.lightness].every((n) => typeof n === "number" && Number.isFinite(n))
+  ) {
+    throw sceneError("Background must be an object with finite numeric hue, saturation and lightness");
+  }
+  return { hue: b.hue as number, saturation: b.saturation as number, lightness: b.lightness as number };
+}
+
+/**
+ * Evaluate a scene on a grid: validates the scene, then evaluates each layer's
+ * formulas for every cell (see `evaluateGrid`). Layers are independent; sliders
+ * and the noise seed are shared.
+ *
+ * Errors: PipelineError kind "scene" for a malformed scene, an unknown shape or
+ * a bad background; kind "slider"; and for a layer's own problems (unknown
+ * property, non-text formula) kind "property"/"formulas" with `layerIndex` set.
+ * FormulaError carries `layerIndex` and `property`. Everything is validated
+ * before any layer is evaluated where possible.
+ */
+export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions): EvaluatedScene {
+  if (scene === null || typeof scene !== "object" || !Array.isArray(scene.layers)) {
+    throw sceneError("Scene must be an object with a 'layers' array");
+  }
+  checkSliders(opts.sliders ?? {});
+  const background = resolveBackground(scene.background);
+  scene.layers.forEach((layer, i) => {
+    if (layer === null || typeof layer !== "object") throw sceneError(`Layer ${i + 1} must be an object`, i);
+    if (typeof layer.shape !== "string" || !getShape(layer.shape)) {
+      throw sceneError(`Layer ${i + 1}: unknown shape '${String(layer.shape)}'`, i);
+    }
+  });
+
+  const layers = scene.layers.map((layer, i): EvaluatedLayer => {
+    try {
+      const records = evaluateGrid(grid, {
+        formulas: layer.formulas ?? {},
+        seed: opts.seed,
+        sliders: opts.sliders,
+        onNonFinite: opts.onNonFinite ? (p, c, t) => opts.onNonFinite!(i, p, c, t) : undefined,
+      });
+      return { shape: layer.shape, records };
+    } catch (err) {
+      if (err instanceof FormulaError) err.layerIndex = i;
+      else if (err instanceof PipelineError && err.kind !== "slider") err.layerIndex = i;
+      throw err;
+    }
+  });
+  return { background, layers };
+}

@@ -36,8 +36,9 @@ const RESERVED_NAMES = new Set([
 export class PipelineError extends Error {
   constructor(
     message: string,
-    public kind: "slider" | "property" | "formulas",
+    public kind: "slider" | "property" | "formulas" | "scene",
     public propertyName?: string,
+    public layerIndex?: number,
   ) {
     super(message);
     this.name = "PipelineError";
@@ -45,7 +46,7 @@ export class PipelineError extends Error {
 }
 
 /** Slider names are user input: they must be plain identifiers that cannot shadow built-ins. */
-function checkSliders(sliders: Record<string, number>): void {
+export function checkSliders(sliders: Record<string, number>): void {
   for (const [name, value] of Object.entries(sliders)) {
     if (!SLIDER_NAME.test(name)) throw new PipelineError(`Invalid slider name '${name}'`, "slider", name);
     if (RESERVED_NAMES.has(name)) throw new PipelineError(`Slider name '${name}' is reserved`, "slider", name);
