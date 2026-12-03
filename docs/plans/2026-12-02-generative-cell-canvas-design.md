@@ -77,7 +77,8 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 ## Phases
 
 1. Foundation: scaffold, formula engine, square grid, one layer and one property formula, Canvas 2D still image.
-2. Full cell model: registries, default channels, stroke and thickness, hex grid, polar and axial variables.
+2a. Cell model (square grid): property and shape registries, layers (multiple per cell, drawn in order), fill and stroke, background, shape renderer. Acceptance target: a hexagon ring in each cell whose size, ring thickness, ring color and inner color all vary per cell, plus a second shape layered on top. See "Phase 2 decisions".
+2b. Hex grid: hex cells behind the `Grid` interface, `q`/`s` variables, grid-dependent built-in variables. Separate plan after 2a.
 3. Web UI: split pane, editor, sliders, viewport controls.
 4. Presets and export: preset manager, JSON import/export, test presets, PNG at any size, SVG with cap.
 5. CLI/MCP: render, validate and list commands over core.
@@ -89,6 +90,20 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 - Confirm the real PNG canvas size ceiling on the target machine.
 - Neighbor lookup on the grid interface, needed only when the state channel is built.
 - WebGL phase requires WebGL2 (uint arithmetic) for the noise hash to match the CPU version; expect ~1e-7 float32 differences, verify with the golden-value tests.
+
+## Phase 2 decisions (cell model)
+
+Decided with the user on 2026-12-03.
+
+- **Layers are real from the start.** A scene is a background plus a `layers` array; each layer is one shape with its own formula per property. Layers draw in array order, so a second shape can sit on top of the first with its own varying size, thickness and color. The web UI for editing several layers comes in Phase 3, but the engine, renderer and JSON already support any number of layers.
+- **Units are fractions of the cell.** `size` is the diameter of the shape's circumscribed circle as a fraction of the cell's smaller side (1 fills the cell). `strokeWidth` is a fraction of the same cell side. Presets therefore look the same at any grid or output size.
+- **Stroke alignment is configurable, default inward.** `strokeAlign`: 0 grows the stroke inward from the shape outline (default), 0.5 is centered on the outline, 1 grows outward. Inward strokes are clamped so they never pass the shape center.
+- **Polygons are flat-top by default.** A regular polygon's first vertex points right, so 6 sides is a flat-top hexagon at `rotation` 0. `rotation` is in radians (consistent with `theta` and the trig functions); pointy-top hexagon is `rotation = pi / 6`.
+- **Color is separate channels.** Fill and stroke each have hue (degrees, wraps), saturation (0-1), lightness (0-1) and alpha (0-1) properties, each with its own formula. A ring is a polygon with a stroke and a different (or zero-alpha) fill; there is no separate ring shape.
+- **Shapes in 2a: `polygon` and `circle`.** `line` is deferred. `sides` is a property (3-64, default 6) used by `polygon` and ignored by `circle`.
+- **Background is a single scene setting** (hue, saturation, lightness), not a per-cell formula.
+- **Property set per layer:** fillHue, fillSat, fillLight, fillAlpha, strokeHue, strokeSat, strokeLight, strokeAlpha, strokeWidth, strokeAlign, size, rotation, sides, visible. A cell's layer is drawn when `visible` is above 0.5. The old Phase 1 `hue` property is now `fillHue`.
+- **Registries are queryable** (`listProperties()`, `listShapes()`) so a UI or a chat session can discover what exists.
 
 ## Phase 1 findings (carry into Phase 2)
 
