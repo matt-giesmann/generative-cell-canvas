@@ -6,13 +6,30 @@ export interface Cell {
   cy: number;
   width: number;
   height: number;
+  /**
+   * Hex grids only: cube coordinates (q, r, s with q + r + s = 0). Only q and s
+   * are exposed because `r` already names the radius variable in formulas.
+   */
+  q?: number;
+  s?: number;
+  /**
+   * Diameter, in grid units, of the circle that a `size` of 1 refers to. Hex
+   * cells set it to the diameter of their circumscribed circle so a 6-sided
+   * polygon at size 1 fills the cell. When absent (square cells), size 1 means
+   * the cell's smaller side.
+   */
+  fit?: number;
 }
+
+export type GridKind = "square" | "hex";
 
 /**
  * A grid yields cells by center point. Renderers and the pipeline only use
  * this interface, so square and hex grids are interchangeable.
  */
 export interface Grid {
+  /** Which kind of cells this grid has. The pipeline offers the `q` and `s` variables only on hex grids. */
+  readonly kind: GridKind;
   readonly cols: number;
   readonly rows: number;
   /**

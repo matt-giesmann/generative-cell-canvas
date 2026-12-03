@@ -8,13 +8,25 @@ export function expectGridContract(grid: Grid): void {
   const cells = grid.cells();
   expect(cells).toHaveLength(grid.cols * grid.rows);
 
+  expect(["square", "hex"]).toContain(grid.kind);
   const seen = new Set<string>();
+  const cubeKeys = new Set<string>();
   let prevRow = -1;
   let prevCol = -1;
   for (const c of cells) {
     const key = `${c.col},${c.row}`;
     expect(seen.has(key), `duplicate cell ${key}`).toBe(false);
     seen.add(key);
+
+    if (c.fit !== undefined) expect(c.fit).toBeGreaterThan(0);
+    if (grid.kind === "hex") {
+      expect(Number.isInteger(c.q) && Number.isInteger(c.s), `hex cell ${key} needs integer q and s`).toBe(true);
+      const cubeKey = `${c.q},${c.s}`;
+      expect(cubeKeys.has(cubeKey), `duplicate hex coordinates ${cubeKey}`).toBe(false);
+      cubeKeys.add(cubeKey);
+    } else {
+      expect(c.q === undefined && c.s === undefined, `square cell ${key} must not have q or s`).toBe(true);
+    }
 
     expect(c.width).toBeGreaterThan(0);
     expect(c.height).toBeGreaterThan(0);

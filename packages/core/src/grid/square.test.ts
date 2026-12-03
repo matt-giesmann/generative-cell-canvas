@@ -20,6 +20,16 @@ describe("createSquareGrid", () => {
     expect(cells[5]).toEqual({ col: 2, row: 1, cx: 2.5, cy: 1.5, width: 1, height: 1 });
   });
 
+  it("is tagged as a square grid and its cells carry no hex data", () => {
+    const grid = createSquareGrid(2, 2);
+    expect(grid.kind).toBe("square");
+    for (const c of grid.cells()) {
+      expect(c.q).toBeUndefined();
+      expect(c.s).toBeUndefined();
+      expect(c.fit).toBeUndefined();
+    }
+  });
+
   it("yields cols * rows cells for a non-square grid", () => {
     const wide = createSquareGrid(5, 2);
     expect(wide.cells()).toHaveLength(10);

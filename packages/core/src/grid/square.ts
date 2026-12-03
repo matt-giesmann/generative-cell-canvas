@@ -1,19 +1,13 @@
 import type { Cell, Grid } from "./types";
+import { checkDimensions, MAX_CELLS } from "./dims";
 
-/** Upper bound on cols * rows, to prevent runaway allocation in cells(). */
-export const MAX_CELLS = 2_000_000;
+export { MAX_CELLS };
 
 /** Unit cells, origin top-left, row-major order; throws RangeError for invalid or oversized dimensions. */
 export function createSquareGrid(cols: number, rows: number): Grid {
-  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols <= 0 || rows <= 0) {
-    throw new RangeError(`Grid dimensions must be positive integers (got ${cols} x ${rows})`);
-  }
-  if (cols * rows > MAX_CELLS) {
-    throw new RangeError(
-      `Grid too large: ${cols} x ${rows} exceeds the ${MAX_CELLS.toLocaleString("en-US")} cell limit`,
-    );
-  }
+  checkDimensions(cols, rows);
   return {
+    kind: "square",
     cols,
     rows,
     width: cols,
