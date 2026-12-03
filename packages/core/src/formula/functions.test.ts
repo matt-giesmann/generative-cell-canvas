@@ -37,4 +37,46 @@ describe("createFunctions", () => {
   it("noise uses the seed", () => {
     expect(createFunctions(1).noise(0.4, 0.8)).toBe(createFunctions(1).noise(0.4, 0.8));
   });
+
+  it("smoothstep honours both edges", () => {
+    expect(f.smoothstep(2, 4, 3)).toBe(0.5);
+    expect(f.smoothstep(2, 4, 2.5)).toBe(0.15625);
+  });
+
+  it("mod handles boundaries, fractions and negative divisors", () => {
+    expect(f.mod(-3, 3)).toBe(0);
+    expect(f.mod(5.5, 2)).toBe(1.5);
+    // Matches GLSL's x - y * floor(x / y).
+    expect(f.mod(5, -3)).toBe(-1);
+  });
+
+  it("basic math functions behave", () => {
+    expect(f.cos(0)).toBe(1);
+    expect(f.sin(0)).toBe(0);
+    expect(f.tan(0)).toBe(0);
+    expect(f.abs(-2)).toBe(2);
+    expect(f.floor(-1.5)).toBe(-2);
+    expect(f.ceil(1.2)).toBe(2);
+    expect(f.sqrt(9)).toBe(3);
+    expect(f.pow(2, 3)).toBe(8);
+    expect(f.min(1, 2)).toBe(1);
+    expect(f.max(1, 2)).toBe(2);
+  });
+
+  it("works when called as properties, as the compiler generates", () => {
+    expect(f["sin"](0)).toBe(0);
+    expect(f["mix"](0, 10, 0.5)).toBe(5);
+  });
+
+  it("noise differs between seeds and stays within 0..1", () => {
+    for (const [x, y] of [[0.4, 0.8], [3.7, 1.3]]) {
+      const a = createFunctions(1).noise(x, y);
+      const b = createFunctions(2).noise(x, y);
+      expect(a).not.toBe(b);
+      for (const v of [a, b]) {
+        expect(v).toBeGreaterThanOrEqual(0);
+        expect(v).toBeLessThanOrEqual(1);
+      }
+    }
+  });
 });

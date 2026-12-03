@@ -5,8 +5,10 @@ export type FormulaFunctions = Record<string, (...args: number[]) => number>;
 /**
  * The whitelist of functions formulas may call.
  * Every entry must later get a GLSL equivalent (WebGL phase).
- * Argument counts are not checked: a wrong count yields NaN, which the
- * pipeline replaces with the property default.
+ * Arity is not checked here; the compiler enforces it. At runtime a missing
+ * argument usually yields NaN and extra arguments are ignored.
+ * smoothstep with e0 == e1 is deliberately left as NaN at x == e0 (the
+ * pipeline falls back to the default).
  */
 export function createFunctions(seed: number): FormulaFunctions {
   return {
