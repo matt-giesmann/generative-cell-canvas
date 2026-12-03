@@ -1,0 +1,217 @@
+import { DEFAULT_BACKGROUND, type Background, type SceneSpec } from "@gcc/core";
+import { PRESETS } from "./presets";
+
+export type GridKindChoice = "square" | "hex-flat" | "hex-pointy";
+
+export interface LayerState {
+  id: number;
+  shape: string;
+  formulas: Record<string, string>;
+}
+
+export interface SliderState {
+  id: number;
+  name: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+}
+
+export interface EditorState {
+  gridKind: GridKindChoice;
+  /** Raw text of the columns/rows inputs, so typing is never fought by validation. */
+  colsText: string;
+  rowsText: string;
+  seed: number;
+  background: Background;
+  layers: LayerState[];
+  /** Index of the layer shown in the editor (0 when there are no layers). */
+  selected: number;
+  sliders: SliderState[];
+  nextId: number;
+}
+
+/** A scene to load: layers and background, optionally a grid. Presets and imported JSON use this. */
+export interface SceneLoad {
+  gridKind?: GridKindChoice;
+  cols?: number;
+  rows?: number;
+  background: Background;
+  layers: { shape: string; formulas?: Record<string, string> }[];
+}
+
+export type Action =
+  | { type: "setGridKind"; kind: GridKindChoice }
+  | { type: "setCols"; text: string }
+  | { type: "setRows"; text: string }
+  | { type: "setSeed"; seed: number }
+  | { type: "setBackground"; patch: Partial<Background> }
+  | { type: "addLayer" }
+  | { type: "removeLayer"; index: number }
+  | { type: "moveLayer"; index: number; delta: -1 | 1 }
+  | { type: "selectLayer"; index: number }
+  | { type: "setShape"; index: number; shape: string }
+  | { type: "setFormula"; index: number; property: string; text: string }
+  | { type: "addSlider" }
+  | { type: "updateSlider"; id: number; patch: Partial<Omit<SliderState, "id">> }
+  | { type: "removeSlider"; id: number }
+  | { type: "loadScene"; scene: SceneLoad };
+
+const clampIndex = (i: number, n: number) => (n === 0 ? 0 : Math.min(Math.max(i, 0), n - 1));
+
+function layersFrom(scene: SceneLoad, firstId: number): LayerState[] {
+  return scene.layers.map((l, i) => ({ id: firstId + i, shape: l.shape, formulas: { ...(l.formulas ?? {}) } }));
+}
+
+export function initialState(): EditorState {
+  const scene = PRESETS[0];
+  const layers = layersFrom(scene, 1);
+  return {
+    gridKind: scene.gridKind ?? "square",
+    colsText: String(scene.cols ?? 20),
+    rowsText: String(scene.rows ?? 20),
+    seed: 1,
+    background: { ...scene.background },
+    layers,
+    selected: 0,
+    sliders: [],
+    nextId: layers.length + 1,
+  };
+}
+
+export function reducer(state: EditorState, action: Action): EditorState {
+  switch (action.type) {
+    case "setGridKind":
+      return { ...state, gridKind: action.kind };
+    case "setCols":
+      return { ...state, colsText: action.text };
+    case "setRows":
+      return { ...state, rowsText: action.text };
+    case "setSeed":
+      return { ...state, seed: action.seed };
+    case "setBackground":
+      return { ...state, background: { ...state.background, ...action.patch } };
+    case "addLayer": {
+      const layer: LayerState = { id: state.nextId, shape: "polygon", formulas: {} };
+      return { ...state, layers: [...state.layers, layer], selected: state.layers.length, nextId: state.nextId + 1 };
+    }
+    case "removeLayer": {
+      if (!state.layers[action.index]) return state;
+      const layers = state.layers.filter((_, i) => i !== action.index);
+      const shifted = action.index < state.selected ? state.selected - 1 : state.selected;
+      return { ...state, layers, selected: clampIndex(shifted, layers.length) };
+    }
+    case "moveLayer": {
+      const from = action.index;
+      const to = from + action.delta;
+      if (!state.layers[from] || !state.layers[to]) return state;
+      const layers = [...state.layers];
+      [layers[from], layers[to]] = [layers[to], layers[from]];
+      const selected = state.selected === from ? to : state.selected === to ? from : state.selected;
+      return { ...state, layers, selected };
+    }
+    case "selectLayer":
+      return state.layers[action.index] ? { ...state, selected: action.index } : state;
+    case "setShape":
+      return updateLayer(state, action.index, (l) => ({ ...l, shape: action.shape }));
+    case "setFormula":
+      return updateLayer(state, action.index, (l) => ({ ...l, formulas: { ...l.formulas, [action.property]: action.text } }));
+    case "addSlider": {
+      const used = new Set(state.sliders.map((s) => s.name));
+      let n = 1;
+      while (used.has(`k${n}`)) n++;
+      const slider: SliderState = { id: state.nextId, name: `k${n}`, value: 0.5, min: 0, max: 1, step: 0.01 };
+      return { ...state, sliders: [...state.sliders, slider], nextId: state.nextId + 1 };
+    }
+    case "updateSlider":
+      return { ...state, sliders: state.sliders.map((s) => (s.id === action.id ? { ...s, ...action.patch } : s)) };
+    case "removeSlider":
+      return { ...state, sliders: state.sliders.filter((s) => s.id !== action.id) };
+    case "loadScene": {
+      const s = action.scene;
+      const layers = layersFrom(s, state.nextId);
+      return {
+        ...state,
+        gridKind: s.gridKind ?? state.gridKind,
+        colsText: s.cols !== undefined ? String(s.cols) : state.colsText,
+        rowsText: s.rows !== undefined ? String(s.rows) : state.rowsText,
+        background: { ...s.background },
+        layers,
+        selected: 0,
+        nextId: state.nextId + layers.length,
+      };
+    }
+  }
+}
+
+function updateLayer(state: EditorState, index: number, change: (l: LayerState) => LayerState): EditorState {
+  if (!state.layers[index]) return state;
+  return { ...state, layers: state.layers.map((l, i) => (i === index ? change(l) : l)) };
+}
+
+/** The scene as core's SceneSpec: blank formulas are omitted, everything is copied. */
+export function toSceneSpec(state: EditorState): SceneSpec {
+  return {
+    background: { ...state.background },
+    layers: state.layers.map((l) => ({
+      shape: l.shape,
+      formulas: Object.fromEntries(Object.entries(l.formulas).filter(([, text]) => text.trim() !== "")),
+    })),
+  };
+}
+
+/** Slider name to value for core's `sliders` option. Blank names are skipped; a later duplicate wins. */
+export function toSliderValues(sliders: SliderState[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of sliders) if (s.name.trim() !== "") out[s.name] = s.value;
+  return out;
+}
+
+export type ParseResult = { ok: true; scene: SceneLoad } | { ok: false; error: string };
+
+/** Parse pasted scene JSON (`{ background?, layers }`). Light shape checks only; core validates the rest. */
+export function parseSceneJson(text: string): ParseResult {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    return { ok: false, error: `Not valid JSON: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    return { ok: false, error: "Scene must be an object with a 'layers' array" };
+  }
+  const obj = data as { background?: unknown; layers?: unknown };
+  if (!Array.isArray(obj.layers)) return { ok: false, error: "Scene must have a 'layers' array" };
+
+  let background: Background = { ...DEFAULT_BACKGROUND };
+  if (obj.background !== undefined) {
+    const b = obj.background as Partial<Background> | null;
+    const ok =
+      b !== null && typeof b === "object" &&
+      [b.hue, b.saturation, b.lightness].every((n) => typeof n === "number" && Number.isFinite(n));
+    if (!ok) return { ok: false, error: "Background needs numeric hue, saturation and lightness" };
+    background = { hue: b!.hue!, saturation: b!.saturation!, lightness: b!.lightness! };
+  }
+
+  const layers: SceneLoad["layers"] = [];
+  for (let i = 0; i < obj.layers.length; i++) {
+    const layer = obj.layers[i] as { shape?: unknown; formulas?: unknown } | null;
+    if (layer === null || typeof layer !== "object" || Array.isArray(layer)) {
+      return { ok: false, error: `Layer ${i + 1} must be an object` };
+    }
+    if (typeof layer.shape !== "string") return { ok: false, error: `Layer ${i + 1}: shape must be text` };
+    const formulas: Record<string, string> = {};
+    if (layer.formulas !== undefined) {
+      if (layer.formulas === null || typeof layer.formulas !== "object" || Array.isArray(layer.formulas)) {
+        return { ok: false, error: `Layer ${i + 1}: formulas must be an object of property name to text` };
+      }
+      for (const [name, value] of Object.entries(layer.formulas)) {
+        if (typeof value !== "string") return { ok: false, error: `Layer ${i + 1}: the formula for ${name} must be text` };
+        formulas[name] = value;
+      }
+    }
+    layers.push({ shape: layer.shape, formulas });
+  }
+  return { ok: true, scene: { background, layers } };
+}
