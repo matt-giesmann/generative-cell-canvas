@@ -825,6 +825,13 @@ describe("evaluateGrid", () => {
     expect(records.every((r) => r.values.hue === 20)).toBe(true);
   });
 
+  it("rejects invalid or reserved slider names", () => {
+    // Added after the Task 4 review: slider names are user input and go straight into the variable list.
+    for (const name of ["a b", "1a", 'a"b', "pi", "e", "x", "t", "constructor", "__proto__", "prototype"]) {
+      expect(() => evaluateGrid(grid, { formulas: {}, seed: 1, sliders: { [name]: 1 } })).toThrow(/slider name/i);
+    }
+  });
+
   it("uses the default when a formula is missing or blank", () => {
     expect(evaluateGrid(grid, { formulas: {}, seed: 1 })[0].values.hue).toBe(0);
     expect(evaluateGrid(grid, { formulas: { hue: "  " }, seed: 1 })[0].values.hue).toBe(0);
@@ -863,6 +870,17 @@ export const PROPERTY_DEFAULTS: Record<string, number> = { hue: 0 };
 
 const BUILTIN_VARIABLES = ["x", "y", "u", "v", "r", "theta", "t"];
 
+const SLIDER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const RESERVED_NAMES = new Set([...BUILTIN_VARIABLES, "pi", "e", "__proto__", "constructor", "prototype"]);
+
+/** Slider names are user input: they must be plain identifiers that cannot shadow built-ins. */
+function checkSliderNames(names: string[]): void {
+  for (const name of names) {
+    if (!SLIDER_NAME.test(name)) throw new Error(`Invalid slider name '${name}'`);
+    if (RESERVED_NAMES.has(name)) throw new Error(`Slider name '${name}' is reserved`);
+  }
+}
+
 export interface PipelineOptions {
   /** Property name to formula text. Missing or blank means use the default. */
   formulas: Record<string, string>;
@@ -877,6 +895,7 @@ export interface CellRecord {
 
 export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
   const sliders = opts.sliders ?? {};
+  checkSliderNames(Object.keys(sliders));
   const functions = createFunctions(opts.seed);
   const variables = [...BUILTIN_VARIABLES, ...Object.keys(sliders)];
 
@@ -914,7 +933,7 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
 **Step 4: Run to verify it passes**
 
 Run: `pnpm --filter @gcc/core test pipeline`
-Expected: 9 tests pass.
+Expected: 10 tests pass.
 
 **Step 5: Commit**
 
@@ -1204,11 +1223,15 @@ export function App() {
       renderCanvas(ctx, grid, records, SIZE, SIZE);
       setError(null);
     } catch (err) {
-      // Keep the last good frame on screen; show the message.
+      // Keep the last good frame on screen; show the message. Pipeline errors
+      // (for example a bad slider name) are plain Errors, so show those too
+      // instead of crashing the page. A zero-width range (start == end) means
+      // "at this position", for example the end of an unfinished formula.
       if (err instanceof FormulaError) {
-        setError(`${err.message} (chars ${err.start}-${err.end})`);
+        const where = err.start === err.end ? `at char ${err.start}` : `chars ${err.start}-${err.end}`;
+        setError(`${err.message} (${where})`);
       } else {
-        throw err;
+        setError(err instanceof Error ? err.message : String(err));
       }
     }
   }, [formula]);
