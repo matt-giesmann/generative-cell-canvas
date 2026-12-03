@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { createSquareGrid, evaluateGrid, renderCanvas, FormulaError, PipelineError, FUNCTION_ARITY } from "@gcc/core";
+import { createSquareGrid, evaluateScene, renderScene, FormulaError, PipelineError, FUNCTION_ARITY } from "@gcc/core";
 
 const SIZE = 600;
 const COLS = 100;
@@ -18,13 +18,16 @@ export function App() {
     try {
       const grid = createSquareGrid(COLS, ROWS);
       const warnings: string[] = [];
-      const records = evaluateGrid(grid, {
-        formulas: { fillHue: formula },
-        seed: 1,
-        onNonFinite: (property, count, total) =>
-          warnings.push(`${count} of ${total} cells gave a non-finite result for '${property}'; the default is used there`),
-      });
-      renderCanvas(ctx, grid, records, SIZE, SIZE);
+      const scene = evaluateScene(
+        grid,
+        { layers: [{ shape: "polygon", formulas: { sides: "4", size: "sqrt(2)", rotation: "pi / 4", fillSat: "0.7", fillLight: "0.5", fillHue: formula } }] },
+        {
+          seed: 1,
+          onNonFinite: (_layer, property, count, total) =>
+            warnings.push(`${count} of ${total} cells gave a non-finite result for '${property}'; the default is used there`),
+        }
+      );
+      renderScene(ctx, grid, scene, SIZE, SIZE);
       setError(null);
       setWarning(warnings.length > 0 ? warnings.join("; ") : null);
     } catch (err) {

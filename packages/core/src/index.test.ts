@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import * as core from "./index";
-import type { Grid, CellRecord, Ctx2D, PipelineOptions } from "./index";
+import type { Grid, CellRecord, Ctx2D, PipelineOptions, SceneSpec, EvaluatedScene, ShapeCtx2D, PropertyDef } from "./index";
 
 describe("core public API", () => {
   it("exports the Phase 1 surface", () => {
@@ -8,7 +8,6 @@ describe("core public API", () => {
     expect(typeof core.createFunctions).toBe("function");
     expect(typeof core.createSquareGrid).toBe("function");
     expect(typeof core.evaluateGrid).toBe("function");
-    expect(typeof core.renderCanvas).toBe("function");
     expect(typeof core.FormulaError).toBe("function");
   });
 
@@ -20,8 +19,19 @@ describe("core public API", () => {
     expect(typeof core.createNoise).toBe("function");
   });
 
+  it("exports the scene API", () => {
+    for (const name of [
+      "evaluateScene", "renderScene", "resolveGeometry", "polygonVertices", "hsla",
+      "listProperties", "getProperty", "listShapes", "getShape",
+    ] as const) {
+      expect(typeof core[name]).toBe("function");
+    }
+    expect(Object.isFrozen(core.DEFAULT_BACKGROUND)).toBe(true);
+  });
+
   it("exports exactly the intended runtime set", () => {
     expect(Object.keys(core).sort()).toEqual([
+      "DEFAULT_BACKGROUND",
       "FUNCTION_ARITY",
       "FormulaError",
       "MAX_CELLS",
@@ -32,7 +42,15 @@ describe("core public API", () => {
       "createNoise",
       "createSquareGrid",
       "evaluateGrid",
-      "renderCanvas",
+      "evaluateScene",
+      "getProperty",
+      "getShape",
+      "hsla",
+      "listProperties",
+      "listShapes",
+      "polygonVertices",
+      "renderScene",
+      "resolveGeometry",
     ]);
   });
 
@@ -47,32 +65,45 @@ describe("core public API", () => {
       set fillStyle(_v: string) {},
       fillRect() {},
     };
-    core.renderCanvas(ctx, grid, records, 10, 10);
+    ctx.fillRect(0, 0, 1, 1);
+    const spec: SceneSpec = { layers: [{ shape: "polygon" }] };
+    const scene: EvaluatedScene = core.evaluateScene(grid, spec, { seed: 1 });
+    const props: readonly PropertyDef[] = core.listProperties();
+    const shapeCtx: ShapeCtx2D | null = null;
+    expect(shapeCtx).toBeNull();
     expect(records).toHaveLength(1);
+    expect(scene.layers).toHaveLength(1);
+    expect(props.length).toBeGreaterThan(0);
   });
 
   it("renders a 2x2 grid end to end through the public API", () => {
     const grid = core.createSquareGrid(2, 2);
-    const records = core.evaluateGrid(grid, { formulas: { fillHue: "x * 90 + y * 10" }, seed: 1 });
-    const calls: { style: unknown; rect: number[] }[] = [];
-    let style = "";
-    const ctx: Ctx2D = {
-      get fillStyle() {
-        return style;
-      },
-      set fillStyle(v: string) {
-        style = v;
-      },
-      fillRect(x, y, w, h) {
-        calls.push({ style, rect: [x, y, w, h] });
-      },
+    const scene = core.evaluateScene(
+      grid,
+      { layers: [{ shape: "polygon", formulas: { sides: "6", size: "0.5", fillHue: "x * 90 + y * 10" } }] },
+      { seed: 1 }
+    );
+    const ops: { op: string; style: unknown; args?: number[] }[] = [];
+    let fillStyle = "";
+    const noop = () => {};
+    const ctx: ShapeCtx2D = {
+      get fillStyle() { return fillStyle; },
+      set fillStyle(v: string) { fillStyle = v; },
+      get strokeStyle() { return ""; },
+      set strokeStyle(_v: string) {},
+      lineWidth: 1,
+      lineJoin: "miter",
+      miterLimit: 10,
+      fillRect(x, y, w, h) { ops.push({ op: "fillRect", style: fillStyle, args: [x, y, w, h] }); },
+      save: noop, restore: noop, translate: noop, rotate: noop, beginPath: noop,
+      moveTo: noop, lineTo: noop, closePath: noop, arc: noop, stroke: noop,
+      fill() { ops.push({ op: "fill", style: fillStyle }); },
     };
-    core.renderCanvas(ctx, grid, records, 100, 100);
-    expect(calls).toEqual([
-      { style: "hsl(0 70% 50%)", rect: [0, 0, 50, 50] },
-      { style: "hsl(90 70% 50%)", rect: [50, 0, 50, 50] },
-      { style: "hsl(10 70% 50%)", rect: [0, 50, 50, 50] },
-      { style: "hsl(100 70% 50%)", rect: [50, 50, 50, 50] },
-    ]);
+    core.renderScene(ctx, grid, scene, 100, 100);
+    expect(ops[0]).toEqual({ op: "fillRect", style: "hsl(0 0% 7% / 1)", args: [0, 0, 100, 100] });
+    const fills = ops.filter((o) => o.op === "fill");
+    expect(fills).toHaveLength(4);
+    const hues = fills.map((f) => (f.style as string).match(/^hsl\((\S+) /)![1]);
+    expect(hues).toEqual(["0", "90", "10", "100"]);
   });
 });
