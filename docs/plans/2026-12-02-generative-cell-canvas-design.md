@@ -271,9 +271,11 @@ Decided with the user on 2026-12-03.
   - Evaluation runs synchronously on every keystroke, about 15 ms at 100x100 with two layers; no debounce yet.
   - The canvas is drawn at up to 600 px wide; no export (Phase 4).
   - The Preset select resets to "(load a preset)" after each load, so it does not show which preset is current.
-  - The split pane is clamped by the drag and key handlers only; resizing the browser window does not re-clamp it.
+  - The split pane re-clamps on window `resize` (the width the user chose is remembered and restored when the window widens), but container-only size changes are not observed.
   - The layout is not responsive on narrow screens, and uses `h-screen` rather than a dynamic viewport unit (`dvh`), so mobile browser toolbars can clip it.
   - In a narrow control pane some formula text and labels clip or wrap awkwardly (cosmetic).
+  - Final-review follow-ups (minor): `aria-invalid` on a `role="tab"` is not valid ARIA (add hidden "has an error" text instead); `parseDim` emits both "limited" and "rounded" warnings for input like `200.5`; `useFrame` passes dummy `selected`/`nextId` to `computeFrame` (narrow its parameter type); the Scene JSON draft goes stale after UI edits, so Apply JSON can silently overwrite them; `parseSceneJson` should build `formulas` with `Object.create(null)`; `renderScene` has no error boundary; web tests use a spy-only fake canvas, so geometry is checked only in core and in the browser.
+  - The plan's polar-check formula used `<`, which the formula language lacks; verified with `smoothstep` instead. A comparison/step function may be worth adding to the registry.
 
 ## Doc inconsistencies resolved
 
