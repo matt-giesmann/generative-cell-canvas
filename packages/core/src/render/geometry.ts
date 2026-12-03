@@ -18,6 +18,8 @@ export interface Geometry {
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
+const finite = (x: number | undefined, fallback: number): number =>
+  typeof x === "number" && Number.isFinite(x) ? x : fallback;
 
 /**
  * Turn one cell's property values into pixel geometry. `sx` and `sy` convert
@@ -26,7 +28,12 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), h
  * The stroke band lies between `apothem - w * (1 - align)` and
  * `apothem + w * align`, where the apothem is the distance from the center to
  * the middle of a polygon edge (the radius for a circle). The path the stroke
- * is drawn along is the band's center line. For a regular polygon, offsetting
+ * is drawn along is the band's center line. Stroke width is also capped at one
+ * cell side.
+ *
+ * Non-finite or missing values (undefined, NaN, Infinity) are treated as 0
+ * (sides: 6), so the result is always finite. Precondition: `sx` and `sy` are
+ * positive finite numbers and the cell is finite. For a regular polygon, offsetting
  * the edges by d changes the circumradius by d / cos(PI / sides).
  */
 export function resolveGeometry(
@@ -38,12 +45,13 @@ export function resolveGeometry(
 ): Geometry {
   if (shape !== "polygon" && shape !== "circle") throw new Error(`Unknown shape '${shape}'`);
   const cellPx = Math.min(cell.width * sx, cell.height * sy);
-  const fillRadius = (Math.max(values.size, 0) * cellPx) / 2;
-  const sides = shape === "polygon" ? clamp(Math.round(values.sides), 3, 64) : 0;
+  const fillRadius = (Math.max(finite(values.size, 0), 0) * cellPx) / 2;
+  const sides = shape === "polygon" ? clamp(Math.round(finite(values.sides, 6)), 3, 64) : 0;
   const apothem = shape === "polygon" ? fillRadius * Math.cos(Math.PI / sides) : fillRadius;
-  const align = clamp(values.strokeAlign, 0, 1);
-  let strokeWidth = Math.max(values.strokeWidth, 0) * cellPx;
+  const align = clamp(finite(values.strokeAlign, 0), 0, 1);
+  let strokeWidth = Math.max(finite(values.strokeWidth, 0), 0) * cellPx;
   if (align < 1) strokeWidth = Math.min(strokeWidth, apothem / (1 - align));
+  strokeWidth = Math.min(strokeWidth, cellPx);
   const centerApothem = apothem + strokeWidth * (align - 0.5);
   const strokeRadius = shape === "polygon" ? centerApothem / Math.cos(Math.PI / sides) : centerApothem;
   return {
@@ -54,7 +62,7 @@ export function resolveGeometry(
     fillRadius,
     strokeRadius,
     strokeWidth,
-    rotation: values.rotation,
+    rotation: finite(values.rotation, 0),
   };
 }
 

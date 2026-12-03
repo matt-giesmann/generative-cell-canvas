@@ -688,6 +688,68 @@ describe("polygonVertices", () => {
     for (const p of polygonVertices(7, 30)) expect(Math.hypot(p.x, p.y)).toBeCloseTo(30, 9);
   });
 });
+
+describe("resolveGeometry: hardening and clamps", () => {
+  const poly = (o: Record<string, number>) => resolveGeometry("polygon", vals(o), cell, 100, 100);
+  const circ = (o: Record<string, number>) => resolveGeometry("circle", vals(o), cell, 100, 100);
+
+  it("offsets triangle strokes by apothem / cos(PI/3)", () => {
+    const c = Math.cos(Math.PI / 3);
+    const ap = 50 * c;
+    expect(poly({ sides: 3, strokeWidth: 0.1, strokeAlign: 0 }).strokeRadius).toBeCloseTo((ap - 5) / c, 9);
+    expect(poly({ sides: 3, strokeWidth: 0.1, strokeAlign: 1 }).strokeRadius).toBeCloseTo((ap + 5) / c, 9);
+  });
+
+  it("offsets square strokes by apothem / cos(PI/4)", () => {
+    const c = Math.cos(Math.PI / 4);
+    const ap = 50 * c;
+    expect(poly({ sides: 4, strokeWidth: 0.1, strokeAlign: 0 }).strokeRadius).toBeCloseTo((ap - 5) / c, 9);
+    expect(poly({ sides: 4, strokeWidth: 0.1, strokeAlign: 1 }).strokeRadius).toBeCloseTo((ap + 5) / c, 9);
+  });
+
+  it("clamps an inward polygon stroke to the apothem", () => {
+    const g = poly({ strokeWidth: 1, strokeAlign: 0 });
+    expect(g.strokeWidth).toBeCloseTo(50 * A, 9);
+    expect(g.strokeRadius).toBeCloseTo((0.5 * 50 * A) / A, 9);
+  });
+
+  it("clamps with 0 < align < 1", () => {
+    const g = circ({ strokeWidth: 1, strokeAlign: 0.5 });
+    expect(g.strokeWidth).toBe(100);
+    expect(g.strokeRadius).toBe(50);
+  });
+
+  it("does not clamp when align is 1", () => {
+    const g = circ({ strokeWidth: 0.1, strokeAlign: 1 });
+    expect(g.strokeWidth).toBe(10);
+    expect(g.strokeRadius).toBe(55);
+  });
+
+  it("clamps strokeAlign below 0 to 0", () => {
+    expect(circ({ strokeWidth: 0.1, strokeAlign: -3 }).strokeRadius).toBe(45);
+  });
+
+  it("caps huge stroke widths at one cell side", () => {
+    const g = circ({ strokeWidth: 100, strokeAlign: 1 });
+    expect(g.strokeWidth).toBe(100);
+    expect(g.strokeRadius).toBe(100);
+  });
+
+  it.each(["size", "sides", "strokeWidth", "strokeAlign", "rotation"])(
+    "returns finite geometry for non-finite %s",
+    (key) => {
+      for (const bad of [NaN, undefined, Infinity, -Infinity]) {
+        for (const shape of ["polygon", "circle"]) {
+          const v = { ...vals({ strokeWidth: 0.1 }), [key]: bad } as unknown as Record<string, number>;
+          const g = resolveGeometry(shape, v, cell, 100, 100);
+          for (const n of [g.sides, g.cx, g.cy, g.fillRadius, g.strokeRadius, g.strokeWidth, g.rotation]) {
+            expect(Number.isFinite(n)).toBe(true);
+          }
+        }
+      }
+    }
+  );
+});
 ```
 
 **Step 2: Run to verify it fails.**
@@ -714,6 +776,8 @@ export interface Geometry {
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
+const finite = (x: number | undefined, fallback: number): number =>
+  typeof x === "number" && Number.isFinite(x) ? x : fallback;
 
 /**
  * Turn one cell's property values into pixel geometry. `sx` and `sy` convert
@@ -722,7 +786,12 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), h
  * The stroke band lies between `apothem - w * (1 - align)` and
  * `apothem + w * align`, where the apothem is the distance from the center to
  * the middle of a polygon edge (the radius for a circle). The path the stroke
- * is drawn along is the band's center line. For a regular polygon, offsetting
+ * is drawn along is the band's center line. Stroke width is also capped at one
+ * cell side.
+ *
+ * Non-finite or missing values (undefined, NaN, Infinity) are treated as 0
+ * (sides: 6), so the result is always finite. Precondition: `sx` and `sy` are
+ * positive finite numbers and the cell is finite. For a regular polygon, offsetting
  * the edges by d changes the circumradius by d / cos(PI / sides).
  */
 export function resolveGeometry(
@@ -734,12 +803,13 @@ export function resolveGeometry(
 ): Geometry {
   if (shape !== "polygon" && shape !== "circle") throw new Error(`Unknown shape '${shape}'`);
   const cellPx = Math.min(cell.width * sx, cell.height * sy);
-  const fillRadius = (Math.max(values.size, 0) * cellPx) / 2;
-  const sides = shape === "polygon" ? clamp(Math.round(values.sides), 3, 64) : 0;
+  const fillRadius = (Math.max(finite(values.size, 0), 0) * cellPx) / 2;
+  const sides = shape === "polygon" ? clamp(Math.round(finite(values.sides, 6)), 3, 64) : 0;
   const apothem = shape === "polygon" ? fillRadius * Math.cos(Math.PI / sides) : fillRadius;
-  const align = clamp(values.strokeAlign, 0, 1);
-  let strokeWidth = Math.max(values.strokeWidth, 0) * cellPx;
+  const align = clamp(finite(values.strokeAlign, 0), 0, 1);
+  let strokeWidth = Math.max(finite(values.strokeWidth, 0), 0) * cellPx;
   if (align < 1) strokeWidth = Math.min(strokeWidth, apothem / (1 - align));
+  strokeWidth = Math.min(strokeWidth, cellPx);
   const centerApothem = apothem + strokeWidth * (align - 0.5);
   const strokeRadius = shape === "polygon" ? centerApothem / Math.cos(Math.PI / sides) : centerApothem;
   return {
@@ -750,7 +820,7 @@ export function resolveGeometry(
     fillRadius,
     strokeRadius,
     strokeWidth,
-    rotation: values.rotation,
+    rotation: finite(values.rotation, 0),
   };
 }
 

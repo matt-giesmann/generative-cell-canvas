@@ -116,3 +116,65 @@ describe("polygonVertices", () => {
     for (const p of polygonVertices(7, 30)) expect(Math.hypot(p.x, p.y)).toBeCloseTo(30, 9);
   });
 });
+
+describe("resolveGeometry: hardening and clamps", () => {
+  const poly = (o: Record<string, number>) => resolveGeometry("polygon", vals(o), cell, 100, 100);
+  const circ = (o: Record<string, number>) => resolveGeometry("circle", vals(o), cell, 100, 100);
+
+  it("offsets triangle strokes by apothem / cos(PI/3)", () => {
+    const c = Math.cos(Math.PI / 3);
+    const ap = 50 * c;
+    expect(poly({ sides: 3, strokeWidth: 0.1, strokeAlign: 0 }).strokeRadius).toBeCloseTo((ap - 5) / c, 9);
+    expect(poly({ sides: 3, strokeWidth: 0.1, strokeAlign: 1 }).strokeRadius).toBeCloseTo((ap + 5) / c, 9);
+  });
+
+  it("offsets square strokes by apothem / cos(PI/4)", () => {
+    const c = Math.cos(Math.PI / 4);
+    const ap = 50 * c;
+    expect(poly({ sides: 4, strokeWidth: 0.1, strokeAlign: 0 }).strokeRadius).toBeCloseTo((ap - 5) / c, 9);
+    expect(poly({ sides: 4, strokeWidth: 0.1, strokeAlign: 1 }).strokeRadius).toBeCloseTo((ap + 5) / c, 9);
+  });
+
+  it("clamps an inward polygon stroke to the apothem", () => {
+    const g = poly({ strokeWidth: 1, strokeAlign: 0 });
+    expect(g.strokeWidth).toBeCloseTo(50 * A, 9);
+    expect(g.strokeRadius).toBeCloseTo((0.5 * 50 * A) / A, 9);
+  });
+
+  it("clamps with 0 < align < 1", () => {
+    const g = circ({ strokeWidth: 1, strokeAlign: 0.5 });
+    expect(g.strokeWidth).toBe(100);
+    expect(g.strokeRadius).toBe(50);
+  });
+
+  it("does not clamp when align is 1", () => {
+    const g = circ({ strokeWidth: 0.1, strokeAlign: 1 });
+    expect(g.strokeWidth).toBe(10);
+    expect(g.strokeRadius).toBe(55);
+  });
+
+  it("clamps strokeAlign below 0 to 0", () => {
+    expect(circ({ strokeWidth: 0.1, strokeAlign: -3 }).strokeRadius).toBe(45);
+  });
+
+  it("caps huge stroke widths at one cell side", () => {
+    const g = circ({ strokeWidth: 100, strokeAlign: 1 });
+    expect(g.strokeWidth).toBe(100);
+    expect(g.strokeRadius).toBe(100);
+  });
+
+  it.each(["size", "sides", "strokeWidth", "strokeAlign", "rotation"])(
+    "returns finite geometry for non-finite %s",
+    (key) => {
+      for (const bad of [NaN, undefined, Infinity, -Infinity]) {
+        for (const shape of ["polygon", "circle"]) {
+          const v = { ...vals({ strokeWidth: 0.1 }), [key]: bad } as unknown as Record<string, number>;
+          const g = resolveGeometry(shape, v, cell, 100, 100);
+          for (const n of [g.sides, g.cx, g.cy, g.fillRadius, g.strokeRadius, g.strokeWidth, g.rotation]) {
+            expect(Number.isFinite(n)).toBe(true);
+          }
+        }
+      }
+    }
+  );
+});
