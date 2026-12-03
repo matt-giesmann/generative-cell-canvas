@@ -53,8 +53,8 @@ export function App() {
           rows={4}
           style={{ width: "100%", fontFamily: "monospace", marginTop: 4 }}
         />
-        {error && <p style={{ color: "#f66" }}>{error}</p>}
-        {warning && <p style={{ color: "#fc6" }}>{warning}</p>}
+        {error && <p role="alert" style={{ color: "#f66" }}>{error}</p>}
+        {warning && <p role="status" style={{ color: "#fc6" }}>{warning}</p>}
         <p style={{ opacity: 0.6, fontSize: 13 }}>
           Variables: x y u v r theta t. Functions: sin cos tan abs floor ceil sqrt pow min max mod mix clamp smoothstep noise.
         </p>

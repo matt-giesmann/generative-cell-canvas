@@ -8,6 +8,8 @@
 
 **Tech Stack:** TypeScript, pnpm workspaces, Vitest, mathjs (parse only), React, Vite.
 
+**Requires:** Node 22.12+ (see Phase 1 findings in the design doc), pnpm 12.
+
 Design reference: `docs/plans/2026-12-02-generative-cell-canvas-design.md`
 
 **Phase 1 scope notes**
@@ -1661,7 +1663,16 @@ git commit -m "feat(core): export public API"
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@gcc/core": "workspace:*"
+    "@gcc/core": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
   }
 }
 ```
@@ -1774,8 +1785,8 @@ export function App() {
           rows={4}
           style={{ width: "100%", fontFamily: "monospace", marginTop: 4 }}
         />
-        {error && <p style={{ color: "#f66" }}>{error}</p>}
-        {warning && <p style={{ color: "#fc6" }}>{warning}</p>}
+        {error && <p role="alert" style={{ color: "#f66" }}>{error}</p>}
+        {warning && <p role="status" style={{ color: "#fc6" }}>{warning}</p>}
         <p style={{ opacity: 0.6, fontSize: 13 }}>
           Variables: x y u v r theta t. Functions: sin cos tan abs floor ceil sqrt pow min max mod mix clamp smoothstep noise.
         </p>
@@ -1812,7 +1823,7 @@ Open the printed local URL. Expected:
 **Step 7: Commit**
 
 ```bash
-git add -A
+git add packages/web pnpm-lock.yaml docs
 git commit -m "feat(web): minimal formula-to-image page"
 ```
 

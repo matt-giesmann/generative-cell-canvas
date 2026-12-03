@@ -90,6 +90,40 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 - Neighbor lookup on the grid interface, needed only when the state channel is built.
 - WebGL phase requires WebGL2 (uint arithmetic) for the noise hash to match the CPU version; expect ~1e-7 float32 differences, verify with the golden-value tests.
 
+## Phase 1 findings (carry into Phase 2)
+
+- **Tooling:** Node 22.12+ is required (Vitest 5, Vite 8). Under Node 20 vitest's reporter crashes on failures. Resolved packages: TypeScript 7.0.2, vitest 5.1.2, mathjs 15.3.0, vite 8.4.1, react 19.3.1, @vitejs/plugin-react 6.3.1, pnpm 12.26.0.
+- **Bundle:** the web page JS is 878 kB (254 kB gzip), mostly mathjs, which is imported whole. Cheapest later fix: mathjs `create()` with only the needed factories, or a custom parser.
+- **CSP:** the compiler uses `new Function`; a strict Content-Security-Policy without `unsafe-eval` would break formulas.
+- **Compiler:**
+  - Error positions are approximate: mathjs nodes carry no positions, and unknown names are located by the first whole-word match using `\w`, which mislocates unicode identifiers.
+  - An empty formula reports "Only numbers are allowed". The pipeline skips blanks, but a UI should say "Formula is empty".
+  - Unsupported-operator messages point at the whole formula.
+  - `%` emits `f["mod"]` without checking that the function set contains `mod`.
+  - For the GLSL backend: split validation from JS emission in `generate` (typed IR, or validated AST plus per-backend emitters); isolate number formatting (GLSL needs float literals); and unify constants (`pi`, `e`), function names, arities and GLSL names into one registry (`{name, arity, js, glsl}`) when Phase 2's registry lands.
+- **Pipeline:**
+  - Output is `CellRecord[]` with a per-cell values object. For animation (62,500 cells x many properties x 60 fps) move to struct-of-arrays (one typed array per property) and split `compileProperties` from `evaluateCompiled`, so formulas are compiled once and evaluated per frame with only `t` and sliders changing.
+  - Measured: 250x250 with a noise formula takes about 13 ms (no sliders) and about 20 ms (5 sliders) per evaluation after the scope-reuse fix.
+  - `r` is in u/v units (0 to about 0.707) and is aspect-distorted on non-square grids. Decide whether to make it aspect-correct BEFORE polar presets ship.
+  - `theta` runs clockwise on screen, range (-PI, PI], 0 pointing right.
+  - `BUILTIN_VARIABLES` must become grid-dependent when hex `q`, `s` arrive.
+  - Non-finite results fall back to the property default and are reported through `onNonFinite`; the UI shows a warning.
+- **Grid:**
+  - Contract documented: extent starts at 0 and contains all cell boxes; `cells()` returns a fresh row-major array, so call it once per render.
+  - MAX_CELLS is 2,000,000.
+  - `expectGridContract` is a reusable test helper for the hex grid. It has no negative tests of its own yet.
+  - Hex needs `neighbors(cell)` and an optional `Grid.kind`/orientation.
+- **Renderer:**
+  - The 1px neighbor overlap is only valid for opaque fills. With Phase 2 opacity, switch to shared-edge rounding (`Math.round(edge * scale)` for both neighbors) or an opaque base layer.
+  - Grow `Ctx2D` by adding `ShapeCtx2D extends Ctx2D` (strokeStyle, lineWidth, globalAlpha, path methods, save/restore/translate/rotate) with the same accessor pattern; do not widen `Ctx2D`.
+  - Move the hard-coded `70% 50%` colour mapping into a shared `cellColor(values)` used by the Canvas renderer and the SVG writer.
+  - For animation, profile `fillStyle` assignment in a browser, then consider integer hues, colour batching or ImageData.
+- **Public API** (`packages/core/src/index.ts`): `PROPERTY_DEFAULTS`, `FUNCTION_ARITY`, `createFunctions` and `CompileOptions.functions` are provisional (the Phase 2 registry will change them); `createNoise` and `MAX_CELLS` are stable. Consider `isolatedModules`/`verbatimModuleSyntax` in tsconfig.base.json, and a named `PipelineErrorKind` type.
+- **UI notes for Phase 3:**
+  - Errors have `start`/`end`; zero-width means "at this position".
+  - Slider names are validated by the pipeline (`PipelineError`, kind "slider").
+  - The web page caps the editing grid at 100x100 (1M cells blocks the page for about 4 seconds).
+
 ## Doc inconsistencies resolved
 
 - SVG cap: 150x150 cells (was 150 vs 200 in the source doc).
