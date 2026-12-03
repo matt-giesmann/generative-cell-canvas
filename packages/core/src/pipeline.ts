@@ -12,11 +12,14 @@ export const PROPERTY_DEFAULTS: Readonly<Record<string, number>> = Object.freeze
 );
 
 const BUILTIN_VARIABLES = ["x", "y", "u", "v", "r", "theta", "t"];
+/** Cube coordinates: offered to formulas on hex grids only, but reserved as slider names on every grid. */
+const HEX_VARIABLES = ["q", "s"];
 
 const SLIDER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MATHJS_LITERALS = ["true", "false", "null", "undefined", "NaN", "Infinity", "not"];
 const RESERVED_NAMES = new Set([
   ...BUILTIN_VARIABLES,
+  ...HEX_VARIABLES,
   ...Object.keys(FUNCTION_ARITY),
   "pi",
   "e",
@@ -97,7 +100,7 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
   const sliders = opts.sliders ?? {};
   checkSliders(sliders);
   const functions = createFunctions(opts.seed);
-  const variables = [...BUILTIN_VARIABLES, ...Object.keys(sliders)];
+  const variables = [...BUILTIN_VARIABLES, ...(grid.kind === "hex" ? HEX_VARIABLES : []), ...Object.keys(sliders)];
 
   const formulas = opts.formulas ?? {};
   if (typeof formulas !== "object" || Array.isArray(formulas)) {
@@ -131,7 +134,10 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
   // theta: atan2(v - 0.5, u - 0.5). v points down, so it runs clockwise on
   //    screen; range (-PI, PI], 0 points right.
   // t: fixed at 0 until animation lands.
-  const scope: Record<string, number> = { ...sliders, t: 0, x: 0, y: 0, u: 0, v: 0, r: 0, theta: 0 };
+  // x, y: always the column and row, on every grid.
+  // q, s: cube coordinates on hex grids (undefined variables, and a compile
+  //    error, on square grids). Only q and s are exposed because r means radius.
+  const scope: Record<string, number> = { ...sliders, t: 0, x: 0, y: 0, q: 0, s: 0, u: 0, v: 0, r: 0, theta: 0 };
 
   const cells = grid.cells();
   const records: CellRecord[] = new Array(cells.length);
@@ -141,6 +147,8 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
     const v = cell.cy / grid.height;
     scope.x = cell.col;
     scope.y = cell.row;
+    scope.q = cell.q ?? 0;
+    scope.s = cell.s ?? 0;
     scope.u = u;
     scope.v = v;
     scope.r = Math.hypot(u - 0.5, v - 0.5);

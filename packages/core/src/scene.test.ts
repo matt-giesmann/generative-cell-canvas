@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { evaluateScene, DEFAULT_BACKGROUND, type SceneSpec } from "./scene";
 import { createSquareGrid } from "./grid/square";
+import { createHexGrid } from "./grid/hex";
 import { FormulaError } from "./formula/compile";
 import { PipelineError, PROPERTY_DEFAULTS } from "./pipeline";
 
@@ -135,5 +136,12 @@ describe("evaluateScene", () => {
       { onNonFinite: (...args: unknown[]) => calls.push(args) }
     );
     expect(calls).toEqual([[1, "size", 4, 4]]);
+  });
+
+  it("evaluates scenes on hex grids, with q and s available in every layer", () => {
+    const hex = createHexGrid(2, 2);
+    const out = evaluateScene(hex, { layers: [{ shape: "polygon", formulas: { size: "q + 1" } }, { shape: "circle", formulas: { size: "s + 3" } }] }, { seed: 1 });
+    expect(out.layers[0].records.map((r) => r.values.size)).toEqual([1, 2, 1, 2]);
+    expect(out.layers[1].records.map((r) => r.values.size)).toEqual([3, 2, 2, 1]);
   });
 });

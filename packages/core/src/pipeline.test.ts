@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { evaluateGrid, PipelineError, PROPERTY_DEFAULTS } from "./pipeline";
 import { FormulaError } from "./formula/compile";
 import { createSquareGrid } from "./grid/square";
+import { createHexGrid } from "./grid/hex";
 import { listProperties } from "./registry/properties";
 
 const grid = createSquareGrid(2, 2);
@@ -259,5 +260,42 @@ describe("evaluateGrid", () => {
       expect(err).toBeInstanceOf(FormulaError);
       expect((err as FormulaError).property).toBe("strokeWidth");
     }
+  });
+
+  describe("hex grids", () => {
+    const hex = createHexGrid(2, 2, "flat");
+
+    it("offers q and s on hex grids", () => {
+      const records = evaluateGrid(hex, { formulas: { size: "q + 1", rotation: "s" }, seed: 1 });
+      expect(records.map((r) => r.values.size)).toEqual([1, 2, 1, 2]);
+      expect(records.map((r) => r.values.rotation)).toEqual([0, -1, -1, -2]);
+    });
+
+    it("keeps x and y as column and row on hex grids", () => {
+      const records = evaluateGrid(hex, { formulas: { size: "x", rotation: "y" }, seed: 1 });
+      expect(records.map((r) => r.values.size)).toEqual([0, 1, 0, 1]);
+      expect(records.map((r) => r.values.rotation)).toEqual([0, 0, 1, 1]);
+    });
+
+    it("computes u and v from the hex grid extent", () => {
+      const records = evaluateGrid(hex, { formulas: { size: "u", rotation: "v" }, seed: 1 });
+      const [c] = hex.cells();
+      expect(records[0].values.size).toBeCloseTo(c.cx / hex.width, 12);
+      expect(records[0].values.rotation).toBeCloseTo(c.cy / hex.height, 12);
+    });
+
+    it("does not offer q or s on square grids", () => {
+      const square = createSquareGrid(2, 2);
+      expect(() => evaluateGrid(square, { formulas: { size: "q" }, seed: 1 })).toThrow(FormulaError);
+      expect(() => evaluateGrid(square, { formulas: { size: "s" }, seed: 1 })).toThrow(FormulaError);
+    });
+
+    it("reserves q and s as slider names on every grid", () => {
+      for (const g of [hex, createSquareGrid(2, 2)]) {
+        for (const name of ["q", "s"]) {
+          expect(() => evaluateGrid(g, { formulas: {}, seed: 1, sliders: { [name]: 1 } })).toThrow(/reserved/i);
+        }
+      }
+    });
   });
 });
