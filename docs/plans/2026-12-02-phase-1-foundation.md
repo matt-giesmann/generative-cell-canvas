@@ -908,7 +908,8 @@ git commit -m "feat(core): add grid interface and square grid"
 `packages/core/src/pipeline.test.ts`:
 ```ts
 import { describe, it, expect } from "vitest";
-import { evaluateGrid } from "./pipeline";
+import { evaluateGrid, PipelineError, PROPERTY_DEFAULTS } from "./pipeline";
+import { FormulaError } from "./formula/compile";
 import { createSquareGrid } from "./grid/square";
 
 const grid = createSquareGrid(2, 2);
@@ -1000,6 +1001,130 @@ describe("evaluateGrid", () => {
     expect(formulas).toEqual({ hue: "k * 2" });
     expect(sliders).toEqual({ k: 10 });
   });
+  it("reports non-finite fallbacks through onNonFinite", () => {
+    const calls: unknown[][] = [];
+    const onNonFinite = (...args: unknown[]) => calls.push(args);
+    evaluateGrid(grid, { formulas: { hue: "sqrt(-1)" }, seed: 1, onNonFinite });
+    expect(calls).toEqual([["hue", 4, 4]]);
+    calls.length = 0;
+    evaluateGrid(grid, { formulas: { hue: "1 / (x - 1)" }, seed: 1, onNonFinite });
+    expect(calls).toEqual([["hue", 2, 4]]);
+  });
+
+  it("does not call onNonFinite for finite results, blank formulas, or when omitted", () => {
+    let calls = 0;
+    const onNonFinite = () => { calls++; };
+    evaluateGrid(grid, { formulas: { hue: "x + y" }, seed: 1, onNonFinite });
+    evaluateGrid(grid, { formulas: {}, seed: 1, onNonFinite });
+    expect(calls).toBe(0);
+    expect(() => evaluateGrid(grid, { formulas: { hue: "1 / 0" }, seed: 1 })).not.toThrow();
+  });
+
+  it("throws PipelineError with kind and name for bad slider names", () => {
+    for (const name of ["a b", "pi", "sin", "noise", "mix"]) {
+      try {
+        evaluateGrid(grid, { formulas: {}, seed: 1, sliders: { [name]: 1 } });
+        expect.unreachable();
+      } catch (err) {
+        expect(err).toBeInstanceOf(PipelineError);
+        expect((err as PipelineError).kind).toBe("slider");
+        expect((err as PipelineError).name).toBe("PipelineError");
+        expect((err as PipelineError).propertyName).toBe(name);
+      }
+    }
+  });
+
+  it("reserves function names, with the reserved message", () => {
+    for (const name of ["sin", "noise", "mix"]) {
+      expect(() => evaluateGrid(grid, { formulas: {}, seed: 1, sliders: { [name]: 1 } })).toThrow(/reserved/i);
+    }
+  });
+
+  it("throws PipelineError kind property for unknown properties", () => {
+    try {
+      evaluateGrid(grid, { formulas: { sparkle: "1" }, seed: 1 });
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(PipelineError);
+      expect((err as PipelineError).kind).toBe("property");
+      expect((err as PipelineError).propertyName).toBe("sparkle");
+    }
+  });
+
+  it("does not wrap FormulaError in PipelineError", () => {
+    try {
+      evaluateGrid(grid, { formulas: { hue: "nope" }, seed: 1 });
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(FormulaError);
+      expect(err).not.toBeInstanceOf(PipelineError);
+    }
+  });
+
+  it("validates slider values", () => {
+    for (const bad of [NaN, Infinity, "5", null, undefined]) {
+      try {
+        evaluateGrid(grid, { formulas: {}, seed: 1, sliders: { k: bad as unknown as number } });
+        expect.unreachable();
+      } catch (err) {
+        expect(err).toBeInstanceOf(PipelineError);
+        expect((err as PipelineError).kind).toBe("slider");
+        expect((err as PipelineError).propertyName).toBe("k");
+        expect((err as Error).message).toMatch(/Slider .k. must be a finite number/);
+      }
+    }
+  });
+
+  it("treats missing formulas, and null or undefined formula values, as blank", () => {
+    const none = { seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1];
+    expect(evaluateGrid(grid, none)[0].values.hue).toBe(0);
+    const nul = { formulas: null, seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1];
+    expect(evaluateGrid(grid, nul)[0].values.hue).toBe(0);
+    const vals = { formulas: { hue: undefined }, seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1];
+    expect(evaluateGrid(grid, vals)[0].values.hue).toBe(0);
+    const nv = { formulas: { hue: null }, seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1];
+    expect(evaluateGrid(grid, nv)[0].values.hue).toBe(0);
+  });
+
+  it("rejects non-text formula values and non-object formulas", () => {
+    for (const formulas of [{ hue: 5 }, { hue: {} }, { hue: ["1"] }, "hue", [], 5]) {
+      try {
+        evaluateGrid(grid, { formulas, seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1]);
+        expect.unreachable();
+      } catch (err) {
+        expect(err).toBeInstanceOf(PipelineError);
+        expect((err as PipelineError).kind).toBe("formulas");
+      }
+    }
+    expect(() => evaluateGrid(grid, { formulas: { hue: 5 } as unknown as Record<string, string>, seed: 1 })).toThrow(
+      /Formula for .hue. must be text/,
+    );
+  });
+
+  it("freezes PROPERTY_DEFAULTS", () => {
+    expect(Object.isFrozen(PROPERTY_DEFAULTS)).toBe(true);
+    expect(() => {
+      (PROPERTY_DEFAULTS as Record<string, number>).hue = 5;
+    }).toThrow();
+  });
+
+  it("computes exact u, v, r, theta on a non-square grid", () => {
+    const g = createSquareGrid(3, 2);
+    const u = evaluateGrid(g, { formulas: { hue: "u" }, seed: 1 }).map((r) => r.values.hue);
+    const v = evaluateGrid(g, { formulas: { hue: "v" }, seed: 1 }).map((r) => r.values.hue);
+    const us = [1 / 6, 3 / 6, 5 / 6];
+    const vs = [1 / 4, 3 / 4];
+    expect(u).toEqual([...us, ...us]);
+    expect(v).toEqual([vs[0], vs[0], vs[0], vs[1], vs[1], vs[1]]);
+    const r = evaluateGrid(g, { formulas: { hue: "r" }, seed: 1 }).map((c) => c.values.hue);
+    const th = evaluateGrid(g, { formulas: { hue: "theta" }, seed: 1 }).map((c) => c.values.hue);
+    // cell (col 2, row 1): u = 5/6, v = 3/4
+    expect(r[5]).toBeCloseTo(Math.hypot(5 / 6 - 0.5, 0.25));
+    expect(th[5]).toBeCloseTo(Math.atan2(0.25, 5 / 6 - 0.5));
+    // cell (col 1, row 0): u = 1/2, v = 1/4, straight above center
+    expect(r[1]).toBeCloseTo(0.25);
+    expect(th[1]).toBeCloseTo(-Math.PI / 2);
+  });
 });
 ```
 
@@ -1013,30 +1138,66 @@ Expected: FAIL, cannot resolve `./pipeline`.
 `packages/core/src/pipeline.ts`:
 ```ts
 import { compileFormula, type CompiledFormula } from "./formula/compile";
-import { createFunctions } from "./formula/functions";
+import { createFunctions, FUNCTION_ARITY } from "./formula/functions";
 import type { Cell, Grid } from "./grid/types";
 
 /** Phase 1 has one property. Phase 2 replaces this with a registry. */
-export const PROPERTY_DEFAULTS: Record<string, number> = { hue: 0 };
+export const PROPERTY_DEFAULTS: Readonly<Record<string, number>> = Object.freeze({ hue: 0 });
 
 const BUILTIN_VARIABLES = ["x", "y", "u", "v", "r", "theta", "t"];
 
 const SLIDER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const RESERVED_NAMES = new Set([...BUILTIN_VARIABLES, "pi", "e", "__proto__", "constructor", "prototype"]);
+const RESERVED_NAMES = new Set([
+  ...BUILTIN_VARIABLES,
+  ...Object.keys(FUNCTION_ARITY),
+  "pi",
+  "e",
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+/**
+ * A problem with the pipeline's own inputs (as opposed to a FormulaError,
+ * which describes a problem inside one formula's text).
+ * `propertyName` is the offending slider or property name, when there is one.
+ * (It is not called `name` because that is Error.name, which is "PipelineError".)
+ */
+export class PipelineError extends Error {
+  constructor(
+    message: string,
+    public kind: "slider" | "property" | "formulas",
+    public propertyName?: string,
+  ) {
+    super(message);
+    this.name = "PipelineError";
+  }
+}
 
 /** Slider names are user input: they must be plain identifiers that cannot shadow built-ins. */
-function checkSliderNames(names: string[]): void {
-  for (const name of names) {
-    if (!SLIDER_NAME.test(name)) throw new Error(`Invalid slider name '${name}'`);
-    if (RESERVED_NAMES.has(name)) throw new Error(`Slider name '${name}' is reserved`);
+function checkSliders(sliders: Record<string, number>): void {
+  for (const [name, value] of Object.entries(sliders)) {
+    if (!SLIDER_NAME.test(name)) throw new PipelineError(`Invalid slider name '${name}'`, "slider", name);
+    if (RESERVED_NAMES.has(name)) throw new PipelineError(`Slider name '${name}' is reserved`, "slider", name);
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new PipelineError(`Slider '${name}' must be a finite number`, "slider", name);
+    }
   }
 }
 
 export interface PipelineOptions {
-  /** Property name to formula text. Missing or blank means use the default. */
+  /** Property name to formula text. Missing, null or blank means use the default. */
   formulas: Record<string, string>;
+  /** Noise seed. Truncated to a 32-bit integer; NaN becomes 0. */
   seed: number;
+  /** Slider name to value. Names must be plain identifiers; values must be finite numbers. */
   sliders?: Record<string, number>;
+  /**
+   * Called once per property after evaluation if any cell's result was NaN or
+   * infinite and was replaced by the default. `count` is how many cells fell
+   * back, `total` is the number of cells.
+   */
+  onNonFinite?: (property: string, count: number, total: number) => void;
 }
 
 export interface CellRecord {
@@ -1044,47 +1205,97 @@ export interface CellRecord {
   values: Record<string, number>;
 }
 
+/**
+ * Evaluate each property's formula for every cell of the grid.
+ *
+ * Inputs: the grid, a formula per property (blank or missing means the
+ * property's default), a noise seed, and optional slider values that formulas
+ * can read as variables.
+ *
+ * Output: one record per cell, row-major, in the same order as `grid.cells()`.
+ * Each record holds the cell and a value for every known property. Results that
+ * are NaN or infinite are replaced by the property's default (see `onNonFinite`).
+ *
+ * Errors: PipelineError for bad slider names or values, unknown properties and
+ * malformed `formulas`; FormulaError (from the compiler) for a formula that
+ * does not compile. All formulas are compiled before any cell is evaluated.
+ *
+ * Call once per render and reuse the result.
+ */
 export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
   const sliders = opts.sliders ?? {};
-  checkSliderNames(Object.keys(sliders));
+  checkSliders(sliders);
   const functions = createFunctions(opts.seed);
   const variables = [...BUILTIN_VARIABLES, ...Object.keys(sliders)];
 
+  const formulas = opts.formulas ?? {};
+  if (typeof formulas !== "object" || Array.isArray(formulas)) {
+    throw new PipelineError("Formulas must be an object of property name to text", "formulas");
+  }
   const compiled: Record<string, CompiledFormula> = {};
-  for (const [prop, text] of Object.entries(opts.formulas)) {
-    if (!Object.hasOwn(PROPERTY_DEFAULTS, prop)) throw new Error(`Unknown property '${prop}'`);
+  for (const [prop, text] of Object.entries(formulas)) {
+    if (!Object.hasOwn(PROPERTY_DEFAULTS, prop)) {
+      throw new PipelineError(`Unknown property '${prop}'`, "property", prop);
+    }
+    if (text === undefined || text === null) continue;
+    if (typeof text !== "string") throw new PipelineError(`Formula for '${prop}' must be text`, "formulas", prop);
     if (text.trim() === "") continue;
     compiled[prop] = compileFormula(text, { variables, functions });
   }
 
-  return grid.cells().map((cell) => {
+  const props = Object.entries(PROPERTY_DEFAULTS).map(
+    ([prop, fallback]) => [prop, fallback, compiled[prop]] as [string, number, CompiledFormula | undefined],
+  );
+  const fallbackCounts = props.map(() => 0);
+
+  // One scope object is reused for every cell: compiled formulas only read from it.
+  // u, v: cell center divided by the grid extent, so 0 to 1 across the grid.
+  // r: distance from the center (0.5, 0.5) in u/v units: 0 at the center, about
+  //    0.707 at the corners; distorted by the aspect ratio on non-square grids.
+  // theta: atan2(v - 0.5, u - 0.5). v points down, so it runs clockwise on
+  //    screen; range (-PI, PI], 0 points right.
+  // t: fixed at 0 in Phase 1.
+  const scope: Record<string, number> = { ...sliders, t: 0, x: 0, y: 0, u: 0, v: 0, r: 0, theta: 0 };
+
+  const cells = grid.cells();
+  const records: CellRecord[] = new Array(cells.length);
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i];
     const u = cell.cx / grid.width;
     const v = cell.cy / grid.height;
-    const scope = {
-      ...sliders,
-      x: cell.col,
-      y: cell.row,
-      u,
-      v,
-      r: Math.hypot(u - 0.5, v - 0.5),
-      theta: Math.atan2(v - 0.5, u - 0.5),
-      t: 0,
-    };
+    scope.x = cell.col;
+    scope.y = cell.row;
+    scope.u = u;
+    scope.v = v;
+    scope.r = Math.hypot(u - 0.5, v - 0.5);
+    scope.theta = Math.atan2(v - 0.5, u - 0.5);
     const values: Record<string, number> = {};
-    for (const [prop, fallback] of Object.entries(PROPERTY_DEFAULTS)) {
-      const fn = compiled[prop];
+    for (let p = 0; p < props.length; p++) {
+      const [prop, fallback, fn] = props[p];
       const result = fn ? fn(scope) : fallback;
-      values[prop] = Number.isFinite(result) ? result : fallback;
+      if (Number.isFinite(result)) {
+        values[prop] = result;
+      } else {
+        values[prop] = fallback;
+        fallbackCounts[p]++;
+      }
     }
-    return { cell, values };
-  });
+    records[i] = { cell, values };
+  }
+
+  if (opts.onNonFinite) {
+    props.forEach(([prop], p) => {
+      if (fallbackCounts[p] > 0) opts.onNonFinite!(prop, fallbackCounts[p], cells.length);
+    });
+  }
+  return records;
 }
 ```
 
 **Step 4: Run to verify it passes**
 
 Run: `pnpm --filter @gcc/core test pipeline`
-Expected: 15 tests pass.
+Expected: 26 tests pass.
 
 **Step 5: Commit**
 
@@ -1413,6 +1624,8 @@ export function App() {
 
 Run: `pnpm --filter @gcc/web typecheck`
 Expected: no errors.
+
+**Note:** the page should cap its editing grid (it uses 100x100) and may pass `onNonFinite` to `evaluateGrid` to show a warning when cells fall back to the default.
 
 **Step 5: Run and verify visually**
 

@@ -1,28 +1,64 @@
 import { compileFormula, type CompiledFormula } from "./formula/compile";
-import { createFunctions } from "./formula/functions";
+import { createFunctions, FUNCTION_ARITY } from "./formula/functions";
 import type { Cell, Grid } from "./grid/types";
 
 /** Phase 1 has one property. Phase 2 replaces this with a registry. */
-export const PROPERTY_DEFAULTS: Record<string, number> = { hue: 0 };
+export const PROPERTY_DEFAULTS: Readonly<Record<string, number>> = Object.freeze({ hue: 0 });
 
 const BUILTIN_VARIABLES = ["x", "y", "u", "v", "r", "theta", "t"];
 
 const SLIDER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const RESERVED_NAMES = new Set([...BUILTIN_VARIABLES, "pi", "e", "__proto__", "constructor", "prototype"]);
+const RESERVED_NAMES = new Set([
+  ...BUILTIN_VARIABLES,
+  ...Object.keys(FUNCTION_ARITY),
+  "pi",
+  "e",
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+/**
+ * A problem with the pipeline's own inputs (as opposed to a FormulaError,
+ * which describes a problem inside one formula's text).
+ * `propertyName` is the offending slider or property name, when there is one.
+ * (It is not called `name` because that is Error.name, which is "PipelineError".)
+ */
+export class PipelineError extends Error {
+  constructor(
+    message: string,
+    public kind: "slider" | "property" | "formulas",
+    public propertyName?: string,
+  ) {
+    super(message);
+    this.name = "PipelineError";
+  }
+}
 
 /** Slider names are user input: they must be plain identifiers that cannot shadow built-ins. */
-function checkSliderNames(names: string[]): void {
-  for (const name of names) {
-    if (!SLIDER_NAME.test(name)) throw new Error(`Invalid slider name '${name}'`);
-    if (RESERVED_NAMES.has(name)) throw new Error(`Slider name '${name}' is reserved`);
+function checkSliders(sliders: Record<string, number>): void {
+  for (const [name, value] of Object.entries(sliders)) {
+    if (!SLIDER_NAME.test(name)) throw new PipelineError(`Invalid slider name '${name}'`, "slider", name);
+    if (RESERVED_NAMES.has(name)) throw new PipelineError(`Slider name '${name}' is reserved`, "slider", name);
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new PipelineError(`Slider '${name}' must be a finite number`, "slider", name);
+    }
   }
 }
 
 export interface PipelineOptions {
-  /** Property name to formula text. Missing or blank means use the default. */
+  /** Property name to formula text. Missing, null or blank means use the default. */
   formulas: Record<string, string>;
+  /** Noise seed. Truncated to a 32-bit integer; NaN becomes 0. */
   seed: number;
+  /** Slider name to value. Names must be plain identifiers; values must be finite numbers. */
   sliders?: Record<string, number>;
+  /**
+   * Called once per property after evaluation if any cell's result was NaN or
+   * infinite and was replaced by the default. `count` is how many cells fell
+   * back, `total` is the number of cells.
+   */
+  onNonFinite?: (property: string, count: number, total: number) => void;
 }
 
 export interface CellRecord {
@@ -30,38 +66,88 @@ export interface CellRecord {
   values: Record<string, number>;
 }
 
+/**
+ * Evaluate each property's formula for every cell of the grid.
+ *
+ * Inputs: the grid, a formula per property (blank or missing means the
+ * property's default), a noise seed, and optional slider values that formulas
+ * can read as variables.
+ *
+ * Output: one record per cell, row-major, in the same order as `grid.cells()`.
+ * Each record holds the cell and a value for every known property. Results that
+ * are NaN or infinite are replaced by the property's default (see `onNonFinite`).
+ *
+ * Errors: PipelineError for bad slider names or values, unknown properties and
+ * malformed `formulas`; FormulaError (from the compiler) for a formula that
+ * does not compile. All formulas are compiled before any cell is evaluated.
+ *
+ * Call once per render and reuse the result.
+ */
 export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
   const sliders = opts.sliders ?? {};
-  checkSliderNames(Object.keys(sliders));
+  checkSliders(sliders);
   const functions = createFunctions(opts.seed);
   const variables = [...BUILTIN_VARIABLES, ...Object.keys(sliders)];
 
+  const formulas = opts.formulas ?? {};
+  if (typeof formulas !== "object" || Array.isArray(formulas)) {
+    throw new PipelineError("Formulas must be an object of property name to text", "formulas");
+  }
   const compiled: Record<string, CompiledFormula> = {};
-  for (const [prop, text] of Object.entries(opts.formulas)) {
-    if (!Object.hasOwn(PROPERTY_DEFAULTS, prop)) throw new Error(`Unknown property '${prop}'`);
+  for (const [prop, text] of Object.entries(formulas)) {
+    if (!Object.hasOwn(PROPERTY_DEFAULTS, prop)) {
+      throw new PipelineError(`Unknown property '${prop}'`, "property", prop);
+    }
+    if (text === undefined || text === null) continue;
+    if (typeof text !== "string") throw new PipelineError(`Formula for '${prop}' must be text`, "formulas", prop);
     if (text.trim() === "") continue;
     compiled[prop] = compileFormula(text, { variables, functions });
   }
 
-  return grid.cells().map((cell) => {
+  const props = Object.entries(PROPERTY_DEFAULTS).map(
+    ([prop, fallback]) => [prop, fallback, compiled[prop]] as [string, number, CompiledFormula | undefined],
+  );
+  const fallbackCounts = props.map(() => 0);
+
+  // One scope object is reused for every cell: compiled formulas only read from it.
+  // u, v: cell center divided by the grid extent, so 0 to 1 across the grid.
+  // r: distance from the center (0.5, 0.5) in u/v units: 0 at the center, about
+  //    0.707 at the corners; distorted by the aspect ratio on non-square grids.
+  // theta: atan2(v - 0.5, u - 0.5). v points down, so it runs clockwise on
+  //    screen; range (-PI, PI], 0 points right.
+  // t: fixed at 0 in Phase 1.
+  const scope: Record<string, number> = { ...sliders, t: 0, x: 0, y: 0, u: 0, v: 0, r: 0, theta: 0 };
+
+  const cells = grid.cells();
+  const records: CellRecord[] = new Array(cells.length);
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i];
     const u = cell.cx / grid.width;
     const v = cell.cy / grid.height;
-    const scope = {
-      ...sliders,
-      x: cell.col,
-      y: cell.row,
-      u,
-      v,
-      r: Math.hypot(u - 0.5, v - 0.5),
-      theta: Math.atan2(v - 0.5, u - 0.5),
-      t: 0,
-    };
+    scope.x = cell.col;
+    scope.y = cell.row;
+    scope.u = u;
+    scope.v = v;
+    scope.r = Math.hypot(u - 0.5, v - 0.5);
+    scope.theta = Math.atan2(v - 0.5, u - 0.5);
     const values: Record<string, number> = {};
-    for (const [prop, fallback] of Object.entries(PROPERTY_DEFAULTS)) {
-      const fn = compiled[prop];
+    for (let p = 0; p < props.length; p++) {
+      const [prop, fallback, fn] = props[p];
       const result = fn ? fn(scope) : fallback;
-      values[prop] = Number.isFinite(result) ? result : fallback;
+      if (Number.isFinite(result)) {
+        values[prop] = result;
+      } else {
+        values[prop] = fallback;
+        fallbackCounts[p]++;
+      }
     }
-    return { cell, values };
-  });
+    records[i] = { cell, values };
+  }
+
+  if (opts.onNonFinite) {
+    props.forEach(([prop], p) => {
+      if (fallbackCounts[p] > 0) opts.onNonFinite!(prop, fallbackCounts[p], cells.length);
+    });
+  }
+  return records;
 }
