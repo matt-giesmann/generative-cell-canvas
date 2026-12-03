@@ -90,7 +90,11 @@ describe("hexagon ring acceptance", () => {
     // the fill hexagon's first vertex is at (circumradius, 0) right after beginPath in each layer-1 fill
     const radii: number[] = [];
     for (let i = 0; i < log.length; i++) {
-      if (log[i].op === "fill") radii.push(log.slice(0, i).reverse().find((o) => o.op === "moveTo")!.args[0]);
+      if (log[i].op === "fill") {
+        const first = log.slice(0, i).reverse().find((o) => o.op === "moveTo")!;
+        expect(first.args[1]).toBeCloseTo(0, 9); // first vertex points right: flat-top
+        radii.push(first.args[0]);
+      }
     }
     expect(radii).toHaveLength(COLS * ROWS);
     for (const r of radii) {
@@ -98,6 +102,17 @@ describe("hexagon ring acceptance", () => {
       expect(r).toBeLessThan(25); // half of a 50 px cell
     }
     expect(Math.max(...radii) - Math.min(...radii)).toBeGreaterThan(1); // size varies cell to cell
+  });
+
+  it("places the second vertex of a flat-top hexagon at (R/2, R*cos(30deg))", () => {
+    const log = draw({ background: HEXAGON_RING.background, layers: [HEXAGON_RING.layers[0]] });
+    const fillIdx = log.findIndex((o) => o.op === "fill");
+    const before = log.slice(0, fillIdx);
+    const m = before.map((o) => o.op).lastIndexOf("moveTo");
+    const [R] = before[m].args;
+    expect(before[m + 1].op).toBe("lineTo");
+    expect(before[m + 1].args[0]).toBeCloseTo(R / 2, 9);
+    expect(before[m + 1].args[1]).toBeCloseTo(R * Math.cos(Math.PI / 6), 9);
   });
 
   it("varies ring thickness, ring color and inner color from cell to cell", () => {

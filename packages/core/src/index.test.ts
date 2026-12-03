@@ -58,19 +58,19 @@ describe("core public API", () => {
     const grid: Grid = core.createSquareGrid(1, 1);
     const opts: PipelineOptions = { formulas: {}, seed: 1 };
     const records: CellRecord[] = core.evaluateGrid(grid, opts);
-    const ctx: Ctx2D = {
+    const ctx = {
       get fillStyle() {
         return "";
       },
       set fillStyle(_v: string) {},
       fillRect() {},
-    };
-    ctx.fillRect(0, 0, 1, 1);
+    } satisfies Ctx2D;
+    const asShapeCtx = (c: ShapeCtx2D): Ctx2D => c; // ShapeCtx2D extends Ctx2D
+    expect(typeof asShapeCtx).toBe("function");
+    expect(ctx.fillStyle).toBe("");
     const spec: SceneSpec = { layers: [{ shape: "polygon" }] };
     const scene: EvaluatedScene = core.evaluateScene(grid, spec, { seed: 1 });
     const props: readonly PropertyDef[] = core.listProperties();
-    const shapeCtx: ShapeCtx2D | null = null;
-    expect(shapeCtx).toBeNull();
     expect(records).toHaveLength(1);
     expect(scene.layers).toHaveLength(1);
     expect(props.length).toBeGreaterThan(0);
