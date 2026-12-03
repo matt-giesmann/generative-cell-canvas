@@ -133,9 +133,9 @@ Status: Phase 2a built everything below on the square grid (registries, layers, 
 - **Renderer:**
   - (Resolved in 2a: rectangles are gone, so the 1px overlap is moot.) The 1px neighbor overlap is only valid for opaque fills. With Phase 2 opacity, switch to shared-edge rounding (`Math.round(edge * scale)` for both neighbors) or an opaque base layer.
   - (Done in 2a: `ShapeCtx2D extends Ctx2D`; `hsla` in `render/color.ts` replaces the shared colour helper.) Grow `Ctx2D` by adding `ShapeCtx2D extends Ctx2D` (strokeStyle, lineWidth, globalAlpha, path methods, save/restore/translate/rotate) with the same accessor pattern; do not widen `Ctx2D`.
-  - Move the hard-coded `70% 50%` colour mapping into a shared `cellColor(values)` used by the Canvas renderer and the SVG writer.
+  - (Resolved in 2a by `hsla` in `render/color.ts`.) Move the hard-coded `70% 50%` colour mapping into a shared `cellColor(values)` used by the Canvas renderer and the SVG writer.
   - For animation, profile `fillStyle` assignment in a browser, then consider integer hues, colour batching or ImageData.
-- **Public API** (`packages/core/src/index.ts`): `PROPERTY_DEFAULTS`, `FUNCTION_ARITY`, `createFunctions` and `CompileOptions.functions` are provisional (the Phase 2 registry will change them); `createNoise` and `MAX_CELLS` are stable. Consider `isolatedModules`/`verbatimModuleSyntax` in tsconfig.base.json, and a named `PipelineErrorKind` type.
+- **Public API** (`packages/core/src/index.ts`): `FUNCTION_ARITY`, `createFunctions` and `CompileOptions.functions` are provisional (the function registry is still to come); `PROPERTY_DEFAULTS` is now derived from the 2a property registry and shared by every layer, but is not considered stable until Phase 4; `createNoise` and `MAX_CELLS` are stable. Consider `isolatedModules`/`verbatimModuleSyntax` in tsconfig.base.json, and a named `PipelineErrorKind` type.
 - **UI notes for Phase 3:**
   - Errors have `start`/`end`; zero-width means "at this position".
   - Slider names are validated by the pipeline (`PipelineError`, kind "slider").
@@ -154,13 +154,13 @@ Measured on Node 22.22, core compiled with tsc to a temp dir, two-layer hexagon-
 | 100x100 (10,000 cells) | 76 ms | 163 ms | 350,001 |
 | 250x250 (62,500 cells) | 415 ms | 1068 ms | 2,187,501 |
 
-About 35 context calls per cell for two layers. Not animation-ready: evaluateScene is about 6.6 us/cell (Phase 1's single-property noise formula was about 0.2 us/cell), so animation needs struct-of-arrays plus compile-once, and the renderer needs profiling in a real browser.
+About 35 context calls per cell for two layers. Not animation-ready: evaluateScene is about 7.6 us/cell at 100x100 and 6.6 us/cell at 250x250 (Phase 1's single-property noise formula was about 0.2 us/cell), so animation needs struct-of-arrays plus compile-once, and the renderer needs profiling in a real browser.
 
 **Deviations from the plan made during execution**
-- Sparse layers fix (0329d81): layers that omit properties now fall back to registry defaults correctly.
-- Geometry hardened against non-finite input, and stroke width capped at one cell side (72cd576).
+- Commit 0329d81 "reject sparse layers arrays": validation and evaluation use indexed loops, so a layers array with holes throws `PipelineError` kind "scene" ("Layer N must be an object").
+- Commit 72cd576: `resolveGeometry` treats non-finite or missing values as defaults and caps stroke width at one cell side (its commit message mentions only the hardening).
 - The renderer skips the stroke when the resolved stroke size is 0.
-- `ShapeCtx2D` was verified assignable to a real browser `CanvasRenderingContext2D` and to a napi-like stand-in (the `@napi-rs/canvas` shape).
+- `ShapeCtx2D` was type-checked against a browser `CanvasRenderingContext2D` (`App.tsx` passes `getContext("2d")` to `renderScene` and typechecks) and, in a one-off scratch check outside the repo, against a napi-like structural stand-in. No committed test covers the napi shape.
 - The web page gained a scene JSON editor (hexagon-ring preset by default) instead of per-property fields.
 
 **Open items for 2b**

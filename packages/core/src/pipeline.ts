@@ -5,7 +5,7 @@ import { LAYER_PROPERTIES } from "./registry/properties";
 
 /**
  * Default value of every layer property, derived from the property registry.
- * Provisional: it will be superseded once layers carry their own property sets.
+ * Shared by every layer. Not considered a stable export until the Phase 4 preset format.
  */
 export const PROPERTY_DEFAULTS: Readonly<Record<string, number>> = Object.freeze(
   Object.fromEntries(LAYER_PROPERTIES.map((p) => [p.name, p.default]))
@@ -130,7 +130,7 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
   //    0.707 at the corners; distorted by the aspect ratio on non-square grids.
   // theta: atan2(v - 0.5, u - 0.5). v points down, so it runs clockwise on
   //    screen; range (-PI, PI], 0 points right.
-  // t: fixed at 0 in Phase 1.
+  // t: fixed at 0 until animation lands.
   const scope: Record<string, number> = { ...sliders, t: 0, x: 0, y: 0, u: 0, v: 0, r: 0, theta: 0 };
 
   const cells = grid.cells();

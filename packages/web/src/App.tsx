@@ -72,6 +72,7 @@ export function App() {
     try {
       spec = JSON.parse(text) as SceneSpec;
     } catch (err) {
+      setWarning(null);
       setError(`Not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
       return;
     }
@@ -88,6 +89,7 @@ export function App() {
       setWarning(warnings.length > 0 ? warnings.join("; ") : null);
     } catch (err) {
       // Keep the last good frame on screen; show the message.
+      setWarning(null);
       setError(describeError(err));
     }
   }, [text]);
