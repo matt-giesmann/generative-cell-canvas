@@ -32,3 +32,10 @@ export function createFunctions(seed: number): FormulaFunctions {
     noise: createNoise(seed),
   };
 }
+
+/** Exact argument count of every whitelisted function (matches GLSL). The compiler enforces it. */
+export const FUNCTION_ARITY: Record<string, number> = {
+  sin: 1, cos: 1, tan: 1, abs: 1, floor: 1, ceil: 1, sqrt: 1,
+  pow: 2, min: 2, max: 2, mod: 2, noise: 2,
+  mix: 3, clamp: 3, smoothstep: 3,
+};

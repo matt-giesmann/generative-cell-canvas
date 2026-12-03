@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { createFunctions } from "./functions";
+import { createFunctions, FUNCTION_ARITY } from "./functions";
 
 describe("createFunctions", () => {
   const f = createFunctions(1);
@@ -78,5 +78,15 @@ describe("createFunctions", () => {
         expect(v).toBeLessThanOrEqual(1);
       }
     }
+  });
+});
+
+describe("FUNCTION_ARITY", () => {
+  it("has an entry for exactly the whitelisted functions", () => {
+    expect(Object.keys(FUNCTION_ARITY).sort()).toEqual(Object.keys(createFunctions(1)).sort());
+  });
+
+  it("matches the GLSL signatures", () => {
+    expect(FUNCTION_ARITY).toMatchObject({ sin: 1, pow: 2, min: 2, max: 2, mod: 2, noise: 2, mix: 3, clamp: 3, smoothstep: 3 });
   });
 });
