@@ -306,6 +306,23 @@ describe("createHexGrid", () => {
   it("rejects an unknown orientation", () => {
     expect(() => createHexGrid(2, 2, "diagonal" as HexOrientation)).toThrow(/orientation/i);
   });
+
+  it.each(ORIENTATIONS)("has a tight extent: cells touch 0 and the grid width and height (%s)", (o) => {
+    for (const [cols, rows] of [[1, 1], [1, 2], [1, 7], [2, 1], [7, 1], [3, 3], [5, 4]]) {
+      const g = createHexGrid(cols, rows, o);
+      const cells = g.cells();
+      expect(Math.min(...cells.map((c) => c.cx - c.width / 2))).toBeCloseTo(0, 9);
+      expect(Math.min(...cells.map((c) => c.cy - c.height / 2))).toBeCloseTo(0, 9);
+      expect(Math.max(...cells.map((c) => c.cx + c.width / 2))).toBeCloseTo(g.width, 9);
+      expect(Math.max(...cells.map((c) => c.cy + c.height / 2))).toBeCloseTo(g.height, 9);
+    }
+  });
+
+  it.each(ORIENTATIONS)("never produces -0 in cx, cy, q or s (%s)", (o) => {
+    for (const c of createHexGrid(7, 6, o).cells()) {
+      for (const v of [c.cx, c.cy, c.q!, c.s!]) expect(Object.is(v, -0)).toBe(false);
+    }
+  });
 });
 ```
 
