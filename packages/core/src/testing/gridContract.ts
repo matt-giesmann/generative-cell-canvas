@@ -18,7 +18,10 @@ export function expectGridContract(grid: Grid): void {
     expect(seen.has(key), `duplicate cell ${key}`).toBe(false);
     seen.add(key);
 
-    if (c.fit !== undefined) expect(c.fit).toBeGreaterThan(0);
+    if (c.fit !== undefined) {
+      expect(Number.isFinite(c.fit), `cell ${key} fit must be finite`).toBe(true);
+      expect(c.fit).toBeGreaterThan(0);
+    }
     if (grid.kind === "hex") {
       expect(Number.isInteger(c.q) && Number.isInteger(c.s), `hex cell ${key} needs integer q and s`).toBe(true);
       const cubeKey = `${c.q},${c.s}`;

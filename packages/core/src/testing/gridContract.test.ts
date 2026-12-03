@@ -13,6 +13,7 @@ describe("expectGridContract", () => {
     expectGridContract(createSquareGrid(3, 2));
   });
 
+  // Note: the row-major check also trips on this input, so it is not isolated.
   it("rejects duplicate cells", () => {
     expect(() => expectGridContract(grid("square", [cell(), cell()]))).toThrow();
   });
@@ -36,5 +37,27 @@ describe("expectGridContract", () => {
     const a = cell({ q: 0, s: 0 });
     const b = cell({ col: 1, cx: 1.5, q: 0, s: 0 });
     expect(() => expectGridContract({ ...grid("hex", [a, b]), cols: 2 })).toThrow();
+  });
+
+  it("rejects a fit that is NaN, Infinity or negative", () => {
+    for (const fit of [NaN, Infinity, -2]) {
+      expect(() => expectGridContract(grid("square", [cell({ fit })]))).toThrow();
+    }
+  });
+
+  it("rejects hex cells with a non-integer or missing q or s", () => {
+    expect(() => expectGridContract(grid("hex", [cell({ q: 0, s: 0.5 })]))).toThrow();
+    expect(() => expectGridContract(grid("hex", [cell({ q: 0 })]))).toThrow();
+    expect(() => expectGridContract(grid("hex", [cell({ s: 0 })]))).toThrow();
+  });
+
+  it("accepts hex cells that share q but differ in s", () => {
+    const a = cell({ q: 0, s: 0 });
+    const b = cell({ col: 1, cx: 1.5, q: 0, s: 1 });
+    expectGridContract({ ...grid("hex", [a, b]), cols: 2 });
+  });
+
+  it("rejects an unknown grid kind", () => {
+    expect(() => expectGridContract(grid("tri" as Grid["kind"], [cell()]))).toThrow();
   });
 });
