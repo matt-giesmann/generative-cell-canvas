@@ -79,7 +79,8 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 1. Foundation: scaffold, formula engine, square grid, one layer and one property formula, Canvas 2D still image.
 2a. (DONE 2026-12-03, branch phase-2a-cell-model; see "Phase 2a findings") Cell model (square grid): property and shape registries, layers (multiple per cell, drawn in order), fill and stroke, background, shape renderer. Acceptance target: a hexagon ring in each cell whose size, ring thickness, ring color and inner color all vary per cell, plus a second shape layered on top. See "Phase 2 decisions".
 2b. (DONE 2026-12-03, branch phase-2b-hex-grid; see "Phase 2b decisions (hex grid)" and "Phase 2b findings") Hex grid: hex cells behind the `Grid` interface, `q`/`s` variables, grid-dependent built-in variables, shapes that fit hex cells, web grid picker.
-3. Web UI: split pane, editor, sliders, viewport controls.
+3a. (DONE 2026-12-03, branch phase-3a-ui-shell; see "Phase 3 decisions (UI)" and "Phase 3a findings") UI shell: Tailwind layout, resizable split pane, layer tabs, registry-built per-property formula inputs, grid, seed, background and slider controls, Scene JSON panel, presets menu. Formulas are plain text inputs.
+3b. (NEXT) Editors: CodeMirror 6 formula editors with error markers and autocomplete from the registry, slider UI polish.
 4. Presets and export: preset manager, JSON import/export, test presets, PNG at any size, SVG with cap.
 5. CLI/MCP: render, validate and list commands over core.
 6. Later: animation with `t`, WebGL/GLSL, multi-layer UI, audio, cursor variables, double-buffered state, video capture, live chat-to-browser link.
@@ -121,7 +122,7 @@ Status: Phase 2a built everything below on the square grid (registries, layers, 
 - **Pipeline:**
   - Output is `CellRecord[]` with a per-cell values object. For animation (62,500 cells x many properties x 60 fps) move to struct-of-arrays (one typed array per property) and split `compileProperties` from `evaluateCompiled`, so formulas are compiled once and evaluated per frame with only `t` and sliders changing.
   - Measured: 250x250 with a noise formula takes about 13 ms (no sliders) and about 20 ms (5 sliders) per evaluation after the scope-reuse fix.
-  - `r` is in u/v units (0 to about 0.707) and is aspect-distorted on non-square grids. Decide whether to make it aspect-correct BEFORE polar presets ship.
+  - (Decided and done in Phase 3a, commit a40f6e4: `r` and `theta` are now aspect-correct; see "Phase 3 decisions (UI)".) `r` was in u/v units (0 to about 0.707) and aspect-distorted on non-square grids. Decide whether to make it aspect-correct BEFORE polar presets ship.
   - `theta` runs clockwise on screen, range (-PI, PI], 0 pointing right.
   - (Resolved in 2b: the pipeline adds `q` and `s` only when `grid.kind` is `"hex"`.) `BUILTIN_VARIABLES` must become grid-dependent when hex `q`, `s` arrive.
   - Non-finite results fall back to the property default and are reported through `onNonFinite`; the UI shows a warning.
@@ -136,10 +137,10 @@ Status: Phase 2a built everything below on the square grid (registries, layers, 
   - (Resolved in 2a by `hsla` in `render/color.ts`.) Move the hard-coded `70% 50%` colour mapping into a shared `cellColor(values)` used by the Canvas renderer and the SVG writer.
   - For animation, profile `fillStyle` assignment in a browser, then consider integer hues, colour batching or ImageData.
 - **Public API** (`packages/core/src/index.ts`): `FUNCTION_ARITY`, `createFunctions` and `CompileOptions.functions` are provisional (the function registry is still to come); `PROPERTY_DEFAULTS` is now derived from the 2a property registry and shared by every layer, but is not considered stable until Phase 4; `createNoise` and `MAX_CELLS` are stable. Consider `isolatedModules`/`verbatimModuleSyntax` in tsconfig.base.json, and a named `PipelineErrorKind` type.
-- **UI notes for Phase 3:**
-  - Errors have `start`/`end`; zero-width means "at this position".
-  - Slider names are validated by the pipeline (`PipelineError`, kind "slider").
-  - The web page caps the editing grid at 100x100 (1M cells blocks the page for about 4 seconds).
+- **UI notes for Phase 3:** (addressed in 3a unless noted)
+  - Errors have `start`/`end`; zero-width means "at this position". (3a shows the located message under the image and marks the field and tab; inline markers at the positions are 3b.)
+  - Slider names are validated by the pipeline (`PipelineError`, kind "slider"). (Shown in the error line under the image.)
+  - The web page caps the editing grid at 100x100 (1M cells blocks the page for about 4 seconds). (Still clamped to 1..100 in 3a.)
 - **Validation and warnings:**
   - Slider names are validated by the pipeline only (reserved: built-ins, `q` and `s` on every grid (added in 2b), `pi`, `e`, function names, prototype names, mathjs literal names such as `true`, `NaN`, `Infinity`, and `not`), while `compileFormula` trusts `opts.variables`. Phase 2's registry should derive reserved names from one source of truth.
   - `evaluateGrid` reports non-finite fallbacks only through the optional `onNonFinite` callback, so a CLI/MCP consumer will not see them unless it passes one; consider returning warnings in the result type.
@@ -233,15 +234,46 @@ Measured on Node 22.22.3 on the same machine, core compiled with tsc (commonjs) 
 - The canvas aspect must follow the grid aspect (`height = width * grid.height / grid.width`), or cells stretch while shapes do not.
 - A flat-top polygon on a pointy grid needs `rotation = pi / 6`; nothing sets it automatically.
 - `neighbors(cell)` was not built because nothing needs it yet.
-- `r` and `theta` are still computed from `u`/`v` over the grid extent and are aspect-distorted, more visibly on hex grids than square. Decide before polar presets ship.
+- (Decided and done in Phase 3a, commit a40f6e4.) `r` and `theta` were computed from `u`/`v` over the grid extent and were aspect-distorted, more visibly on hex grids than square.
 - `u` and `v` measure from the extent, so staggered edge cells have slightly asymmetric values.
 - The web grid inputs clamp to 1..100.
 - The example select label stays on the last chosen example after manual edits.
 - A 1-column square grid is very tall; the web page caps the canvas height at 4000 px and shrinks the width to keep the aspect (with a warning), because browsers fail on canvases above about 32767 px.
 
 **Phase 3 notes**
-- Grid settings (kind, orientation, cols, rows) belong in the Phase 4 preset format; the web grid controls are a stand-in to be replaced by the Phase 3 viewport controls.
+- Grid settings (kind, orientation, cols, rows) belong in the Phase 4 preset format. (3a built the grid, seed and background controls as a panel above the layers; they remain outside the Scene JSON.)
 - The SVG writer must reuse `resolveGeometry` (and so honors `fit`), `polygonVertices` and `hsla`.
+
+## Phase 3 decisions (UI)
+
+Decided with the user on 2026-12-03.
+- **Phase 3 is split.** 3a is the UI shell with plain text inputs for formulas; 3b adds CodeMirror 6 formula editors (error markers at reported positions, autocomplete from the registry, hover help) and slider UI polish.
+- **`r` and `theta` are aspect-correct** (core, commit a40f6e4). `r` is the true distance from the grid center divided by half the grid's smaller side, so `r = 1` at the edge of the largest inscribed circle (and exceeds 1 toward the corners of a non-square grid). `theta` is computed from true distances, not from `u`/`v`. Polar patterns are round on any grid; before, they were ellipses on non-square grids.
+- **The web package has its own tests:** Vitest + jsdom + Testing Library, with a fake canvas (jsdom has no 2D context).
+- **State lives in a pure reducer** (`state/editorState.ts`) with a conversion to a core `SceneSpec`; `evaluate.ts` (`computeFrame`) turns editor state into a drawn-ready frame or a located error. React components are thin and dispatch actions. The last good frame stays on screen on error.
+- **The Scene JSON panel covers background and layers only.** Grid and sliders are separate controls.
+
+## Phase 3a findings (carry into 3b and 4)
+
+- **Installed versions:** tailwindcss 4.3.5, @tailwindcss/vite 4.3.5, @testing-library/react 16.3.3, @testing-library/dom 10.4.2, @testing-library/user-event 14.6.14, jsdom 31.0.1, vitest 5.1.2 (on the vite 8.4.1 / react 19.3.1 stack from Phase 1). At the end of 3a: 230 core tests and 136 web tests.
+- **Browser verification (Playwright, 2026-12-03):** first-load layout, separator drag and arrow keys, layer add/reorder/remove, formula error and recovery, slider live update and invalid name, Scene JSON apply/break/revert, all three presets (honeycomb tiles with no gaps, canvas aspect right) and the polar roundness check on a 30 x 10 grid behaved as specified. The canvas bitmap aspect matched the rendered aspect every time (when the pane is narrowed the canvas shrinks via CSS while the bitmap stays 600 px wide, aspect preserved).
+- **Deviations from the plan made during execution** (details in the plan's "As built" notes and git log):
+  - `NumberField` (a text input that lets you type freely and parses on change) was added as its own commit (98a7ba0); grid and slider numbers use it, with an optional `validate` prop.
+  - Layer tabs follow the full ARIA tabs pattern (roving tabindex, Left/Right/Home/End), a tabpanel labelled by the selected tab, an error dot on the tab of a failing layer, and per-input `aria-describedby` descriptions (a14f61a).
+  - Slider settings are validated (min < max, step > 0), `value` is clamped into range, rows are labelled groups with an `<output>`, and duplicate slider names show a notice (82e5680).
+  - The split pane drag was hardened and its resize clamping is tested (aa93b31).
+  - The plan's polar check used `0.3 + 0.5 * (r < 0.8)`, but the formula language has no comparison operators (`Unsupported operator '<'`). It was verified with `0.3 + 0.5 * smoothstep(0.8, 0.79, r)` instead. Consider a step-like function or comparisons in the registry.
+- **Known limits:**
+  - Formulas are plain inputs: no syntax highlighting, inline markers or autocomplete (3b).
+  - No undo/redo.
+  - No persistence: a page reload loses the scene (Phase 4).
+  - Sliders and grid are not part of the Scene JSON. The Phase 4 preset format must cover grid kind, orientation, size, seed, sliders and a version field.
+  - Evaluation runs synchronously on every keystroke, about 15 ms at 100x100 with two layers; no debounce yet.
+  - The canvas is drawn at up to 600 px wide; no export (Phase 4).
+  - The Preset select resets to "(load a preset)" after each load, so it does not show which preset is current.
+  - The split pane is clamped by the drag and key handlers only; resizing the browser window does not re-clamp it.
+  - The layout is not responsive on narrow screens, and uses `h-screen` rather than a dynamic viewport unit (`dvh`), so mobile browser toolbars can clip it.
+  - In a narrow control pane some formula text and labels clip or wrap awkwardly (cosmetic).
 
 ## Doc inconsistencies resolved
 
