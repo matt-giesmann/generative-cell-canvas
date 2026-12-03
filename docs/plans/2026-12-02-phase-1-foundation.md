@@ -357,6 +357,8 @@ git commit -m "feat(core): add whitelisted formula functions"
 **Amendment from the Task 3 review: the compiler enforces argument counts.**
 JS `Math.min(1)` and `sin(1, 2)` run fine, but GLSL requires exact counts, so a formula that works on the CPU could fail to compile in the later WebGL phase. `FUNCTION_ARITY` in `functions.ts` is the single source of truth. Do this first as Step 0.
 
+*Added after the Task 4 review:* the compiler rejects method-call syntax (`x.sin(1)`), and converts stack overflows (`RangeError`) into a `FormulaError`.
+
 **Step 0: Add the arity table (test first)**
 
 Append to `packages/core/src/formula/functions.test.ts` (inside the file, as its own `describe`; add `FUNCTION_ARITY` to the import):
@@ -473,6 +475,57 @@ describe("compileFormula", () => {
     expect(() => run("sin()")).toThrow(FormulaError);
     expect(run("min(1, 2)")).toBe(1);
   });
+
+  it("follows mathematical precedence and associativity", () => {
+    expect(run("-x^2")).toBe(-9);
+    expect(run("x^-1")).toBe(1 / 3);
+    expect(run("2^3^2")).toBe(512);
+  });
+
+  it("handles implicit multiplication and division by zero", () => {
+    expect(run("2x")).toBe(6);
+    expect(run("1/0")).toBe(Infinity);
+  });
+
+  it("rejects code-injection attempts", () => {
+    for (const src of ["x; process.exit()", 'constructor.constructor("return 1")()', "a.b", "x[0]", "`1`", "1;2"]) {
+      expect(() => run(src), src).toThrow(FormulaError);
+    }
+  });
+
+  it("reports sensible positions for syntax errors", () => {
+    const at = (src: string) => {
+      try {
+        run(src);
+      } catch (err) {
+        return (err as FormulaError).start;
+      }
+      return -1;
+    };
+    expect(at("1 +")).toBe(3);
+    expect(at("(1 + 2")).toBe(6);
+  });
+
+  it("rejects method-call syntax", () => {
+    for (const src of ["x.sin(1)", "sin.cos(1)", "zz.sin(1)", "(1 + 2).sin(1)"]) {
+      expect(() => run(src), src).toThrow(FormulaError);
+    }
+    expect(run("sin(0)")).toBe(0);
+  });
+
+  it("turns stack overflows into FormulaError", () => {
+    const inputs = ["1+".repeat(20000) + "1", "-".repeat(5000) + "x", "(".repeat(5000) + "1" + ")".repeat(5000)];
+    for (const src of inputs) {
+      let caught: unknown;
+      try {
+        run(src);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(FormulaError);
+      expect((caught as FormulaError).message).toMatch(/too long or too deeply nested/);
+    }
+  });
 });
 ```
 
@@ -570,6 +623,7 @@ function generate(node: Node, source: string, opts: CompileOptions): string {
     }
 
     case "FunctionNode": {
+      if (node.fn?.type !== "SymbolNode") return fail("Unsupported syntax (method call)");
       const name = (node.fn as Node).name as string;
       if (!Object.hasOwn(opts.functions, name)) return fail(`Unknown function '${name}'`, name);
       const args = (node.args as Node[]).map(g);
@@ -591,17 +645,22 @@ function generate(node: Node, source: string, opts: CompileOptions): string {
  * generated code, so user text can never inject JS.
  */
 export function compileFormula(source: string, opts: CompileOptions): CompiledFormula {
+  const tooDeep = () => new FormulaError("Formula is too long or too deeply nested", 0, source.length);
   let root: Node;
   try {
     root = parse(source) as unknown as Node;
   } catch (err) {
-    throw syntaxError(source, err);
+    throw err instanceof RangeError ? tooDeep() : syntaxError(source, err);
   }
-  const body = generate(root, source, opts);
-  const factory = new Function("f", `return function (s) { return ${body}; };`) as (
-    f: FormulaFunctions
-  ) => CompiledFormula;
-  return factory(opts.functions);
+  try {
+    const body = generate(root, source, opts);
+    const factory = new Function("f", `return function (s) { return ${body}; };`) as (
+      f: FormulaFunctions
+    ) => CompiledFormula;
+    return factory(opts.functions);
+  } catch (err) {
+    throw err instanceof RangeError ? tooDeep() : err;
+  }
 }
 ```
 

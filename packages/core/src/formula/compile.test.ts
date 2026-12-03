@@ -115,4 +115,25 @@ describe("compileFormula", () => {
     expect(at("1 +")).toBe(3);
     expect(at("(1 + 2")).toBe(6);
   });
+
+  it("rejects method-call syntax", () => {
+    for (const src of ["x.sin(1)", "sin.cos(1)", "zz.sin(1)", "(1 + 2).sin(1)"]) {
+      expect(() => run(src), src).toThrow(FormulaError);
+    }
+    expect(run("sin(0)")).toBe(0);
+  });
+
+  it("turns stack overflows into FormulaError", () => {
+    const inputs = ["1+".repeat(20000) + "1", "-".repeat(5000) + "x", "(".repeat(5000) + "1" + ")".repeat(5000)];
+    for (const src of inputs) {
+      let caught: unknown;
+      try {
+        run(src);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(FormulaError);
+      expect((caught as FormulaError).message).toMatch(/too long or too deeply nested/);
+    }
+  });
 });

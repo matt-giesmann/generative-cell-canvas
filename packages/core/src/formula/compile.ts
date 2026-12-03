@@ -83,6 +83,7 @@ function generate(node: Node, source: string, opts: CompileOptions): string {
     }
 
     case "FunctionNode": {
+      if (node.fn?.type !== "SymbolNode") return fail("Unsupported syntax (method call)");
       const name = (node.fn as Node).name as string;
       if (!Object.hasOwn(opts.functions, name)) return fail(`Unknown function '${name}'`, name);
       const args = (node.args as Node[]).map(g);
@@ -104,15 +105,20 @@ function generate(node: Node, source: string, opts: CompileOptions): string {
  * generated code, so user text can never inject JS.
  */
 export function compileFormula(source: string, opts: CompileOptions): CompiledFormula {
+  const tooDeep = () => new FormulaError("Formula is too long or too deeply nested", 0, source.length);
   let root: Node;
   try {
     root = parse(source) as unknown as Node;
   } catch (err) {
-    throw syntaxError(source, err);
+    throw err instanceof RangeError ? tooDeep() : syntaxError(source, err);
   }
-  const body = generate(root, source, opts);
-  const factory = new Function("f", `return function (s) { return ${body}; };`) as (
-    f: FormulaFunctions
-  ) => CompiledFormula;
-  return factory(opts.functions);
+  try {
+    const body = generate(root, source, opts);
+    const factory = new Function("f", `return function (s) { return ${body}; };`) as (
+      f: FormulaFunctions
+    ) => CompiledFormula;
+    return factory(opts.functions);
+  } catch (err) {
+    throw err instanceof RangeError ? tooDeep() : err;
+  }
 }
