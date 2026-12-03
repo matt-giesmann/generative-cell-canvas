@@ -10,6 +10,8 @@
 
 **Requires:** Node 22.12+ (see Phase 1 findings in the design doc), pnpm 12.
 
+Per-task test counts below are the counts at the time each task was committed; the final core suite count is whatever `pnpm test` prints (114 at the end of Phase 1).
+
 Design reference: `docs/plans/2026-12-02-generative-cell-canvas-design.md`
 
 **Phase 1 scope notes**
@@ -31,7 +33,7 @@ Design reference: `docs/plans/2026-12-02-generative-cell-canvas-design.md`
 **Step 1: Check tooling**
 
 Run: `node -v && pnpm -v`
-Expected: Node 20+ and a pnpm version print. If pnpm is missing: `npm install -g pnpm`.
+Expected: Node 22.12+ and a pnpm version print. If pnpm is missing: `npm install -g pnpm`.
 
 **Step 2: Create root files**
 
@@ -41,10 +43,18 @@ Expected: Node 20+ and a pnpm version print. If pnpm is missing: `npm install -g
   "name": "generative-cell-canvas",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "dev": "pnpm --filter @gcc/web dev"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
 ```
@@ -686,14 +696,14 @@ git commit -m "feat(core): compile whitelisted mathjs formulas to JS"
 
 **Files:**
 - Create: `packages/core/src/grid/types.ts`, `packages/core/src/grid/square.ts`
-- Test: `packages/core/src/grid/square.test.ts`, `packages/core/src/grid/contract.ts` (shared grid contract helper)
+- Test: `packages/core/src/grid/square.test.ts`, `packages/core/src/testing/gridContract.ts` (shared grid contract helper)
 
 **Step 1: Write the failing test**
 
-`packages/core/src/grid/contract.ts` (test utility, not exported from index files):
+`packages/core/src/testing/gridContract.ts` (test utility, not exported from index files):
 ```ts
 import { expect } from "vitest";
-import type { Grid } from "./types";
+import type { Grid } from "../grid/types";
 
 const EPS = 1e-9;
 
@@ -730,7 +740,7 @@ export function expectGridContract(grid: Grid): void {
 ```ts
 import { describe, it, expect } from "vitest";
 import { createSquareGrid, MAX_CELLS } from "./square";
-import { expectGridContract } from "./contract";
+import { expectGridContract } from "../testing/gridContract";
 
 describe("createSquareGrid", () => {
   const grid = createSquareGrid(3, 2);
@@ -893,7 +903,7 @@ Expected: 22 tests pass.
 **Step 5: Commit**
 
 ```bash
-git add packages/core/src/grid
+git add packages/core/src/grid packages/core/src/testing
 git commit -m "feat(core): add grid interface and square grid"
 ```
 

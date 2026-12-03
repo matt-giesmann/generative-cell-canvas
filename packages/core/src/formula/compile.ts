@@ -103,6 +103,10 @@ function generate(node: Node, source: string, opts: CompileOptions): string {
  * Parse a formula with mathjs, validate it against the whitelist, and compile
  * it to a plain JS function. Only whitelisted names are ever emitted into the
  * generated code, so user text can never inject JS.
+ *
+ * `opts.variables` must be pre-validated identifiers that do not collide with
+ * prototype names ("__proto__", "constructor"). The pipeline validates slider
+ * names, but compileFormula itself trusts them.
  */
 export function compileFormula(source: string, opts: CompileOptions): CompiledFormula {
   const tooDeep = () => new FormulaError("Formula is too long or too deeply nested", 0, source.length);

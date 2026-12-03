@@ -197,6 +197,10 @@ importers:
       mathjs:
         specifier: ^15.3.0
         version: 15.3.0
+    devDependencies:
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(vite@8.4.1)
 
   packages/web:
     dependencies:

@@ -111,7 +111,7 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 - **Grid:**
   - Contract documented: extent starts at 0 and contains all cell boxes; `cells()` returns a fresh row-major array, so call it once per render.
   - MAX_CELLS is 2,000,000.
-  - `expectGridContract` is a reusable test helper for the hex grid. It has no negative tests of its own yet.
+  - `expectGridContract` (in `packages/core/src/testing/gridContract.ts`) is a reusable test helper for the hex grid. It has no negative tests of its own yet.
   - Hex needs `neighbors(cell)` and an optional `Grid.kind`/orientation.
 - **Renderer:**
   - The 1px neighbor overlap is only valid for opaque fills. With Phase 2 opacity, switch to shared-edge rounding (`Math.round(edge * scale)` for both neighbors) or an opaque base layer.
@@ -123,6 +123,10 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
   - Errors have `start`/`end`; zero-width means "at this position".
   - Slider names are validated by the pipeline (`PipelineError`, kind "slider").
   - The web page caps the editing grid at 100x100 (1M cells blocks the page for about 4 seconds).
+- **Validation and warnings:**
+  - Slider names are validated by the pipeline only (reserved: built-ins, `pi`, `e`, function names, prototype names, mathjs literal names such as `true`, `NaN`, `Infinity`, and `not`), while `compileFormula` trusts `opts.variables`. Phase 2's registry should derive reserved names from one source of truth.
+  - `evaluateGrid` reports non-finite fallbacks only through the optional `onNonFinite` callback, so a CLI/MCP consumer will not see them unless it passes one; consider returning warnings in the result type.
+  - Scope `x`/`y` are column/row, which needs a decision for hex before the preset format freezes.
 
 ## Doc inconsistencies resolved
 

@@ -131,6 +131,26 @@ describe("evaluateGrid", () => {
     }
   });
 
+  it("reserves names that mathjs parses as literals or keywords, with kind slider", () => {
+    for (const name of ["true", "false", "null", "undefined", "NaN", "Infinity", "not"]) {
+      try {
+        evaluateGrid(grid, { formulas: {}, seed: 1, sliders: { [name]: 1 } });
+        expect.unreachable();
+      } catch (err) {
+        expect(err).toBeInstanceOf(PipelineError);
+        expect((err as PipelineError).kind).toBe("slider");
+        expect((err as PipelineError).message).toMatch(/reserved/i);
+      }
+    }
+  });
+
+  it("accepts names mathjs parses as plain symbols", () => {
+    for (const name of ["k", "tau", "E", "i", "version"]) {
+      const records = evaluateGrid(grid, { formulas: { hue: name + " * 2" }, seed: 1, sliders: { [name]: 5 } });
+      expect(records[0].values.hue).toBe(10);
+    }
+  });
+
   it("throws PipelineError kind property for unknown properties", () => {
     try {
       evaluateGrid(grid, { formulas: { sparkle: "1" }, seed: 1 });

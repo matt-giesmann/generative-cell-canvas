@@ -8,6 +8,7 @@ export const PROPERTY_DEFAULTS: Readonly<Record<string, number>> = Object.freeze
 const BUILTIN_VARIABLES = ["x", "y", "u", "v", "r", "theta", "t"];
 
 const SLIDER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const MATHJS_LITERALS = ["true", "false", "null", "undefined", "NaN", "Infinity", "not"];
 const RESERVED_NAMES = new Set([
   ...BUILTIN_VARIABLES,
   ...Object.keys(FUNCTION_ARITY),
@@ -16,6 +17,8 @@ const RESERVED_NAMES = new Set([
   "__proto__",
   "constructor",
   "prototype",
+  // mathjs parses these to constants or fails on them, so a slider of this name could never be read.
+  ...MATHJS_LITERALS,
 ]);
 
 /**

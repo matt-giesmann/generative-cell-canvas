@@ -1,5 +1,5 @@
 import { expect } from "vitest";
-import type { Grid } from "./types";
+import type { Grid } from "../grid/types";
 
 const EPS = 1e-9;
 

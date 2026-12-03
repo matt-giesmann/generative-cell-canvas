@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createSquareGrid, MAX_CELLS } from "./square";
-import { expectGridContract } from "./contract";
+import { expectGridContract } from "../testing/gridContract";
 
 describe("createSquareGrid", () => {
   const grid = createSquareGrid(3, 2);

@@ -11,5 +11,8 @@
   },
   "dependencies": {
     "mathjs": "^15.3.0"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
   }
 }
