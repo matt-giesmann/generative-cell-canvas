@@ -351,7 +351,36 @@ git commit -m "feat(core): add whitelisted formula functions"
 
 **Files:**
 - Create: `packages/core/src/formula/compile.ts`
-- Test: `packages/core/src/formula/compile.test.ts`
+- Modify: `packages/core/src/formula/functions.ts` (add `FUNCTION_ARITY`)
+- Test: `packages/core/src/formula/compile.test.ts`, `packages/core/src/formula/functions.test.ts`
+
+**Amendment from the Task 3 review: the compiler enforces argument counts.**
+JS `Math.min(1)` and `sin(1, 2)` run fine, but GLSL requires exact counts, so a formula that works on the CPU could fail to compile in the later WebGL phase. `FUNCTION_ARITY` in `functions.ts` is the single source of truth. Do this first as Step 0.
+
+**Step 0: Add the arity table (test first)**
+
+Append to `packages/core/src/formula/functions.test.ts` (inside the file, as its own `describe`; add `FUNCTION_ARITY` to the import):
+```ts
+describe("FUNCTION_ARITY", () => {
+  it("has an entry for exactly the whitelisted functions", () => {
+    expect(Object.keys(FUNCTION_ARITY).sort()).toEqual(Object.keys(createFunctions(1)).sort());
+  });
+
+  it("matches the GLSL signatures", () => {
+    expect(FUNCTION_ARITY).toMatchObject({ sin: 1, pow: 2, min: 2, max: 2, mod: 2, noise: 2, mix: 3, clamp: 3, smoothstep: 3 });
+  });
+});
+```
+Run it, see it fail, then append to `functions.ts`:
+```ts
+/** Exact argument count of every whitelisted function (matches GLSL). The compiler enforces it. */
+export const FUNCTION_ARITY: Record<string, number> = {
+  sin: 1, cos: 1, tan: 1, abs: 1, floor: 1, ceil: 1, sqrt: 1,
+  pow: 2, min: 2, max: 2, mod: 2, noise: 2,
+  mix: 3, clamp: 3, smoothstep: 3,
+};
+```
+Run the functions tests until green, then continue with Step 1. Commit this together with the compiler.
 
 **Step 1: Write the failing test**
 
@@ -433,6 +462,16 @@ describe("compileFormula", () => {
   it("cannot reach globals through names", () => {
     expect(() => run("constructor")).toThrow(FormulaError);
     expect(() => run("constructor(1)")).toThrow(FormulaError);
+    expect(() => run("toString(1)")).toThrow(FormulaError);
+    expect(() => run("__proto__")).toThrow(FormulaError);
+  });
+
+  it("enforces argument counts", () => {
+    expect(() => run("sin(1, 2)")).toThrow(/takes 1 argument, got 2/);
+    expect(() => run("min(1)")).toThrow(/takes 2 arguments, got 1/);
+    expect(() => run("mix(1, 2)")).toThrow(/takes 3 arguments, got 2/);
+    expect(() => run("sin()")).toThrow(FormulaError);
+    expect(run("min(1, 2)")).toBe(1);
   });
 });
 ```
@@ -447,7 +486,7 @@ Expected: FAIL, cannot resolve `./compile`.
 `packages/core/src/formula/compile.ts`:
 ```ts
 import { parse } from "mathjs";
-import type { FormulaFunctions } from "./functions";
+import { FUNCTION_ARITY, type FormulaFunctions } from "./functions";
 
 export type Scope = Record<string, number>;
 export type CompiledFormula = (scope: Scope) => number;
@@ -534,6 +573,10 @@ function generate(node: Node, source: string, opts: CompileOptions): string {
       const name = (node.fn as Node).name as string;
       if (!Object.hasOwn(opts.functions, name)) return fail(`Unknown function '${name}'`, name);
       const args = (node.args as Node[]).map(g);
+      const arity = FUNCTION_ARITY[name];
+      if (arity !== undefined && args.length !== arity) {
+        return fail(`'${name}' takes ${arity} argument${arity === 1 ? "" : "s"}, got ${args.length}`, name);
+      }
       return `f[${JSON.stringify(name)}](${args.join(", ")})`;
     }
 
