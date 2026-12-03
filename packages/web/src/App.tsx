@@ -174,7 +174,7 @@ export function App() {
   };
 
   return (
-    <div style={{ display: "flex", gap: 16, padding: 16 }}>
+    <div style={{ display: "flex", gap: 16, padding: 16, alignItems: "flex-start" }}>
       <canvas ref={canvasRef} />
       <div style={{ flex: 1, maxWidth: 560 }}>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 8, alignItems: "center" }}>
