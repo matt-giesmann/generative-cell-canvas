@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App";
 import { contextOf } from "../test/fakeCanvas";
+import { groupProperties } from "./LayerEditor";
 
 const canvas = () => screen.getByLabelText("Generated image") as HTMLCanvasElement;
 const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
@@ -73,23 +74,27 @@ describe("layer editor", () => {
     expect((screen.getByLabelText("size") as HTMLInputElement).value).toBe("0.2 + 0.15 * sin(x * 0.7)");
   });
 
-  it("redraws when a formula changes", async () => {
-    const user = userEvent.setup();
+  it("redraws when a formula changes, using the new value", () => {
     render(<App />);
     const ctx = contextOf(canvas());
-    const before = ctx.fillRect.mock.calls.length;
-    const size = screen.getByLabelText("size");
-    await user.clear(size);
-    await user.type(size, "0.3");
-    expect(ctx.fillRect.mock.calls.length).toBeGreaterThan(before);
+    const before = ctx.moveTo.mock.calls.map((c) => [...c]);
+    expect(before.length).toBeGreaterThan(0);
+    ctx.moveTo.mockClear();
+    fireEvent.change(screen.getByLabelText("size"), { target: { value: "0.3" } });
+    const after = ctx.moveTo.mock.calls.map((c) => [...c]);
+    expect(after.length).toBeGreaterThan(0);
+    expect(JSON.stringify(after.slice(0, 6))).not.toBe(JSON.stringify(before.slice(0, 6)));
   });
 
   it("marks the field of a formula error and keeps the image", async () => {
     const user = userEvent.setup();
     render(<App />);
     const field = screen.getByLabelText("strokeWidth");
+    const ctx = contextOf(canvas());
     await user.clear(field);
+    const drawn = ctx.fillRect.mock.calls.length;
     await user.type(field, "nope");
+    expect(ctx.fillRect.mock.calls.length).toBe(drawn);
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByRole("alert").textContent).toMatch(/layer 1, strokeWidth/);
     expect(screen.getByLabelText("size").getAttribute("aria-invalid")).toBeNull();
@@ -110,5 +115,114 @@ describe("layer editor", () => {
     render(<App />);
     const options = Array.from((screen.getByLabelText("Shape") as HTMLSelectElement).options).map((o) => o.value);
     expect(options).toEqual(["polygon", "circle"]);
+  });
+});
+
+describe("tab keyboard model and accessibility", () => {
+  const tabEls = () => screen.getAllByRole("tab") as HTMLButtonElement[];
+
+  it("uses a roving tabindex", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(tabEls().map((t) => t.tabIndex)).toEqual([0, -1]);
+    await user.click(tabEls()[1]);
+    expect(tabEls().map((t) => t.tabIndex)).toEqual([-1, 0]);
+  });
+
+  it("moves selection and focus with arrows (wrapping), Home and End", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    tabEls()[0].focus();
+    await user.keyboard("{ArrowRight}");
+    expect(tabEls()[1].getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tabEls()[1]);
+    await user.keyboard("{ArrowRight}");
+    expect(tabEls()[0].getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tabEls()[0]);
+    await user.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(tabEls()[1]);
+    await user.keyboard("{Home}");
+    expect(document.activeElement).toBe(tabEls()[0]);
+    expect(tabEls()[0].getAttribute("aria-selected")).toBe("true");
+    await user.keyboard("{End}");
+    expect(document.activeElement).toBe(tabEls()[1]);
+    expect(tabEls()[1].getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("labels the tabpanel with the selected tab", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const panel = screen.getByRole("tabpanel");
+    expect(panel.id).toBe("layer-panel");
+    expect(tabEls()[0].getAttribute("aria-controls")).toBe("layer-panel");
+    expect(panel.getAttribute("aria-labelledby")).toBe(tabEls()[0].id);
+    await user.click(tabEls()[1]);
+    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabEls()[1].id);
+  });
+
+  it("marks the tab of a layer with an error even when another layer is selected", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(tabEls()[1]);
+    const field = screen.getByLabelText("strokeWidth");
+    await user.clear(field);
+    await user.type(field, "nope");
+    await user.click(tabEls()[0]);
+    expect(tabEls()[1].getAttribute("aria-invalid")).toBe("true");
+    expect(tabEls()[0].getAttribute("aria-invalid")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toMatch(/layer 2, strokeWidth/);
+    expect(tabs()).toEqual(["Layer 1: polygon", "Layer 2: polygon"]);
+    expect(screen.getByLabelText("strokeWidth").getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("does not redraw when switching tabs", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const ctx = contextOf(canvas());
+    const before = ctx.fillRect.mock.calls.length;
+    await user.click(tabEls()[1]);
+    expect(ctx.fillRect.mock.calls.length).toBe(before);
+  });
+
+  it("disables Move layer later on the last layer", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(tabEls()[1]);
+    expect((screen.getByRole("button", { name: "Move layer later" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("keeps the same input elements when a layer moves, and ids follow the layer", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(tabEls()[1]);
+    const size = screen.getByLabelText("size");
+    const id = size.id;
+    expect(id).toMatch(/^layer-[0-9]+-size$/);
+    await user.click(screen.getByRole("button", { name: "Move layer earlier" }));
+    expect(screen.getByLabelText("size")).toBe(size);
+    expect(size.id).toBe(id);
+    expect(tabEls()[0].getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("describes each property input with its description and unit", () => {
+    render(<App />);
+    const size = screen.getByLabelText("size");
+    const help = document.getElementById(size.getAttribute("aria-describedby")!);
+    expect(help?.textContent).toMatch(/[(].+[)]$/);
+    expect(size.parentElement?.querySelector("label")?.getAttribute("title")).toBe(help?.textContent);
+  });
+});
+
+describe("groupProperties", () => {
+  it("puts unknown properties in Other and keeps the named groups in order", () => {
+    const props = [{ name: "size" }, { name: "fillHue" }, { name: "glow" }, { name: "strokeWidth" }];
+    const groups = groupProperties(props);
+    expect(groups.map((g) => g.title)).toEqual(["Fill", "Stroke", "Shape", "Other"]);
+    expect(groups[3].props.map((p) => p.name)).toEqual(["glow"]);
+    expect(groups[2].props.map((p) => p.name)).toEqual(["size"]);
+  });
+
+  it("drops empty groups", () => {
+    expect(groupProperties([{ name: "size" }]).map((g) => g.title)).toEqual(["Shape"]);
   });
 });

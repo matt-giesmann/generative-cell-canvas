@@ -26,7 +26,7 @@ export function App() {
       <aside className="flex w-[28rem] max-w-full flex-col gap-4">
         <GridPanel state={state} dispatch={dispatch} />
         <BackgroundPanel state={state} dispatch={dispatch} />
-        <LayerTabs state={state} dispatch={dispatch} />
+        <LayerTabs state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />
         <LayerEditor state={state} dispatch={dispatch} error={result.ok ? null : result} />
       </aside>
     </div>

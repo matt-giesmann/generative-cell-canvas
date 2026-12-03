@@ -1,5 +1,5 @@
 import type { Dispatch } from "react";
-import { getShape, listProperties, listShapes } from "@gcc/core";
+import { getShape, listProperties, listShapes, type PropertyDef } from "@gcc/core";
 import type { Action, EditorState } from "../state/editorState";
 
 const GROUPS = [
@@ -14,23 +14,27 @@ interface Props {
   error: { layerIndex?: number; property?: string } | null;
 }
 
+/** Split properties into the display groups; anything not named in GROUPS lands in "Other". Empty groups are dropped. */
+export function groupProperties<P extends Pick<PropertyDef, "name">>(properties: readonly P[]): { title: string; props: P[] }[] {
+  const named = new Set(GROUPS.flatMap((g) => g.names));
+  return [
+    ...GROUPS.map((g) => ({ title: g.title, props: g.names.flatMap((n) => properties.filter((p) => p.name === n)) })),
+    { title: "Other", props: properties.filter((p) => !named.has(p.name)) },
+  ].filter((g) => g.props.length > 0);
+}
+
 export function LayerEditor({ state, dispatch, error }: Props) {
   const index = state.selected;
   const layer = state.layers[index];
   if (!layer) {
-    return <p className="text-sm text-neutral-400">No layers. The image shows only the background. Add a layer to draw shapes.</p>;
+    return <p id="layer-panel" className="text-sm text-neutral-400">No layers. The image shows only the background. Add a layer to draw shapes.</p>;
   }
-  const properties = listProperties();
-  const named = new Set(GROUPS.flatMap((g) => g.names));
-  const groups = [
-    ...GROUPS.map((g) => ({ title: g.title, props: g.names.flatMap((n) => properties.filter((p) => p.name === n)) })),
-    { title: "Other", props: properties.filter((p) => !named.has(p.name)) },
-  ].filter((g) => g.props.length > 0);
+  const groups = groupProperties(listProperties());
   const usesSides = getShape(layer.shape)?.usesSides ?? true;
   const shapeId = `layer-${layer.id}-shape`;
 
   return (
-    <section className="flex flex-col gap-3 text-sm">
+    <section id="layer-panel" role="tabpanel" aria-labelledby={`layer-tab-${layer.id}`} className="flex flex-col gap-3 text-sm">
       <div className="flex items-center gap-3">
         <label htmlFor={shapeId}>Shape</label>
         <select
@@ -53,8 +57,10 @@ export function LayerEditor({ state, dispatch, error }: Props) {
             return (
               <div key={p.name} className="grid grid-cols-[7rem_1fr] items-center gap-2">
                 <label htmlFor={id} title={`${p.description} (${p.unit})`}>{p.name}</label>
+                <span id={`${id}-help`} className="sr-only">{`${p.description} (${p.unit})`}</span>
                 <input
                   id={id}
+                  aria-describedby={`${id}-help`}
                   type="text"
                   spellCheck={false}
                   value={layer.formulas[p.name] ?? ""}

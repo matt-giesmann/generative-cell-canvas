@@ -1241,6 +1241,8 @@ plus an "Other" group that automatically collects any registry property not name
 
 `App.tsx`: pass `error={result.ok ? null : result}` and add `<LayerTabs/>` and `<LayerEditor/>` to the aside under the background panel.
 
+**As built (review follow-up):** tabs follow the ARIA tabs pattern (ids `layer-tab-<id>`, `aria-controls="layer-panel"`, roving tabindex, Left/Right wrapping, Home/End moving focus); `LayerEditor` wraps its fields in `role="tabpanel" id="layer-panel"` labelled by the selected tab; the tab of the layer with a formula error gets `aria-invalid` and a text-free red dot (`aria-hidden`); each input has `aria-describedby` pointing at a visually hidden `description (unit)`; grouping is the exported pure `groupProperties(props)` (unknown properties go to "Other"). `layers.test.tsx` gained tests for all of these plus no-redraw on tab switch, image kept on error, and stable input nodes across a move.
+
 **Step 4: Run** `pnpm --filter @gcc/web test`, `pnpm test`, `pnpm typecheck`, `pnpm --filter @gcc/web build` (delete `dist`).
 
 **Step 5: Commit**
