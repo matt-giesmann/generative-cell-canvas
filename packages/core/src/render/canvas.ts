@@ -43,7 +43,7 @@ export function renderCanvas(
     const y1 = Math.ceil((cell.cy + cell.height / 2) * sy);
     // The hue goes into the CSS string unchanged: hsl() accepts fractional,
     // negative and over-360 hues and wraps them itself.
-    ctx.fillStyle = `hsl(${values.hue} 70% 50%)`;
+    ctx.fillStyle = `hsl(${values.fillHue} 70% 50%)`;
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
   }
 }

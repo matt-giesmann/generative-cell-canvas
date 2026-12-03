@@ -2,43 +2,44 @@ import { describe, it, expect } from "vitest";
 import { evaluateGrid, PipelineError, PROPERTY_DEFAULTS } from "./pipeline";
 import { FormulaError } from "./formula/compile";
 import { createSquareGrid } from "./grid/square";
+import { listProperties } from "./registry/properties";
 
 const grid = createSquareGrid(2, 2);
 
 describe("evaluateGrid", () => {
   it("evaluates a formula per cell, row by row", () => {
-    const records = evaluateGrid(grid, { formulas: { hue: "x * 90 + y * 10" }, seed: 1 });
-    expect(records.map((r) => r.values.hue)).toEqual([0, 90, 10, 100]);
+    const records = evaluateGrid(grid, { formulas: { fillHue: "x * 90 + y * 10" }, seed: 1 });
+    expect(records.map((r) => r.values.fillHue)).toEqual([0, 90, 10, 100]);
   });
 
   it("provides normalized u, v from the cell center", () => {
-    const records = evaluateGrid(grid, { formulas: { hue: "u * 100" }, seed: 1 });
-    expect(records.map((r) => r.values.hue)).toEqual([25, 75, 25, 75]);
-    const vs = evaluateGrid(grid, { formulas: { hue: "v * 100" }, seed: 1 });
-    expect(vs.map((r) => r.values.hue)).toEqual([25, 25, 75, 75]);
+    const records = evaluateGrid(grid, { formulas: { fillHue: "u * 100" }, seed: 1 });
+    expect(records.map((r) => r.values.fillHue)).toEqual([25, 75, 25, 75]);
+    const vs = evaluateGrid(grid, { formulas: { fillHue: "v * 100" }, seed: 1 });
+    expect(vs.map((r) => r.values.fillHue)).toEqual([25, 25, 75, 75]);
   });
 
   it("provides polar r and theta around the center", () => {
-    const records = evaluateGrid(createSquareGrid(1, 1), { formulas: { hue: "r" }, seed: 1 });
-    expect(records[0].values.hue).toBeCloseTo(0);
+    const records = evaluateGrid(createSquareGrid(1, 1), { formulas: { fillHue: "r" }, seed: 1 });
+    expect(records[0].values.fillHue).toBeCloseTo(0);
   });
 
   it("gives r and theta distinct values on an off-center grid", () => {
-    const rs = evaluateGrid(grid, { formulas: { hue: "r" }, seed: 1 });
-    for (const rec of rs) expect(rec.values.hue).toBeCloseTo(Math.hypot(0.25, 0.25));
-    const thetas = evaluateGrid(grid, { formulas: { hue: "theta" }, seed: 1 });
+    const rs = evaluateGrid(grid, { formulas: { fillHue: "r" }, seed: 1 });
+    for (const rec of rs) expect(rec.values.fillHue).toBeCloseTo(Math.hypot(0.25, 0.25));
+    const thetas = evaluateGrid(grid, { formulas: { fillHue: "theta" }, seed: 1 });
     const expected = [-3 * Math.PI / 4, -Math.PI / 4, 3 * Math.PI / 4, Math.PI / 4];
-    thetas.forEach((rec, i) => expect(rec.values.hue).toBeCloseTo(expected[i]));
+    thetas.forEach((rec, i) => expect(rec.values.fillHue).toBeCloseTo(expected[i]));
   });
 
   it("holds t at 0", () => {
-    const records = evaluateGrid(grid, { formulas: { hue: "t + 5" }, seed: 1 });
-    expect(records.every((r) => r.values.hue === 5)).toBe(true);
+    const records = evaluateGrid(grid, { formulas: { fillHue: "t + 5" }, seed: 1 });
+    expect(records.every((r) => r.values.fillHue === 5)).toBe(true);
   });
 
   it("exposes sliders as variables", () => {
-    const records = evaluateGrid(grid, { formulas: { hue: "k * 2" }, seed: 1, sliders: { k: 10 } });
-    expect(records.every((r) => r.values.hue === 20)).toBe(true);
+    const records = evaluateGrid(grid, { formulas: { fillHue: "k * 2" }, seed: 1, sliders: { k: 10 } });
+    expect(records.every((r) => r.values.fillHue === 20)).toBe(true);
   });
 
   it("rejects invalid or reserved slider names", () => {
@@ -49,18 +50,18 @@ describe("evaluateGrid", () => {
   });
 
   it("uses the default when a formula is missing or blank", () => {
-    expect(evaluateGrid(grid, { formulas: {}, seed: 1 })[0].values.hue).toBe(0);
-    expect(evaluateGrid(grid, { formulas: { hue: "  " }, seed: 1 })[0].values.hue).toBe(0);
+    expect(evaluateGrid(grid, { formulas: {}, seed: 1 })[0].values.fillHue).toBe(PROPERTY_DEFAULTS.fillHue);
+    expect(evaluateGrid(grid, { formulas: { fillHue: "  " }, seed: 1 })[0].values.fillHue).toBe(PROPERTY_DEFAULTS.fillHue);
   });
 
   it("falls back to the default for non-finite results", () => {
-    const records = evaluateGrid(grid, { formulas: { hue: "1 / 0" }, seed: 1 });
-    expect(records.every((r) => r.values.hue === 0)).toBe(true);
+    const records = evaluateGrid(grid, { formulas: { fillHue: "1 / 0" }, seed: 1 });
+    expect(records.every((r) => r.values.fillHue === PROPERTY_DEFAULTS.fillHue)).toBe(true);
   });
 
   it("falls back to the default for NaN results", () => {
-    const records = evaluateGrid(grid, { formulas: { hue: "sqrt(-1)" }, seed: 1 });
-    expect(records.every((r) => r.values.hue === 0)).toBe(true);
+    const records = evaluateGrid(grid, { formulas: { fillHue: "sqrt(-1)" }, seed: 1 });
+    expect(records.every((r) => r.values.fillHue === PROPERTY_DEFAULTS.fillHue)).toBe(true);
   });
 
   it("rejects unknown properties", () => {
@@ -68,47 +69,47 @@ describe("evaluateGrid", () => {
   });
 
   it("propagates FormulaError", () => {
-    expect(() => evaluateGrid(grid, { formulas: { hue: "nope" }, seed: 1 })).toThrow(/unknown variable/i);
+    expect(() => evaluateGrid(grid, { formulas: { fillHue: "nope" }, seed: 1 })).toThrow(/unknown variable/i);
   });
 
   it("reports formula errors even on a 1x1 grid, and for undefined sliders", () => {
     const one = createSquareGrid(1, 1);
-    expect(() => evaluateGrid(one, { formulas: { hue: "1 +" }, seed: 1 })).toThrow();
-    expect(() => evaluateGrid(one, { formulas: { hue: "k * 2" }, seed: 1 })).toThrow(/unknown variable/i);
+    expect(() => evaluateGrid(one, { formulas: { fillHue: "1 +" }, seed: 1 })).toThrow();
+    expect(() => evaluateGrid(one, { formulas: { fillHue: "k * 2" }, seed: 1 })).toThrow(/unknown variable/i);
   });
 
   it("depends on the seed", () => {
     const big = createSquareGrid(8, 8);
     const hues = (seed: number) =>
-      evaluateGrid(big, { formulas: { hue: "noise(u * 5, v * 5) * 360" }, seed }).map((r) => r.values.hue);
+      evaluateGrid(big, { formulas: { fillHue: "noise(u * 5, v * 5) * 360" }, seed }).map((r) => r.values.fillHue);
     expect(hues(1)).not.toEqual(hues(2));
     expect(hues(1)).toEqual(hues(1));
   });
 
   it("does not mutate its inputs", () => {
-    const formulas = { hue: "k * 2" };
+    const formulas = { fillHue: "k * 2" };
     const sliders = { k: 10 };
     evaluateGrid(grid, { formulas, seed: 1, sliders });
-    expect(formulas).toEqual({ hue: "k * 2" });
+    expect(formulas).toEqual({ fillHue: "k * 2" });
     expect(sliders).toEqual({ k: 10 });
   });
   it("reports non-finite fallbacks through onNonFinite", () => {
     const calls: unknown[][] = [];
     const onNonFinite = (...args: unknown[]) => calls.push(args);
-    evaluateGrid(grid, { formulas: { hue: "sqrt(-1)" }, seed: 1, onNonFinite });
-    expect(calls).toEqual([["hue", 4, 4]]);
+    evaluateGrid(grid, { formulas: { fillHue: "sqrt(-1)" }, seed: 1, onNonFinite });
+    expect(calls).toEqual([["fillHue", 4, 4]]);
     calls.length = 0;
-    evaluateGrid(grid, { formulas: { hue: "1 / (x - 1)" }, seed: 1, onNonFinite });
-    expect(calls).toEqual([["hue", 2, 4]]);
+    evaluateGrid(grid, { formulas: { fillHue: "1 / (x - 1)" }, seed: 1, onNonFinite });
+    expect(calls).toEqual([["fillHue", 2, 4]]);
   });
 
   it("does not call onNonFinite for finite results, blank formulas, or when omitted", () => {
     let calls = 0;
     const onNonFinite = () => { calls++; };
-    evaluateGrid(grid, { formulas: { hue: "x + y" }, seed: 1, onNonFinite });
+    evaluateGrid(grid, { formulas: { fillHue: "x + y" }, seed: 1, onNonFinite });
     evaluateGrid(grid, { formulas: {}, seed: 1, onNonFinite });
     expect(calls).toBe(0);
-    expect(() => evaluateGrid(grid, { formulas: { hue: "1 / 0" }, seed: 1 })).not.toThrow();
+    expect(() => evaluateGrid(grid, { formulas: { fillHue: "1 / 0" }, seed: 1 })).not.toThrow();
   });
 
   it("throws PipelineError with kind and name for bad slider names", () => {
@@ -146,8 +147,8 @@ describe("evaluateGrid", () => {
 
   it("accepts names mathjs parses as plain symbols", () => {
     for (const name of ["k", "tau", "E", "i", "version"]) {
-      const records = evaluateGrid(grid, { formulas: { hue: name + " * 2" }, seed: 1, sliders: { [name]: 5 } });
-      expect(records[0].values.hue).toBe(10);
+      const records = evaluateGrid(grid, { formulas: { fillHue: name + " * 2" }, seed: 1, sliders: { [name]: 5 } });
+      expect(records[0].values.fillHue).toBe(10);
     }
   });
 
@@ -164,7 +165,7 @@ describe("evaluateGrid", () => {
 
   it("does not wrap FormulaError in PipelineError", () => {
     try {
-      evaluateGrid(grid, { formulas: { hue: "nope" }, seed: 1 });
+      evaluateGrid(grid, { formulas: { fillHue: "nope" }, seed: 1 });
       expect.unreachable();
     } catch (err) {
       expect(err).toBeInstanceOf(FormulaError);
@@ -188,17 +189,17 @@ describe("evaluateGrid", () => {
 
   it("treats missing formulas, and null or undefined formula values, as blank", () => {
     const none = { seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1];
-    expect(evaluateGrid(grid, none)[0].values.hue).toBe(0);
+    expect(evaluateGrid(grid, none)[0].values.fillHue).toBe(PROPERTY_DEFAULTS.fillHue);
     const nul = { formulas: null, seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1];
-    expect(evaluateGrid(grid, nul)[0].values.hue).toBe(0);
-    const vals = { formulas: { hue: undefined }, seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1];
-    expect(evaluateGrid(grid, vals)[0].values.hue).toBe(0);
-    const nv = { formulas: { hue: null }, seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1];
-    expect(evaluateGrid(grid, nv)[0].values.hue).toBe(0);
+    expect(evaluateGrid(grid, nul)[0].values.fillHue).toBe(PROPERTY_DEFAULTS.fillHue);
+    const vals = { formulas: { fillHue: undefined }, seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1];
+    expect(evaluateGrid(grid, vals)[0].values.fillHue).toBe(PROPERTY_DEFAULTS.fillHue);
+    const nv = { formulas: { fillHue: null }, seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1];
+    expect(evaluateGrid(grid, nv)[0].values.fillHue).toBe(PROPERTY_DEFAULTS.fillHue);
   });
 
   it("rejects non-text formula values and non-object formulas", () => {
-    for (const formulas of [{ hue: 5 }, { hue: {} }, { hue: ["1"] }, "hue", [], 5]) {
+    for (const formulas of [{ fillHue: 5 }, { fillHue: {} }, { fillHue: ["1"] }, "fillHue", [], 5]) {
       try {
         evaluateGrid(grid, { formulas, seed: 1 } as unknown as Parameters<typeof evaluateGrid>[1]);
         expect.unreachable();
@@ -207,33 +208,56 @@ describe("evaluateGrid", () => {
         expect((err as PipelineError).kind).toBe("formulas");
       }
     }
-    expect(() => evaluateGrid(grid, { formulas: { hue: 5 } as unknown as Record<string, string>, seed: 1 })).toThrow(
-      /Formula for .hue. must be text/,
+    expect(() => evaluateGrid(grid, { formulas: { fillHue: 5 } as unknown as Record<string, string>, seed: 1 })).toThrow(
+      /Formula for .fillHue. must be text/,
     );
   });
 
   it("freezes PROPERTY_DEFAULTS", () => {
     expect(Object.isFrozen(PROPERTY_DEFAULTS)).toBe(true);
     expect(() => {
-      (PROPERTY_DEFAULTS as Record<string, number>).hue = 5;
+      (PROPERTY_DEFAULTS as Record<string, number>).fillHue = 5;
     }).toThrow();
   });
 
   it("computes exact u, v, r, theta on a non-square grid", () => {
     const g = createSquareGrid(3, 2);
-    const u = evaluateGrid(g, { formulas: { hue: "u" }, seed: 1 }).map((r) => r.values.hue);
-    const v = evaluateGrid(g, { formulas: { hue: "v" }, seed: 1 }).map((r) => r.values.hue);
+    const u = evaluateGrid(g, { formulas: { fillHue: "u" }, seed: 1 }).map((r) => r.values.fillHue);
+    const v = evaluateGrid(g, { formulas: { fillHue: "v" }, seed: 1 }).map((r) => r.values.fillHue);
     const us = [1 / 6, 3 / 6, 5 / 6];
     const vs = [1 / 4, 3 / 4];
     expect(u).toEqual([...us, ...us]);
     expect(v).toEqual([vs[0], vs[0], vs[0], vs[1], vs[1], vs[1]]);
-    const r = evaluateGrid(g, { formulas: { hue: "r" }, seed: 1 }).map((c) => c.values.hue);
-    const th = evaluateGrid(g, { formulas: { hue: "theta" }, seed: 1 }).map((c) => c.values.hue);
+    const r = evaluateGrid(g, { formulas: { fillHue: "r" }, seed: 1 }).map((c) => c.values.fillHue);
+    const th = evaluateGrid(g, { formulas: { fillHue: "theta" }, seed: 1 }).map((c) => c.values.fillHue);
     // cell (col 2, row 1): u = 5/6, v = 3/4
     expect(r[5]).toBeCloseTo(Math.hypot(5 / 6 - 0.5, 0.25));
     expect(th[5]).toBeCloseTo(Math.atan2(0.25, 5 / 6 - 0.5));
     // cell (col 1, row 0): u = 1/2, v = 1/4, straight above center
     expect(r[1]).toBeCloseTo(0.25);
     expect(th[1]).toBeCloseTo(-Math.PI / 2);
+  });
+  it("gives every cell a value for every registry property, using defaults when no formula is set", () => {
+    const records = evaluateGrid(grid, { formulas: {}, seed: 1 });
+    for (const r of records) expect(r.values).toEqual({ ...PROPERTY_DEFAULTS });
+    expect(Object.keys(PROPERTY_DEFAULTS).sort()).toEqual(listProperties().map((p) => p.name).sort());
+  });
+
+  it("evaluates several properties independently", () => {
+    const records = evaluateGrid(grid, { formulas: { size: "0.5 + x * 0.25", strokeWidth: "y * 0.1", rotation: "pi / 6" }, seed: 1 });
+    expect(records.map((r) => r.values.size)).toEqual([0.5, 0.75, 0.5, 0.75]);
+    expect(records.map((r) => r.values.strokeWidth)).toEqual([0, 0, 0.1, 0.1]);
+    expect(records.every((r) => r.values.rotation === Math.PI / 6)).toBe(true);
+    expect(records.every((r) => r.values.fillHue === PROPERTY_DEFAULTS.fillHue)).toBe(true);
+  });
+
+  it("records which property a formula error came from", () => {
+    try {
+      evaluateGrid(grid, { formulas: { size: "1", strokeWidth: "nope" }, seed: 1 });
+      throw new Error("expected throw");
+    } catch (err) {
+      expect(err).toBeInstanceOf(FormulaError);
+      expect((err as FormulaError).property).toBe("strokeWidth");
+    }
   });
 });

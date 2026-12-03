@@ -15,7 +15,7 @@ class FakeCtx implements Ctx2D {
 describe("renderCanvas", () => {
   it("fills one rect per cell, scaled to the pixel size", () => {
     const grid = createSquareGrid(2, 1);
-    const records = evaluateGrid(grid, { formulas: { hue: "x * 120" }, seed: 1 });
+    const records = evaluateGrid(grid, { formulas: { fillHue: "x * 120" }, seed: 1 });
     const ctx = new FakeCtx();
     renderCanvas(ctx, grid, records, 100, 50);
     expect(ctx.calls).toEqual([
@@ -70,7 +70,7 @@ describe("renderCanvas", () => {
     const grid = createSquareGrid(3, 1);
     const cells = grid.cells();
     const hues = [12.5, -30, 720];
-    const records: CellRecord[] = cells.map((cell, i) => ({ cell, values: { hue: hues[i] } }));
+    const records: CellRecord[] = cells.map((cell, i) => ({ cell, values: { fillHue: hues[i] } }));
     const ctx = new FakeCtx();
     renderCanvas(ctx, grid, records, 30, 10);
     expect(ctx.calls.map((c) => c.style)).toEqual([
@@ -89,8 +89,8 @@ describe("renderCanvas", () => {
       cells: () => [],
     };
     const records: CellRecord[] = [
-      { cell: { col: 0, row: 0, cx: 5, cy: 5, width: 10, height: 10 }, values: { hue: 10 } },
-      { cell: { col: 1, row: 0, cx: 7.5, cy: 2.5, width: 5, height: 5 }, values: { hue: 20 } },
+      { cell: { col: 0, row: 0, cx: 5, cy: 5, width: 10, height: 10 }, values: { fillHue: 10 } },
+      { cell: { col: 1, row: 0, cx: 7.5, cy: 2.5, width: 5, height: 5 }, values: { fillHue: 20 } },
     ];
     const ctx = new FakeCtx();
     renderCanvas(ctx, grid, records, 100, 200);

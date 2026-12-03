@@ -11,6 +11,10 @@ export interface CompileOptions {
 }
 
 export class FormulaError extends Error {
+  /** Set by the pipeline: the property whose formula failed. */
+  property?: string;
+  layerIndex?: number;
+
   constructor(message: string, public start: number, public end: number) {
     super(message);
     this.name = "FormulaError";

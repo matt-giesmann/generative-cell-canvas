@@ -53,7 +53,7 @@ describe("core public API", () => {
 
   it("renders a 2x2 grid end to end through the public API", () => {
     const grid = core.createSquareGrid(2, 2);
-    const records = core.evaluateGrid(grid, { formulas: { hue: "x * 90 + y * 10" }, seed: 1 });
+    const records = core.evaluateGrid(grid, { formulas: { fillHue: "x * 90 + y * 10" }, seed: 1 });
     const calls: { style: unknown; rect: number[] }[] = [];
     let style = "";
     const ctx: Ctx2D = {

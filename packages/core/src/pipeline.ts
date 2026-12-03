@@ -1,9 +1,15 @@
-import { compileFormula, type CompiledFormula } from "./formula/compile";
+import { compileFormula, FormulaError, type CompiledFormula } from "./formula/compile";
 import { createFunctions, FUNCTION_ARITY } from "./formula/functions";
 import type { Cell, Grid } from "./grid/types";
+import { LAYER_PROPERTIES } from "./registry/properties";
 
-/** Phase 1 has one property. Phase 2 replaces this with a registry. */
-export const PROPERTY_DEFAULTS: Readonly<Record<string, number>> = Object.freeze({ hue: 0 });
+/**
+ * Default value of every layer property, derived from the property registry.
+ * Provisional: it will be superseded once layers carry their own property sets.
+ */
+export const PROPERTY_DEFAULTS: Readonly<Record<string, number>> = Object.freeze(
+  Object.fromEntries(LAYER_PROPERTIES.map((p) => [p.name, p.default]))
+);
 
 const BUILTIN_VARIABLES = ["x", "y", "u", "v", "r", "theta", "t"];
 
@@ -104,7 +110,12 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
     if (text === undefined || text === null) continue;
     if (typeof text !== "string") throw new PipelineError(`Formula for '${prop}' must be text`, "formulas", prop);
     if (text.trim() === "") continue;
-    compiled[prop] = compileFormula(text, { variables, functions });
+    try {
+      compiled[prop] = compileFormula(text, { variables, functions });
+    } catch (err) {
+      if (err instanceof FormulaError) err.property = prop;
+      throw err;
+    }
   }
 
   const props = Object.entries(PROPERTY_DEFAULTS).map(

@@ -19,7 +19,7 @@ export function App() {
       const grid = createSquareGrid(COLS, ROWS);
       const warnings: string[] = [];
       const records = evaluateGrid(grid, {
-        formulas: { hue: formula },
+        formulas: { fillHue: formula },
         seed: 1,
         onNonFinite: (property, count, total) =>
           warnings.push(`${count} of ${total} cells gave a non-finite result for '${property}'; the default is used there`),
