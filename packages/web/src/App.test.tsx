@@ -18,4 +18,11 @@ describe("App", () => {
     render(<App />);
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("renders the resize separator between the image pane and the controls", () => {
+    render(<App />);
+    expect(screen.getByRole("separator", { name: "Resize panes" })).toBeTruthy();
+    expect(screen.getByLabelText("Generated image")).toBeTruthy();
+    expect(screen.getByLabelText("Columns")).toBeTruthy();
+  });
 });

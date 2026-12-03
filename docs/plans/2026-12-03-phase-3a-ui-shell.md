@@ -1444,6 +1444,19 @@ describe("SplitPane", () => {
     fireEvent.keyDown(sep, { key: "ArrowLeft" });
     expect(Number(sep.getAttribute("aria-valuenow"))).toBe(MIN_LEFT);
   });
+
+  it("drags with the pointer, clamped to the minimums", () => {
+    render(<SplitPane left={<p>a</p>} right={<p>b</p>} initialLeft={600} />);
+    const sep = screen.getByRole("separator");
+    fireEvent.pointerDown(sep, { pointerId: 1 });
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 400 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(400);
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 5 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(MIN_LEFT);
+    fireEvent.pointerUp(sep, { pointerId: 1 });
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 700 });
+    expect(Number(sep.getAttribute("aria-valuenow"))).toBe(MIN_LEFT); // not dragging any more
+  });
 });
 ```
 
@@ -1451,7 +1464,7 @@ describe("SplitPane", () => {
 
 **Step 3: Implement** `components/SplitPane.tsx`:
 ```tsx
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 export const MIN_LEFT = 280;
 export const MIN_RIGHT = 320;
@@ -1465,15 +1478,24 @@ export function clampPaneWidth(width: number, total: number): number {
 
 export function SplitPane({ left, right, initialLeft = 640 }: { left: ReactNode; right: ReactNode; initialLeft?: number }) {
   const container = useRef<HTMLDivElement>(null);
-  const [leftWidth, setLeftWidth] = useState(initialLeft);
+  const [wanted, setWanted] = useState(initialLeft);
   const [dragging, setDragging] = useState(false);
-  const total = () => container.current?.clientWidth || 1200; // jsdom reports 0
+  const [measured, setMeasured] = useState(0);
+  // Track the container so a narrow window shrinks the left pane instead of squeezing the right one.
+  useLayoutEffect(() => {
+    const measure = () => setMeasured(container.current?.clientWidth ?? 0);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+  const total = () => measured || 1200; // jsdom reports 0
+  const leftWidth = clampPaneWidth(wanted, total());
 
-  const set = (w: number) => setLeftWidth(clampPaneWidth(w, total()));
+  const set = (w: number) => setWanted(clampPaneWidth(w, total()));
 
   return (
-    <div ref={container} className="flex min-h-screen w-full">
-      <div className="min-w-0 overflow-auto p-4" style={{ width: leftWidth }}>{left}</div>
+    <div ref={container} className="flex h-screen w-full overflow-hidden">
+      <div className="relative min-w-0 overflow-auto p-4" style={{ width: leftWidth }}>{left}</div>
       <div
         role="separator"
         aria-orientation="vertical"
@@ -1495,12 +1517,12 @@ export function SplitPane({ left, right, initialLeft = 640 }: { left: ReactNode;
           if (e.key === "ArrowRight") { e.preventDefault(); set(leftWidth + KEY_STEP); }
         }}
       />
-      <div className="min-w-0 flex-1 overflow-auto p-4">{right}</div>
+      <div className="relative min-w-0 flex-1 overflow-auto p-4">{right}</div>
     </div>
   );
 }
 ```
-`App.tsx`: replace the flex layout with `<SplitPane left={<main>…canvas + status…</main>} right={<aside>…panels…</aside>} />` (the aside no longer needs a fixed width).
+`App.tsx`: replace the flex layout with `<SplitPane left={<main>canvas + status bar</main>} right={<aside>panels</aside>} />`. The page is exactly viewport height (`h-screen`, root `overflow-hidden`) and each pane scrolls on its own (`overflow-auto`, `relative` so `sr-only` children do not grow the page), the left width is re-clamped to the container on window resize, so the image and its status/error text stay visible while the controls scroll. Also modify `GridPanel.tsx` to a `grid grid-cols-2` layout (label above input, full-width inputs, same ids/labels) so it does not wrap awkwardly (and lets the Preset select shrink: `min-w-0 flex-1` in `ScenePanel.tsx`) in the narrower right pane, and add to `App.test.tsx` a test that the separator, canvas and controls render.
 
 **Step 4: Run** `pnpm --filter @gcc/web test`, `pnpm test`, `pnpm typecheck`, `pnpm --filter @gcc/web build` (delete `dist`). All earlier component tests must still pass unchanged.
 

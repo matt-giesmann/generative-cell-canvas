@@ -14,7 +14,7 @@ export function ScenePanel({ state, dispatch }: { state: EditorState; dispatch: 
       <h2 className="font-semibold">Scene</h2>
       <div className="flex items-center gap-2">
         <label htmlFor="preset">Preset</label>
-        <select id="preset" className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1" value=""
+        <select id="preset" className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-900 px-2 py-1" value=""
           onChange={(e) => {
             const preset = PRESETS.find((p) => p.label === e.target.value);
             if (preset) {
