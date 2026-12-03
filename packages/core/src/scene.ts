@@ -74,14 +74,18 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
   }
   checkSliders(opts.sliders ?? {});
   const background = resolveBackground(scene.background);
-  scene.layers.forEach((layer, i) => {
+  // Indexed loops, not forEach/map: those skip the holes of a sparse array.
+  for (let i = 0; i < scene.layers.length; i++) {
+    const layer = scene.layers[i];
     if (layer === null || typeof layer !== "object") throw sceneError(`Layer ${i + 1} must be an object`, i);
     if (typeof layer.shape !== "string" || !getShape(layer.shape)) {
       throw sceneError(`Layer ${i + 1}: unknown shape '${String(layer.shape)}'`, i);
     }
-  });
+  }
 
-  const layers = scene.layers.map((layer, i): EvaluatedLayer => {
+  const layers: EvaluatedLayer[] = [];
+  for (let i = 0; i < scene.layers.length; i++) {
+    const layer = scene.layers[i];
     try {
       const records = evaluateGrid(grid, {
         formulas: layer.formulas ?? {},
@@ -89,12 +93,12 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
         sliders: opts.sliders,
         onNonFinite: opts.onNonFinite ? (p, c, t) => opts.onNonFinite!(i, p, c, t) : undefined,
       });
-      return { shape: layer.shape, records };
+      layers.push({ shape: layer.shape, records });
     } catch (err) {
       if (err instanceof FormulaError) err.layerIndex = i;
       else if (err instanceof PipelineError && err.kind !== "slider") err.layerIndex = i;
       throw err;
     }
-  });
+  }
   return { background, layers };
 }

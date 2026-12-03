@@ -76,6 +76,19 @@ describe("evaluateScene", () => {
     expect(() => run({ layers: [{ shape: "constructor" }] })).toThrow(/unknown shape/i);
   });
 
+  it("rejects a sparse layers array", () => {
+    try {
+      // eslint-disable-next-line no-sparse-arrays
+      run({ layers: [, { shape: "polygon" }] });
+      throw new Error("expected throw");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PipelineError);
+      expect((err as PipelineError).kind).toBe("scene");
+      expect((err as PipelineError).layerIndex).toBe(0);
+      expect((err as PipelineError).message).toMatch(/layer 1 must be an object/i);
+    }
+  });
+
   it("rejects an invalid background", () => {
     expect(() => run({ background: { hue: 1, saturation: "a", lightness: 0 }, layers: [] })).toThrow(/background/i);
     expect(() => run({ background: { hue: NaN, saturation: 0, lightness: 0 }, layers: [] })).toThrow(/background/i);

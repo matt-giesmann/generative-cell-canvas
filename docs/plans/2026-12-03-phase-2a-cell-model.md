@@ -377,6 +377,19 @@ describe("evaluateScene", () => {
     expect(() => run({ layers: [{ shape: "constructor" }] })).toThrow(/unknown shape/i);
   });
 
+  it("rejects a sparse layers array", () => {
+    try {
+      // eslint-disable-next-line no-sparse-arrays
+      run({ layers: [, { shape: "polygon" }] });
+      throw new Error("expected throw");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PipelineError);
+      expect((err as PipelineError).kind).toBe("scene");
+      expect((err as PipelineError).layerIndex).toBe(0);
+      expect((err as PipelineError).message).toMatch(/layer 1 must be an object/i);
+    }
+  });
+
   it("rejects an invalid background", () => {
     expect(() => run({ background: { hue: 1, saturation: "a", lightness: 0 }, layers: [] })).toThrow(/background/i);
     expect(() => run({ background: { hue: NaN, saturation: 0, lightness: 0 }, layers: [] })).toThrow(/background/i);
@@ -507,14 +520,18 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
   }
   checkSliders(opts.sliders ?? {});
   const background = resolveBackground(scene.background);
-  scene.layers.forEach((layer, i) => {
+  // Indexed loops, not forEach/map: those skip the holes of a sparse array.
+  for (let i = 0; i < scene.layers.length; i++) {
+    const layer = scene.layers[i];
     if (layer === null || typeof layer !== "object") throw sceneError(`Layer ${i + 1} must be an object`, i);
     if (typeof layer.shape !== "string" || !getShape(layer.shape)) {
       throw sceneError(`Layer ${i + 1}: unknown shape '${String(layer.shape)}'`, i);
     }
-  });
+  }
 
-  const layers = scene.layers.map((layer, i): EvaluatedLayer => {
+  const layers: EvaluatedLayer[] = [];
+  for (let i = 0; i < scene.layers.length; i++) {
+    const layer = scene.layers[i];
     try {
       const records = evaluateGrid(grid, {
         formulas: layer.formulas ?? {},
@@ -522,13 +539,13 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
         sliders: opts.sliders,
         onNonFinite: opts.onNonFinite ? (p, c, t) => opts.onNonFinite!(i, p, c, t) : undefined,
       });
-      return { shape: layer.shape, records };
+      layers.push({ shape: layer.shape, records });
     } catch (err) {
       if (err instanceof FormulaError) err.layerIndex = i;
       else if (err instanceof PipelineError && err.kind !== "slider") err.layerIndex = i;
       throw err;
     }
-  });
+  }
   return { background, layers };
 }
 ```
