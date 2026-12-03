@@ -112,6 +112,14 @@ describe("computeFrame", () => {
     expect(computeFrame(bad)).toMatchObject({ ok: false, error: "Invalid slider name 'a b'" });
   });
 
+  it("rejects a slider named __proto__ as reserved instead of dropping it", () => {
+    let s = reducer(base(), { type: "addSlider" });
+    s = reducer(s, { type: "updateSlider", id: s.sliders[0].id, patch: { name: "__proto__" } });
+    const r = computeFrame(s);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/reserved/);
+  });
+
   it("offers q and s on hex grids only", () => {
     const hex = reducer(withFormula(base(), 0, "size", "0.5 + q * 0.01"), { type: "setGridKind", kind: "hex-flat" });
     expect(computeFrame(hex).ok).toBe(true);

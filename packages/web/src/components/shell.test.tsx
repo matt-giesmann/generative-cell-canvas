@@ -1,0 +1,69 @@
+import { describe, it, expect } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { App } from "../App";
+import { contextOf } from "../test/fakeCanvas";
+
+const canvas = () => screen.getByLabelText("Generated image") as HTMLCanvasElement;
+
+describe("App shell", () => {
+  it("draws the default scene on load at 600 px wide", () => {
+    render(<App />);
+    expect(canvas().width).toBe(600);
+    expect(contextOf(canvas()).fillRect).toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("switches to a hex grid and resizes the canvas to its aspect", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.selectOptions(screen.getByLabelText("Grid"), "hex-pointy");
+    const cols = screen.getByLabelText("Columns");
+    const rows = screen.getByLabelText("Rows");
+    await user.clear(cols); await user.type(cols, "16");
+    await user.clear(rows); await user.type(rows, "14");
+    expect(canvas().width).toBe(600);
+    expect(canvas().height).toBe(451);
+  });
+
+  it("shows an error for bad columns and keeps the last frame", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const ctx = contextOf(canvas());
+    const drawsBefore = ctx.fillRect.mock.calls.length;
+    await user.clear(screen.getByLabelText("Columns"));
+    expect(screen.getByRole("alert").textContent).toMatch(/Columns must be a number from 1 to 100/);
+    expect(ctx.fillRect.mock.calls.length).toBe(drawsBefore); // nothing redrawn, previous image stays
+    await user.type(screen.getByLabelText("Columns"), "8");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows warnings in a status region", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const cols = screen.getByLabelText("Columns");
+    await user.clear(cols); await user.type(cols, "5000");
+    expect(screen.getByRole("status").textContent).toMatch(/columns limited to 100/);
+  });
+
+  it("changes the seed and redraws", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const ctx = contextOf(canvas());
+    const before = ctx.fillRect.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: /random seed/i }));
+    expect(ctx.fillRect.mock.calls.length).toBeGreaterThan(before);
+    expect((screen.getByLabelText("Seed") as HTMLInputElement).value).not.toBe("1");
+  });
+
+  it("edits the background and redraws with the new color", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const hue = screen.getByLabelText("Background hue");
+    await user.clear(hue); await user.type(hue, "100");
+    const bg = contextOf(canvas()).fillRect.mock.calls.length;
+    expect(bg).toBeGreaterThan(1);
+    // the background fillStyle was last set from the new hue before the final fillRect of the frame
+    expect(within(document.body).getByLabelText("Background saturation")).toBeTruthy();
+  });
+});

@@ -704,6 +704,8 @@ export const PRESETS: Preset[] = [
 ```
 with a local `honeycombLayers(rotation: string)` returning the two honeycomb layers (polygon, then circle) exactly as in `App.tsx`.
 
+**Deviations as committed:** extra files `src/useFrame.ts` (+ `useFrame.test.ts`, identity unchanged when only `selected` differs) and `src/vite-env.d.ts` (`/// <reference types="vite/client" />`, needed for the CSS import under tsc); `toSliderValues` builds on `Object.create(null)` so a `__proto__` slider reaches core's reserved-name check (tests in editorState.test.ts and evaluate.test.ts). Installed tailwindcss and @tailwindcss/vite 4.3.5.
+
 **Step 4: Run** `pnpm --filter @gcc/web test`, `pnpm test`, `pnpm typecheck`. (`App.tsx` is untouched in this task and still has its own copies; the next tasks remove them.)
 
 **Step 5: Commit**
@@ -1040,10 +1042,10 @@ export function CanvasView({ frame }: { frame: Frame | null }) {
     canvas.height = frame.height;
     renderScene(ctx, frame.grid, frame.scene, frame.width, frame.height);
   }, [frame]);
-  return <canvas ref={ref} aria-label="Generated image" className="block h-auto max-w-full" />;
+  return <canvas ref={ref} aria-label="Generated image" className="block h-auto max-w-full self-start" />;
 }
 ```
-(`max-w-full` with `h-auto` keeps the aspect when the pane is narrower than the bitmap; never set both CSS width and height.)
+(`self-start` is required: without it the flex-column parent stretches the canvas wider than its bitmap. `max-w-full` with `h-auto` keeps the aspect when the pane is narrower than the bitmap; never set both CSS width and height.)
 
 `components/StatusBar.tsx`: props `{ error: string | null; warnings: string[] }`; renders `<p role="alert" className="text-red-400 text-sm">` for the error and `<p role="status" className="text-amber-300 text-sm">{warnings.join("; ")}</p>` only when non-empty.
 
@@ -1053,7 +1055,7 @@ export function CanvasView({ frame }: { frame: Frame | null }) {
 
 `App.tsx` (rewrite; it no longer holds any evaluation code):
 ```tsx
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { reducer, initialState } from "./state/editorState";
 import { computeFrame, type Frame } from "./evaluate";
 import { CanvasView } from "./components/CanvasView";
@@ -1063,7 +1065,7 @@ import { BackgroundPanel } from "./components/BackgroundPanel";
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, undefined, initialState);
-  const result = useMemo(() => computeFrame(state), [state]);
+  const result = useFrame(state); // src/useFrame.ts: useMemo over the image fields only, so selectLayer does not recompute
   const [frame, setFrame] = useState<Frame | null>(null);
   useEffect(() => {
     if (result.ok) setFrame(result.frame);

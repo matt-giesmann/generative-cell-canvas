@@ -210,6 +210,18 @@ describe("toSceneSpec and toSliderValues", () => {
     s = reducer(s, { type: "updateSlider", id: c, patch: { name: "  ", value: 5 } });
     expect(toSliderValues(s.sliders)).toEqual({ k: 0.7 });
   });
+
+  it("keeps a slider named __proto__ as an own key without touching Object.prototype", () => {
+    let s = reducer(start(), { type: "addSlider" });
+    s = reducer(s, { type: "updateSlider", id: s.sliders[0].id, patch: { name: "__proto__", value: 0.3 } });
+    const values = toSliderValues(s.sliders);
+    expect(Object.keys(values)).toEqual(["__proto__"]);
+    expect(Object.hasOwn(values, "__proto__")).toBe(true);
+    expect(Object.getPrototypeOf(values)).toBeNull();
+    expect(({} as Record<string, unknown>).value).toBeUndefined();
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+    expect(Object.keys(Object.prototype)).toEqual([]);
+  });
 });
 
 describe("parseSceneJson", () => {

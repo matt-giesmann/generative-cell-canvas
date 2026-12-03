@@ -163,7 +163,8 @@ export function toSceneSpec(state: EditorState): SceneSpec {
 
 /** Slider name to value for core's `sliders` option. Blank names are skipped; a later duplicate wins. */
 export function toSliderValues(sliders: SliderState[]): Record<string, number> {
-  const out: Record<string, number> = {};
+  // No prototype, so a slider named "__proto__" is a real entry and reaches core's reserved-name check.
+  const out: Record<string, number> = Object.create(null);
   for (const s of sliders) if (s.name.trim() !== "") out[s.name] = s.value;
   return out;
 }
