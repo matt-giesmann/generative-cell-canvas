@@ -78,7 +78,7 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 
 1. Foundation: scaffold, formula engine, square grid, one layer and one property formula, Canvas 2D still image.
 2a. (DONE 2026-12-03, branch phase-2a-cell-model; see "Phase 2a findings") Cell model (square grid): property and shape registries, layers (multiple per cell, drawn in order), fill and stroke, background, shape renderer. Acceptance target: a hexagon ring in each cell whose size, ring thickness, ring color and inner color all vary per cell, plus a second shape layered on top. See "Phase 2 decisions".
-2b. Hex grid: hex cells behind the `Grid` interface, `q`/`s` variables, grid-dependent built-in variables. Separate plan after 2a.
+2b. (DONE 2026-12-03, branch phase-2b-hex-grid; see "Phase 2b decisions (hex grid)" and "Phase 2b findings") Hex grid: hex cells behind the `Grid` interface, `q`/`s` variables, grid-dependent built-in variables, shapes that fit hex cells, web grid picker.
 3. Web UI: split pane, editor, sliders, viewport controls.
 4. Presets and export: preset manager, JSON import/export, test presets, PNG at any size, SVG with cap.
 5. CLI/MCP: render, validate and list commands over core.
@@ -88,14 +88,14 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 
 - Raise the SVG cap after measuring file size and editor load time.
 - Confirm the real PNG canvas size ceiling on the target machine.
-- Neighbor lookup on the grid interface, needed only when the state channel is built.
+- Neighbor lookup on the grid interface, needed only when the state channel is built (deferred in 2b; `neighbors(cell)` was not built).
 - WebGL phase requires WebGL2 (uint arithmetic) for the noise hash to match the CPU version; expect ~1e-7 float32 differences, verify with the golden-value tests.
 
 ## Phase 2 decisions (cell model)
 
 Decided with the user on 2026-12-03.
 
-Status: Phase 2a built everything below on the square grid (registries, layers, geometry, renderer, hexagon-ring acceptance test, web scene JSON editor). Hex grid support is Phase 2b.
+Status: Phase 2a built everything below on the square grid (registries, layers, geometry, renderer, hexagon-ring acceptance test, web scene JSON editor). Hex grid support was built in Phase 2b.
 
 - **Layers are real from the start.** A scene is a background plus a `layers` array; each layer is one shape with its own formula per property. Layers draw in array order, so a second shape can sit on top of the first with its own varying size, thickness and color. The web UI for editing several layers comes in Phase 3, but the engine, renderer and JSON already support any number of layers.
 - **Units are fractions of the cell.** `size` is the diameter of the shape's circumscribed circle as a fraction of the cell's smaller side (1 fills the cell). `strokeWidth` is a fraction of the same cell side. Presets therefore look the same at any grid or output size.
@@ -123,13 +123,13 @@ Status: Phase 2a built everything below on the square grid (registries, layers, 
   - Measured: 250x250 with a noise formula takes about 13 ms (no sliders) and about 20 ms (5 sliders) per evaluation after the scope-reuse fix.
   - `r` is in u/v units (0 to about 0.707) and is aspect-distorted on non-square grids. Decide whether to make it aspect-correct BEFORE polar presets ship.
   - `theta` runs clockwise on screen, range (-PI, PI], 0 pointing right.
-  - `BUILTIN_VARIABLES` must become grid-dependent when hex `q`, `s` arrive.
+  - (Resolved in 2b: the pipeline adds `q` and `s` only when `grid.kind` is `"hex"`.) `BUILTIN_VARIABLES` must become grid-dependent when hex `q`, `s` arrive.
   - Non-finite results fall back to the property default and are reported through `onNonFinite`; the UI shows a warning.
 - **Grid:**
   - Contract documented: extent starts at 0 and contains all cell boxes; `cells()` returns a fresh row-major array, so call it once per render.
   - MAX_CELLS is 2,000,000.
-  - `expectGridContract` (in `packages/core/src/testing/gridContract.ts`) is a reusable test helper for the hex grid. It has no negative tests of its own yet.
-  - Hex needs `neighbors(cell)` and an optional `Grid.kind`/orientation.
+  - `expectGridContract` (in `packages/core/src/testing/gridContract.ts`) is a reusable test helper for the hex grid. (Resolved in 2b: it now checks `kind`, `fit` and hex `q`/`s`, has negative tests in `gridContract.test.ts`, and the hex grid passes it.)
+  - (Partly resolved in 2b: `Grid.kind` exists (`"square"` or `"hex"`) and orientation is a `createHexGrid` argument; `neighbors(cell)` is deferred.) Hex needs `neighbors(cell)` and an optional `Grid.kind`/orientation.
 - **Renderer:**
   - (Resolved in 2a: rectangles are gone, so the 1px overlap is moot.) The 1px neighbor overlap is only valid for opaque fills. With Phase 2 opacity, switch to shared-edge rounding (`Math.round(edge * scale)` for both neighbors) or an opaque base layer.
   - (Done in 2a: `ShapeCtx2D extends Ctx2D`; `hsla` in `render/color.ts` replaces the shared colour helper.) Grow `Ctx2D` by adding `ShapeCtx2D extends Ctx2D` (strokeStyle, lineWidth, globalAlpha, path methods, save/restore/translate/rotate) with the same accessor pattern; do not widen `Ctx2D`.
@@ -141,9 +141,9 @@ Status: Phase 2a built everything below on the square grid (registries, layers, 
   - Slider names are validated by the pipeline (`PipelineError`, kind "slider").
   - The web page caps the editing grid at 100x100 (1M cells blocks the page for about 4 seconds).
 - **Validation and warnings:**
-  - Slider names are validated by the pipeline only (reserved: built-ins, `pi`, `e`, function names, prototype names, mathjs literal names such as `true`, `NaN`, `Infinity`, and `not`), while `compileFormula` trusts `opts.variables`. Phase 2's registry should derive reserved names from one source of truth.
+  - Slider names are validated by the pipeline only (reserved: built-ins, `q` and `s` on every grid (added in 2b), `pi`, `e`, function names, prototype names, mathjs literal names such as `true`, `NaN`, `Infinity`, and `not`), while `compileFormula` trusts `opts.variables`. Phase 2's registry should derive reserved names from one source of truth.
   - `evaluateGrid` reports non-finite fallbacks only through the optional `onNonFinite` callback, so a CLI/MCP consumer will not see them unless it passes one; consider returning warnings in the result type.
-  - Scope `x`/`y` are column/row, which needs a decision for hex before the preset format freezes.
+  - (Decided in 2b: `x` and `y` stay column and row on hex grids.) Scope `x`/`y` are column/row, which needs a decision for hex before the preset format freezes.
 
 ## Phase 2a findings (carry into 2b)
 
@@ -164,11 +164,11 @@ About 35 context calls per cell for two layers. Not animation-ready: evaluateSce
 - The web page gained a scene JSON editor (hexagon-ring preset by default) instead of per-property fields.
 
 **Open items for 2b**
-- Hex `Grid` implementation, validated with `expectGridContract`.
-- `q`/`s` variables and grid-dependent built-ins (`BUILTIN_VARIABLES`).
-- Polygon fit inside hex cells (the `size` unit is a fraction of the cell's smaller side; define it for hex).
-- Whether `x`/`y` mean column/row on hex.
-- Aspect-correct `r` is still undecided; decide before polar presets ship.
+- (Done in 2b) Hex `Grid` implementation, validated with `expectGridContract`.
+- (Done in 2b) `q`/`s` variables and grid-dependent built-ins (`BUILTIN_VARIABLES`).
+- (Done in 2b: the `fit` diameter) Polygon fit inside hex cells (the `size` unit is a fraction of the cell's smaller side; define it for hex).
+- (Decided in 2b: column and row) Whether `x`/`y` mean column/row on hex.
+- Aspect-correct `r` is still undecided; decide before polar presets ship (see the 2b findings).
 - The SVG writer should reuse `resolveGeometry`, `polygonVertices` and `hsla` so Canvas and SVG match.
 
 **Rendering notes**
@@ -183,6 +183,65 @@ About 35 context calls per cell for two layers. Not animation-ready: evaluateSce
 - Scene JSON is a preview of the Phase 4 preset format. It still needs a version field, a zod schema, grid settings and sliders.
 - The web page rejects partial background objects (all of hue, saturation, lightness are required there).
 - Reviewers noted sparse and inherited-property edge cases (omitted properties, formulas keyed by inherited names); revisit when the zod schema is written.
+
+## Phase 2b decisions (hex grid)
+
+Decided with the user on 2026-12-03.
+
+- **Both orientations, flat-top default.** `createHexGrid(cols, rows, orientation)` with `"flat"` (default) or `"pointy"`. Flat-top matches the default polygon (flat-top at rotation 0).
+- **`x` and `y` stay column and row** on hex grids, as on square. `q` and `s` are extra variables, available on hex grids only, for patterns that follow the hex axes.
+- **`size 1` fills a hex cell edge to edge.** On hex cells `size` is a fraction of the cell's `fit` diameter (the circumscribed circle, `fit` = 2 in grid units), so a 6-sided polygon at `size 1` touches its neighbors. Square cells are unchanged (fraction of the smaller side). `resolveGeometry` uses `cell.fit` when present; `strokeWidth` uses the same unit.
+
+Layout (circumradius of a hex cell = 1 grid unit, `R3 = sqrt(3)`):
+
+| | flat-top (default) | pointy-top |
+|---|---|---|
+| cell bounding box (w x h) | `2 x R3` | `R3 x 2` |
+| layout | odd-q: odd columns shifted down half a cell | odd-r: odd rows shifted right half a cell |
+| center `cx` | `1 + 1.5*col` | `R3/2 + R3*col + (row odd ? R3/2 : 0)` |
+| center `cy` | `R3/2 + R3*row + (col odd ? R3/2 : 0)` | `1 + 1.5*row` |
+| grid width | `1.5*cols + 0.5` | `R3*cols + (rows > 1 ? R3/2 : 0)` |
+| grid height | `R3*rows + (cols > 1 ? R3/2 : 0)` | `1.5*rows + 0.5` |
+| cube `q`, `r` | `q = col`, `r = row - (col - (col&1)) / 2` | `q = col - (row - (row&1)) / 2`, `r = row` |
+
+Cells stay in row-major order. Neighbor centers are `R3` apart.
+
+- **`q` and `s` rules.** Cube coordinates with `s = 0 - q - r` (never `-0`). Only `q` and `s` are exposed, because `r` already means radius. They exist as formula variables only when `grid.kind` is `"hex"` (using them on a square grid gives "Unknown variable"), and are always reserved as slider names so a preset behaves the same on either grid.
+
+## Phase 2b findings (carry into Phase 3)
+
+Measured on Node 22.22.3 on the same machine, core compiled with tsc (commonjs) to a temp dir, counting fake context (call counts only, no logging), median of 8 runs after one warmup, 100x100 cells (10,000). The honeycomb scene is the web example `honeycomb("0")` (polygon plus circle layer, seed 7). Ranges are three separate process runs.
+
+| Scene / grid | evaluateScene | renderScene | ctx calls |
+|---|---|---|---|
+| Hexagon rings, square (2a scene, re-measured today) | 13.5 to 16.4 ms | 34 to 40 ms | 350,001 |
+| Honeycomb, flat-top hex | 13.9 to 20.0 ms | 28 to 40 ms | 290,001 |
+| Honeycomb, pointy-top hex (rotation pi / 6) | 14.5 ms alone | 28.5 ms alone | 290,001 |
+
+- The 2a numbers (76 ms / 163 ms) came from a slower session; today's machine runs the same square scene about 5x faster, so compare only within the table. Hex costs about the same as square: no hex-specific slowdown.
+- Run last in a single process, the pointy case measured 32 to 38 ms / 64 to 93 ms; run alone it is 14.5 / 28.5 ms. That is JIT and GC order noise from the earlier runs, not a pointy-grid cost.
+- Still not animation-ready (see the 2a findings); the conclusions there hold.
+
+**Deviations from the plan made during execution**
+- Task 1: a contract hardening commit (7e37b88) tightened the `fit` and hex `q`/`s` checks in `expectGridContract` and added negative tests.
+- Task 2: extra hex tests (bc58f43) pin tight extents (no empty margin) and no negative zero in coordinates.
+- Commit 850b3ce added a sentence to the `Grid.kind` documentation.
+- Task 6: columns and rows are raw text inputs parsed and clamped to 1..100 (with a warning). The first screenshots showed the canvas stretched vertically: the flex row's default `align-items: stretch` resized it. Found in review, fixed in 7ff768d with `alignItems: "flex-start"`. There is no regression test because `packages/web` has no test setup.
+- Tasks 4 and 5 had no separate quality review round; they are covered by the acceptance tests (including the honeycomb tiling test) and the final whole-branch review.
+
+**Known limits**
+- The canvas aspect must follow the grid aspect (`height = width * grid.height / grid.width`), or cells stretch while shapes do not.
+- A flat-top polygon on a pointy grid needs `rotation = pi / 6`; nothing sets it automatically.
+- `neighbors(cell)` was not built because nothing needs it yet.
+- `r` and `theta` are still computed from `u`/`v` over the grid extent and are aspect-distorted, more visibly on hex grids than square. Decide before polar presets ship.
+- `u` and `v` measure from the extent, so staggered edge cells have slightly asymmetric values.
+- The web grid inputs clamp to 1..100.
+- The example select label stays on the last chosen example after manual edits.
+- A 1-column square grid makes a very tall canvas.
+
+**Phase 3 notes**
+- Grid settings (kind, orientation, cols, rows) belong in the Phase 4 preset format; the web grid controls are a stand-in to be replaced by the Phase 3 viewport controls.
+- The SVG writer must reuse `resolveGeometry` (and so honors `fit`), `polygonVertices` and `hsla`.
 
 ## Doc inconsistencies resolved
 

@@ -666,6 +666,8 @@ git commit -m "feat(core): export createHexGrid and add the honeycomb acceptance
 - The canvas height follows the grid's aspect: width stays 600 px, height = `600 * grid.height / grid.width` (so cells are not stretched).
 - Grid construction (which can throw `RangeError`) happens inside the existing try/catch; errors keep the last frame and clear the old warning, as now.
 
+**As built (deviations from the text below).** Columns and rows are text inputs (state `colsText`, `rowsText`) parsed by `parseDim`: empty or non-numeric text shows an error and keeps the last frame; numbers are rounded and clamped to 1..100, with a warning ("columns limited to N"). The effect depends on `[text, gridKind, colsText, rowsText]`. The flex row holding the canvas needs `alignItems: "flex-start"`: with the default `stretch` the browser stretched the canvas vertically (found in review of the first screenshots, fixed in commit 7ff768d; no regression test because `packages/web` has no test setup).
+
 **Step 1: Honeycomb example scene.** Define a function in `App.tsx`:
 ```ts
 const honeycomb = (rotation: string) =>
