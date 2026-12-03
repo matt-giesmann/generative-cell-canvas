@@ -8,6 +8,8 @@ import { GridPanel } from "./components/GridPanel";
 import { BackgroundPanel } from "./components/BackgroundPanel";
 import { LayerTabs } from "./components/LayerTabs";
 import { LayerEditor } from "./components/LayerEditor";
+import { SlidersPanel } from "./components/SlidersPanel";
+import { ScenePanel } from "./components/ScenePanel";
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, undefined, initialState);
@@ -28,6 +30,8 @@ export function App() {
         <BackgroundPanel state={state} dispatch={dispatch} />
         <LayerTabs state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />
         <LayerEditor state={state} dispatch={dispatch} error={result.ok ? null : result} />
+        <SlidersPanel state={state} dispatch={dispatch} />
+        <ScenePanel state={state} dispatch={dispatch} />
       </aside>
     </div>
   );

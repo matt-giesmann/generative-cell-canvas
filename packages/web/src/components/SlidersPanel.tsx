@@ -1,0 +1,46 @@
+import type { Dispatch } from "react";
+import { NumberField } from "./NumberField";
+import type { Action, EditorState } from "../state/editorState";
+
+const box = "rounded border border-neutral-700 bg-neutral-900 px-2 py-1";
+
+export function SlidersPanel({ state, dispatch }: { state: EditorState; dispatch: Dispatch<Action> }) {
+  return (
+    <section className="flex flex-col gap-2 text-sm">
+      <div className="flex items-center justify-between">
+        <h2 className="font-semibold">Sliders</h2>
+        <button type="button" className="rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800"
+          onClick={() => dispatch({ type: "addSlider" })}>
+          Add slider
+        </button>
+      </div>
+      <p className="text-neutral-400">Use a slider's name in any formula.</p>
+      {state.sliders.map((s) => (
+        <div key={s.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-neutral-800 p-2">
+          <input type="text" aria-label="Slider name" className={`w-20 ${box}`} value={s.name}
+            onChange={(e) => dispatch({ type: "updateSlider", id: s.id, patch: { name: e.target.value } })} />
+          <input type="range" aria-label={`${s.name} value`} className="min-w-24 flex-1"
+            min={s.min} max={s.max} step={s.step} value={s.value}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              if (Number.isFinite(n)) dispatch({ type: "updateSlider", id: s.id, patch: { value: n } });
+            }} />
+          <span className="w-12 tabular-nums">{s.value}</span>
+          <button type="button" aria-label={`Remove slider ${s.name}`}
+            className="rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800"
+            onClick={() => dispatch({ type: "removeSlider", id: s.id })}>
+            x
+          </button>
+          <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1">
+            <NumberField id={`slider-${s.id}-min`} label="Slider min" value={s.min} className={`w-16 ${box}`}
+              onValue={(n) => dispatch({ type: "updateSlider", id: s.id, patch: { min: n } })} />
+            <NumberField id={`slider-${s.id}-max`} label="Slider max" value={s.max} className={`w-16 ${box}`}
+              onValue={(n) => dispatch({ type: "updateSlider", id: s.id, patch: { max: n } })} />
+            <NumberField id={`slider-${s.id}-step`} label="Slider step" value={s.step} className={`w-16 ${box}`}
+              onValue={(n) => { if (n > 0) dispatch({ type: "updateSlider", id: s.id, patch: { step: n } }); }} />
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
