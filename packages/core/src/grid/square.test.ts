@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { createSquareGrid } from "./square";
+import { createSquareGrid, MAX_CELLS } from "./square";
+import { expectGridContract } from "./contract";
 
 describe("createSquareGrid", () => {
   const grid = createSquareGrid(3, 2);
@@ -51,13 +52,26 @@ describe("createSquareGrid", () => {
       expect(() => createSquareGrid(cols, rows)).toThrow(/positive integers/);
     });
 
-    it("rejects grids above the 4,000,000 cell cap", () => {
-      expect(() => createSquareGrid(2001, 2000)).toThrow(RangeError);
-      expect(() => createSquareGrid(2001, 2000)).toThrow(/4000000|4,000,000/);
+    it("rejects grids above the cell cap with a message naming the limit", () => {
+      const run = () => createSquareGrid(MAX_CELLS, 2);
+      expect(run).toThrow(RangeError);
+      expect(run).toThrow("2,000,000");
+      expect(run).not.toThrow(/positive integers/);
     });
 
-    it("accepts a grid exactly at the cap", () => {
-      expect(() => createSquareGrid(2000, 2000)).not.toThrow();
+    it("does not name the cap for invalid dimensions", () => {
+      expect(() => createSquareGrid(0, 3)).not.toThrow(/2,000,000/);
+    });
+
+    it("accepts a grid with exactly MAX_CELLS cells", () => {
+      expect(2000 * 1000).toBe(MAX_CELLS);
+      expect(() => createSquareGrid(2000, 1000)).not.toThrow();
+    });
+  });
+
+  describe("grid contract", () => {
+    it.each([[1, 1], [1, 7], [7, 1], [3, 2], [100, 100]])("holds for %s x %s", (cols, rows) => {
+      expectGridContract(createSquareGrid(cols, rows));
     });
   });
 });

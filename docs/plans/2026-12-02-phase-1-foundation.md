@@ -684,14 +684,51 @@ git commit -m "feat(core): compile whitelisted mathjs formulas to JS"
 
 **Files:**
 - Create: `packages/core/src/grid/types.ts`, `packages/core/src/grid/square.ts`
-- Test: `packages/core/src/grid/square.test.ts`
+- Test: `packages/core/src/grid/square.test.ts`, `packages/core/src/grid/contract.ts` (shared grid contract helper)
 
 **Step 1: Write the failing test**
+
+`packages/core/src/grid/contract.ts` (test utility, not exported from index files):
+```ts
+import { expect } from "vitest";
+import type { Grid } from "./types";
+
+const EPS = 1e-9;
+
+/** Test utility: asserts the invariants every Grid implementation must satisfy. */
+export function expectGridContract(grid: Grid): void {
+  const cells = grid.cells();
+  expect(cells).toHaveLength(grid.cols * grid.rows);
+
+  const seen = new Set<string>();
+  let prevRow = -1;
+  let prevCol = -1;
+  for (const c of cells) {
+    const key = `${c.col},${c.row}`;
+    expect(seen.has(key), `duplicate cell ${key}`).toBe(false);
+    seen.add(key);
+
+    expect(c.width).toBeGreaterThan(0);
+    expect(c.height).toBeGreaterThan(0);
+    expect(c.cx - c.width / 2).toBeGreaterThanOrEqual(-EPS);
+    expect(c.cy - c.height / 2).toBeGreaterThanOrEqual(-EPS);
+    expect(c.cx + c.width / 2).toBeLessThanOrEqual(grid.width + EPS);
+    expect(c.cy + c.height / 2).toBeLessThanOrEqual(grid.height + EPS);
+
+    // Row-major: row never decreases; within a row, col strictly increases.
+    expect(c.row).toBeGreaterThanOrEqual(prevRow);
+    if (c.row === prevRow) expect(c.col).toBeGreaterThan(prevCol);
+    prevRow = c.row;
+    prevCol = c.col;
+  }
+}
+```
 
 `packages/core/src/grid/square.test.ts`:
 ```ts
 import { describe, it, expect } from "vitest";
-import { createSquareGrid } from "./square";
+import { createSquareGrid, MAX_CELLS } from "./square";
+import { expectGridContract } from "./contract";
 
 describe("createSquareGrid", () => {
   const grid = createSquareGrid(3, 2);
@@ -743,13 +780,26 @@ describe("createSquareGrid", () => {
       expect(() => createSquareGrid(cols, rows)).toThrow(/positive integers/);
     });
 
-    it("rejects grids above the 4,000,000 cell cap", () => {
-      expect(() => createSquareGrid(2001, 2000)).toThrow(RangeError);
-      expect(() => createSquareGrid(2001, 2000)).toThrow(/4000000|4,000,000/);
+    it("rejects grids above the cell cap with a message naming the limit", () => {
+      const run = () => createSquareGrid(MAX_CELLS, 2);
+      expect(run).toThrow(RangeError);
+      expect(run).toThrow("2,000,000");
+      expect(run).not.toThrow(/positive integers/);
     });
 
-    it("accepts a grid exactly at the cap", () => {
-      expect(() => createSquareGrid(2000, 2000)).not.toThrow();
+    it("does not name the cap for invalid dimensions", () => {
+      expect(() => createSquareGrid(0, 3)).not.toThrow(/2,000,000/);
+    });
+
+    it("accepts a grid with exactly MAX_CELLS cells", () => {
+      expect(2000 * 1000).toBe(MAX_CELLS);
+      expect(() => createSquareGrid(2000, 1000)).not.toThrow();
+    });
+  });
+
+  describe("grid contract", () => {
+    it.each([[1, 1], [1, 7], [7, 1], [3, 2], [100, 100]])("holds for %s x %s", (cols, rows) => {
+      expectGridContract(createSquareGrid(cols, rows));
     });
   });
 });
@@ -781,9 +831,19 @@ export interface Cell {
 export interface Grid {
   readonly cols: number;
   readonly rows: number;
-  /** Total extent in grid units. */
+  /**
+   * Total extent in grid units. The extent starts at 0 and contains every
+   * cell bounding box: for every cell, 0 <= cx - width/2 and
+   * cx + width/2 <= grid.width (likewise for y with height). Consumers rely
+   * on this: the pipeline computes u = cx / grid.width and the renderer
+   * scales by pixelWidth / grid.width.
+   */
   readonly width: number;
   readonly height: number;
+  /**
+   * Returns a fresh, mutable array on every call, in row-major order (row by
+   * row, columns left to right). Call once per render and reuse the array.
+   */
   cells(): Cell[];
 }
 ```
@@ -793,15 +853,16 @@ export interface Grid {
 import type { Cell, Grid } from "./types";
 
 /** Upper bound on cols * rows, to prevent runaway allocation in cells(). */
-const MAX_CELLS = 4_000_000;
+export const MAX_CELLS = 2_000_000;
 
+/** Unit cells, origin top-left, row-major order; throws RangeError for invalid or oversized dimensions. */
 export function createSquareGrid(cols: number, rows: number): Grid {
   if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols <= 0 || rows <= 0) {
     throw new RangeError(`Grid dimensions must be positive integers (got ${cols} x ${rows})`);
   }
   if (cols * rows > MAX_CELLS) {
     throw new RangeError(
-      `Grid too large: ${cols} x ${rows} exceeds the ${MAX_CELLS} cell limit`,
+      `Grid too large: ${cols} x ${rows} exceeds the ${MAX_CELLS.toLocaleString("en-US")} cell limit`,
     );
   }
   return {
@@ -825,7 +886,7 @@ export function createSquareGrid(cols: number, rows: number): Grid {
 **Step 4: Run to verify it passes**
 
 Run: `pnpm --filter @gcc/core test square`
-Expected: 16 tests pass.
+Expected: 22 tests pass.
 
 **Step 5: Commit**
 
