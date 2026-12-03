@@ -1644,7 +1644,7 @@ git commit -m "feat(core): export public API"
 **Files:**
 - Create: `packages/web/package.json`, `packages/web/tsconfig.json`, `packages/web/vite.config.ts`, `packages/web/index.html`
 - Create: `packages/web/src/main.tsx`, `packages/web/src/App.tsx`
-- Test: manual, plus `packages/web/src/App.test.tsx` smoke test is deferred to Phase 3
+- Test: manual verification (a React test suite is deferred to Phase 3)
 
 **Step 1: Create the package**
 
@@ -1702,10 +1702,10 @@ export default defineConfig({ plugins: [react()] });
 
 Run:
 ```bash
-pnpm --filter @gcc/web add react react-dom @gcc/core@workspace:*
+pnpm --filter @gcc/web add react react-dom
 pnpm --filter @gcc/web add -D vite @vitejs/plugin-react typescript @types/react @types/react-dom
 ```
-Expected: installs succeed.
+(`@gcc/core` is already a workspace dependency in `package.json`.) Expected: installs succeed. No pnpm 12 build-script approval or config change was needed.
 
 **Step 3: Create the entry and app**
 
@@ -1730,6 +1730,7 @@ export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [formula, setFormula] = useState("(x + y) * 3 + noise(u * 5, v * 5) * 120");
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1737,9 +1738,16 @@ export function App() {
     if (!canvas || !ctx) return;
     try {
       const grid = createSquareGrid(COLS, ROWS);
-      const records = evaluateGrid(grid, { formulas: { hue: formula }, seed: 1 });
+      const warnings: string[] = [];
+      const records = evaluateGrid(grid, {
+        formulas: { hue: formula },
+        seed: 1,
+        onNonFinite: (property, count, total) =>
+          warnings.push(`${count} of ${total} cells gave a non-finite result for '${property}'; the default is used there`),
+      });
       renderCanvas(ctx, grid, records, SIZE, SIZE);
       setError(null);
+      setWarning(warnings.length > 0 ? warnings.join("; ") : null);
     } catch (err) {
       // Keep the last good frame on screen; show the message. Pipeline errors
       // (for example a bad slider name) are plain Errors, so show those too
@@ -1767,6 +1775,7 @@ export function App() {
           style={{ width: "100%", fontFamily: "monospace", marginTop: 4 }}
         />
         {error && <p style={{ color: "#f66" }}>{error}</p>}
+        {warning && <p style={{ color: "#fc6" }}>{warning}</p>}
         <p style={{ opacity: 0.6, fontSize: 13 }}>
           Variables: x y u v r theta t. Functions: sin cos tan abs floor ceil sqrt pow min max mod mix clamp smoothstep noise.
         </p>
@@ -1781,9 +1790,14 @@ export function App() {
 Run: `pnpm --filter @gcc/web typecheck`
 Expected: no errors.
 
-**Note:** the page should cap its editing grid (it uses 100x100) and may pass `onNonFinite` to `evaluateGrid` to show a warning when cells fall back to the default.
+**Note:** the grid is capped at 100x100 on purpose (the pipeline takes about 1 ms per 10,000 cells, but 1M cells would block the page for seconds). The page passes `onNonFinite` to `evaluateGrid` and shows a yellow warning when cells fall back to the default.
 
-**Step 5: Run and verify visually**
+**Step 5: Build**
+
+Run: `pnpm --filter @gcc/web build`
+Expected: success. Resolved: vite 8.4.1, react 19.3.1, @vitejs/plugin-react 6.3.1, typescript 7.0.2, @types/react 19.3.3. Bundle: about 878 kB JS, 254 kB gzip (mathjs is bundled; Vite warns about the 500 kB chunk limit, which is fine for now).
+
+**Step 6: Run and verify visually**
 
 Run: `pnpm dev`
 Open the printed local URL. Expected:
@@ -1791,9 +1805,11 @@ Open the printed local URL. Expected:
 - Change the formula to `u * 360`: smooth left-to-right hue sweep.
 - Change it to `r * 720`: concentric rings from the center.
 - Type `nope`: error "Unknown variable 'nope' (chars 0-4)" and the previous image stays.
-- Type `1 +`: a syntax error message and the previous image stays.
+- Type `1 +`: "Unexpected end of expression (at char 3)" and the previous image stays.
+- Type `sqrt(0 - 1)`: a yellow "non-finite" warning and a uniform default-hue image.
+- Browser console: no errors (a favicon 404 is harmless).
 
-**Step 6: Commit**
+**Step 7: Commit**
 
 ```bash
 git add -A
