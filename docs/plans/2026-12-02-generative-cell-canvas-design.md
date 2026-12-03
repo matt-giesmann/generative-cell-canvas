@@ -88,6 +88,7 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 - Raise the SVG cap after measuring file size and editor load time.
 - Confirm the real PNG canvas size ceiling on the target machine.
 - Neighbor lookup on the grid interface, needed only when the state channel is built.
+- WebGL phase requires WebGL2 (uint arithmetic) for the noise hash to match the CPU version; expect ~1e-7 float32 differences, verify with the golden-value tests.
 
 ## Doc inconsistencies resolved
 
