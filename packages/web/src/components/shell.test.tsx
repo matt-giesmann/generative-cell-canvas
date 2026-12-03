@@ -1,10 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App";
 import { contextOf } from "../test/fakeCanvas";
 
 const canvas = () => screen.getByLabelText("Generated image") as HTMLCanvasElement;
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("App shell", () => {
   it("draws the default scene on load at 600 px wide", () => {
@@ -49,11 +51,12 @@ describe("App shell", () => {
   it("changes the seed and redraws", async () => {
     const user = userEvent.setup();
     render(<App />);
+    vi.spyOn(Math, "random").mockReturnValue(0.123456);
     const ctx = contextOf(canvas());
     const before = ctx.fillRect.mock.calls.length;
     await user.click(screen.getByRole("button", { name: /random seed/i }));
     expect(ctx.fillRect.mock.calls.length).toBeGreaterThan(before);
-    expect((screen.getByLabelText("Seed") as HTMLInputElement).value).not.toBe("1");
+    expect((screen.getByLabelText("Seed") as HTMLInputElement).value).toBe("123456");
   });
 
   it("edits the background and redraws with the new color", async () => {
@@ -61,9 +64,36 @@ describe("App shell", () => {
     render(<App />);
     const hue = screen.getByLabelText("Background hue");
     await user.clear(hue); await user.type(hue, "100");
-    const bg = contextOf(canvas()).fillRect.mock.calls.length;
-    expect(bg).toBeGreaterThan(1);
-    // the background fillStyle was last set from the new hue before the final fillRect of the frame
+    const ctx = contextOf(canvas());
+    // The background is the fillRect that covers the whole canvas; take the last frame's.
+    const bgStyles = ctx.fillRect.mock.calls
+      .map((args, i) => ({ args, style: ctx.fillStyles[i] }))
+      .filter(({ args }) => args[0] === 0 && args[1] === 0 && args[2] === canvas().width)
+      .map(({ style }) => style);
+    expect(bgStyles[bgStyles.length - 1]).toMatch(/^hsl\(100 /);
+    expect((hue as HTMLInputElement).value).toBe("100");
     expect(within(document.body).getByLabelText("Background saturation")).toBeTruthy();
+  });
+
+  it("types negative and fractional background values freely", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const hue = screen.getByLabelText("Background hue") as HTMLInputElement;
+    await user.clear(hue); await user.type(hue, "-5");
+    expect(hue.value).toBe("-5");
+    const sat = screen.getByLabelText("Background saturation") as HTMLInputElement;
+    await user.clear(sat); await user.type(sat, "0.25");
+    expect(sat.value).toBe("0.25");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("clamps an out-of-range saturation silently when drawing", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const sat = screen.getByLabelText("Background saturation");
+    await user.clear(sat); await user.type(sat, "5");
+    const ctx = contextOf(canvas());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(ctx.fillStyles.some((s) => s.startsWith("hsl(220 100% 8%"))).toBe(true); // clamped to 100%
   });
 });

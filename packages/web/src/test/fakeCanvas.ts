@@ -2,13 +2,18 @@ import { vi } from "vitest";
 
 /** A stand-in 2D context: every drawing method is a spy, style properties are plain fields. */
 export function makeFakeContext() {
-  return {
+  const fillStyles: string[] = [];
+  const ctx = {
     fillStyle: "" as string,
     strokeStyle: "" as string,
     lineWidth: 1,
     lineJoin: "miter",
     miterLimit: 10,
-    fillRect: vi.fn(),
+    /** The fillStyle that was current at each fillRect call, in order. */
+    fillStyles,
+    fillRect: vi.fn((..._args: number[]) => {
+      fillStyles.push(ctx.fillStyle);
+    }),
     save: vi.fn(),
     restore: vi.fn(),
     translate: vi.fn(),
@@ -21,6 +26,7 @@ export function makeFakeContext() {
     fill: vi.fn(),
     stroke: vi.fn(),
   };
+  return ctx;
 }
 
 export type FakeContext = ReturnType<typeof makeFakeContext>;

@@ -1,4 +1,5 @@
 import type { Dispatch } from "react";
+import { NumberField } from "./NumberField";
 import type { Action, EditorState, GridKindChoice } from "../state/editorState";
 
 const input = "w-24 rounded border border-neutral-700 bg-neutral-900 px-2 py-1";
@@ -23,12 +24,7 @@ export function GridPanel({ state, dispatch }: { state: EditorState; dispatch: D
       <label htmlFor="rows">Rows</label>
       <input id="rows" type="number" min={1} max={100} className={input} value={state.rowsText}
         onChange={(e) => dispatch({ type: "setRows", text: e.target.value })} />
-      <label htmlFor="seed">Seed</label>
-      <input id="seed" type="number" className={input} value={state.seed}
-        onChange={(e) => {
-          const n = Number(e.target.value);
-          if (e.target.value.trim() !== "" && Number.isFinite(n)) dispatch({ type: "setSeed", seed: n });
-        }} />
+      <NumberField id="seed" label="Seed" value={state.seed} onValue={(n) => dispatch({ type: "setSeed", seed: n })} />
       <button type="button" className="rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800"
         onClick={() => dispatch({ type: "setSeed", seed: Math.floor(Math.random() * 1_000_000) })}>
         Random seed

@@ -706,6 +706,8 @@ with a local `honeycombLayers(rotation: string)` returning the two honeycomb lay
 
 **Deviations as committed:** extra files `src/useFrame.ts` (+ `useFrame.test.ts`, identity unchanged when only `selected` differs) and `src/vite-env.d.ts` (`/// <reference types="vite/client" />`, needed for the CSS import under tsc); `toSliderValues` builds on `Object.create(null)` so a `__proto__` slider reaches core's reserved-name check (tests in editorState.test.ts and evaluate.test.ts). Installed tailwindcss and @tailwindcss/vite 4.3.5.
 
+Follow-up commit: `components/NumberField.tsx` (text input with `inputMode="decimal"` that keeps its own raw text, dispatches only parsable numbers, reverts junk on blur, resyncs when the `value` prop changes) is used for Seed and the Background fields; the fake context records `fillStyles` per fillRect.
+
 **Step 4: Run** `pnpm --filter @gcc/web test`, `pnpm test`, `pnpm typecheck`. (`App.tsx` is untouched in this task and still has its own copies; the next tasks remove them.)
 
 **Step 5: Commit**
