@@ -70,4 +70,25 @@ describe("NumberField", () => {
     await user.click(screen.getByRole("button", { name: "external" }));
     expect(box().value).toBe("7");
   });
+
+  it("does not report a number that validate rejects, marks it invalid, and reverts on blur", async () => {
+    const spy = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <>
+        <NumberField id="f" label="Field" value={5} onValue={spy} validate={(n) => n > 0} />
+        <button>other</button>
+      </>,
+    );
+    await user.clear(box());
+    await user.type(box(), "-3");
+    expect(box().value).toBe("-3");
+    expect(box().getAttribute("aria-invalid")).toBe("true");
+    expect(spy).not.toHaveBeenCalled();
+    await user.tab();
+    expect(box().value).toBe("5");
+    expect(box().getAttribute("aria-invalid")).toBeNull();
+    await user.type(box(), "1");
+    expect(spy).toHaveBeenLastCalledWith(51);
+  });
 });

@@ -125,7 +125,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
       return { ...state, sliders: [...state.sliders, slider], nextId: state.nextId + 1 };
     }
     case "updateSlider":
-      return { ...state, sliders: state.sliders.map((s) => (s.id === action.id ? { ...s, ...action.patch } : s)) };
+      return { ...state, sliders: state.sliders.map((s) => (s.id === action.id ? applySliderPatch(s, action.patch) : s)) };
     case "removeSlider":
       return { ...state, sliders: state.sliders.filter((s) => s.id !== action.id) };
     case "loadScene": {
@@ -143,6 +143,19 @@ export function reducer(state: EditorState, action: Action): EditorState {
       };
     }
   }
+}
+
+/** Apply a slider patch: a range with min >= max or a step <= 0 is ignored, and the value is kept inside [min, max]. */
+function applySliderPatch(s: SliderState, patch: Partial<Omit<SliderState, "id">>): SliderState {
+  const next = { ...s, ...patch };
+  if (!(next.min < next.max) || !Number.isFinite(next.min) || !Number.isFinite(next.max)) {
+    next.min = s.min;
+    next.max = s.max;
+  }
+  if (!(next.step > 0) || !Number.isFinite(next.step)) next.step = s.step;
+  if (Number.isFinite(next.value)) next.value = Math.min(next.max, Math.max(next.min, next.value));
+  else next.value = s.value;
+  return next;
 }
 
 function updateLayer(state: EditorState, index: number, change: (l: LayerState) => LayerState): EditorState {

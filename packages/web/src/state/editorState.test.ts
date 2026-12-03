@@ -149,6 +149,48 @@ describe("slider actions", () => {
   });
 });
 
+describe("updateSlider range rules", () => {
+  const slider = () => {
+    const s = reducer(start(), { type: "addSlider" }); // 0.5 in 0..1, step 0.01
+    return { s, id: s.sliders[0].id };
+  };
+  const upd = (st: EditorState, id: number, patch: object) => reducer(st, { type: "updateSlider", id, patch }).sliders[0];
+
+  it("clamps the value when max shrinks below it", () => {
+    const { s, id } = slider();
+    expect(upd(s, id, { max: 0.2 })).toMatchObject({ max: 0.2, value: 0.2 });
+  });
+  it("clamps the value when min rises above it", () => {
+    const { s, id } = slider();
+    expect(upd(s, id, { min: 0.7 })).toMatchObject({ min: 0.7, value: 0.7 });
+  });
+  it("ignores a range with min >= max", () => {
+    const { s, id } = slider();
+    expect(upd(s, id, { min: 1 })).toMatchObject({ min: 0, max: 1, value: 0.5 });
+    expect(upd(s, id, { max: 0 })).toMatchObject({ min: 0, max: 1 });
+    expect(upd(s, id, { min: 3, max: 2 })).toMatchObject({ min: 0, max: 1 });
+  });
+  it("accepts a new range given in one patch", () => {
+    const { s, id } = slider();
+    expect(upd(s, id, { min: 2, max: 4 })).toMatchObject({ min: 2, max: 4, value: 2 });
+  });
+  it("ignores a step <= 0", () => {
+    const { s, id } = slider();
+    expect(upd(s, id, { step: 0 }).step).toBe(0.01);
+    expect(upd(s, id, { step: -1 }).step).toBe(0.01);
+    expect(upd(s, id, { step: 0.5 }).step).toBe(0.5);
+  });
+  it("leaves name and in-range value patches alone", () => {
+    const { s, id } = slider();
+    expect(upd(s, id, { name: "wave", value: 0.9 })).toMatchObject({ name: "wave", value: 0.9, min: 0, max: 1, step: 0.01 });
+  });
+  it("clamps a value patch that is outside the range", () => {
+    const { s, id } = slider();
+    expect(upd(s, id, { value: 5 }).value).toBe(1);
+    expect(upd(s, id, { value: -5 }).value).toBe(0);
+  });
+});
+
 describe("loadScene", () => {
   it("replaces layers and background, resets the selection, keeps the seed and sliders", () => {
     let s = reducer(start(), { type: "setSeed", seed: 9 });

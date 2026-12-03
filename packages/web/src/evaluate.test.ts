@@ -112,6 +112,19 @@ describe("computeFrame", () => {
     expect(computeFrame(bad)).toMatchObject({ ok: false, error: "Invalid slider name 'a b'" });
   });
 
+  it("uses the slider value that was set", () => {
+    let s = reducer(base(), { type: "addSlider" });
+    s = withFormula(s, 0, "size", "k1");
+    const before = computeFrame(s);
+    s = reducer(s, { type: "updateSlider", id: s.sliders[0].id, patch: { value: 0.8 } });
+    const after = computeFrame(s);
+    expect(before.ok && after.ok).toBe(true);
+    if (before.ok && after.ok) {
+      expect(before.frame.scene.layers[0].records[0].values.size).toBe(0.5);
+      expect(after.frame.scene.layers[0].records[0].values.size).toBe(0.8);
+    }
+  });
+
   it("rejects a slider named __proto__ as reserved instead of dropping it", () => {
     let s = reducer(base(), { type: "addSlider" });
     s = reducer(s, { type: "updateSlider", id: s.sliders[0].id, patch: { name: "__proto__" } });

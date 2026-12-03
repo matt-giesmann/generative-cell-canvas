@@ -11,6 +11,8 @@ interface Props {
   label: string;
   value: number;
   onValue: (n: number) => void;
+  /** Rejects a parsed number: it is not reported, the box is marked invalid, and blur reverts it. */
+  validate?: (n: number) => boolean;
   className?: string;
 }
 
@@ -19,7 +21,7 @@ interface Props {
  * are all allowed. It reports a number only when the text parses; on blur, unparsable text
  * reverts to the current value. A new `value` from outside resyncs the text.
  */
-export function NumberField({ id, label, value, onValue, className }: Props) {
+export function NumberField({ id, label, value, onValue, validate, className }: Props) {
   const [raw, setRaw] = useState(String(value));
   const [synced, setSynced] = useState(value);
   if (value !== synced) {
@@ -27,7 +29,11 @@ export function NumberField({ id, label, value, onValue, className }: Props) {
     setSynced(value);
     if (parse(raw) !== value) setRaw(String(value));
   }
-  const invalid = raw.trim() !== "" && parse(raw) === null;
+  const accepted = (text: string): number | null => {
+    const n = parse(text);
+    return n !== null && (!validate || validate(n)) ? n : null;
+  };
+  const invalid = raw.trim() !== "" && accepted(raw) === null;
   return (
     <>
       <label htmlFor={id}>{label}</label>
@@ -40,11 +46,11 @@ export function NumberField({ id, label, value, onValue, className }: Props) {
         value={raw}
         onChange={(e) => {
           setRaw(e.target.value);
-          const n = parse(e.target.value);
+          const n = accepted(e.target.value);
           if (n !== null) onValue(n);
         }}
         onBlur={() => {
-          if (parse(raw) === null) setRaw(String(value));
+          if (accepted(raw) === null) setRaw(String(value));
         }}
       />
     </>

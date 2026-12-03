@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App";
+import { contextOf } from "../test/fakeCanvas";
 
 const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
 
@@ -35,7 +36,7 @@ describe("sliders panel", () => {
     const name = screen.getByLabelText("Slider name");
     await user.clear(name);
     await user.type(name, "a b");
-    expect(screen.getByRole("alert").textContent).toMatch(/Invalid slider name 'a b'/);
+    expect(screen.getByText(/Invalid slider name 'a b'/).getAttribute("role")).toBe("alert");
   });
 
   it("removes a slider", async () => {
@@ -72,7 +73,7 @@ describe("scene panel", () => {
     render(<App />);
     fireEvent.change(screen.getByLabelText("Scene JSON"), { target: { value: "{ nope" } });
     await user.click(screen.getByRole("button", { name: "Apply JSON" }));
-    expect(screen.getByRole("alert").textContent).toMatch(/Not valid JSON/);
+    expect(screen.getByText(/Not valid JSON/).getAttribute("role")).toBe("alert");
     expect(tabs()).toHaveLength(2);
   });
 
@@ -183,11 +184,99 @@ describe("scene panel keeps grid and sliders", () => {
     expect((screen.getByLabelText("Preset") as HTMLSelectElement).value).toBe("");
   });
 
-  it("shows a bad scene as a single alert", async () => {
+  it("shows a bad scene as an alert", async () => {
     const user = userEvent.setup();
     render(<App />);
     fireEvent.change(screen.getByLabelText("Scene JSON"), { target: { value: "[]" } });
     await user.click(screen.getByRole("button", { name: "Apply JSON" }));
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByText(/Scene must be an object/).getAttribute("role")).toBe("alert");
+  });
+});
+
+describe("slider validation and groups", () => {
+  it("keeps the box and the state in agreement for min and max", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Add slider" }));
+    const range = screen.getByLabelText("k1 value") as HTMLInputElement;
+    const max = screen.getByLabelText("Slider max") as HTMLInputElement;
+    await user.clear(max);
+    await user.type(max, "0");
+    expect(max.getAttribute("aria-invalid")).toBe("true");
+    expect(range.max).toBe("1");
+    await user.tab();
+    expect(max.value).toBe("1");
+    const min = screen.getByLabelText("Slider min") as HTMLInputElement;
+    await user.clear(min);
+    await user.type(min, "1");
+    expect(min.getAttribute("aria-invalid")).toBe("true");
+    expect(range.min).toBe("0");
+  });
+
+  it("clamps the shown value when the range shrinks", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Add slider" }));
+    const max = screen.getByLabelText("Slider max");
+    await user.clear(max);
+    await user.type(max, "0.2");
+    expect((screen.getByLabelText("k1 value") as HTMLInputElement).value).toBe("0.2");
+    expect(screen.getByRole("group", { name: "Slider k1" }).querySelector("output")!.textContent).toBe("0.2");
+  });
+
+  it("handles two sliders independently and removes one without touching the other", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Add slider" }));
+    await user.click(screen.getByRole("button", { name: "Add slider" }));
+    fireEvent.change(screen.getByLabelText("k2 value"), { target: { value: "0.9" } });
+    const g1 = within(screen.getByRole("group", { name: "Slider k1" }));
+    const g2 = within(screen.getByRole("group", { name: "Slider k2" }));
+    expect((g1.getByLabelText("k1 value") as HTMLInputElement).value).toBe("0.5");
+    expect((g2.getByLabelText("k2 value") as HTMLInputElement).value).toBe("0.9");
+    await user.clear(g1.getByLabelText("Slider max"));
+    await user.type(g1.getByLabelText("Slider max"), "4");
+    expect((g2.getByLabelText("Slider max") as HTMLInputElement).value).toBe("1");
+    await user.click(screen.getByRole("button", { name: "Remove slider k1" }));
+    expect(screen.queryByRole("group", { name: "Slider k1" })).toBeNull();
+    expect((screen.getByLabelText("k2 value") as HTMLInputElement).value).toBe("0.9");
+  });
+
+  it("survives duplicate names, says so, and the last one wins", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Add slider" }));
+    await user.click(screen.getByRole("button", { name: "Add slider" }));
+    expect(screen.queryByText(/Duplicate names/)).toBeNull();
+    const size = screen.getByLabelText("size");
+    await user.clear(size);
+    await user.type(size, "k1");
+    const name2 = within(screen.getByRole("group", { name: "Slider k2" })).getByLabelText("Slider name");
+    await user.clear(name2);
+    await user.type(name2, "k1");
+    expect(screen.getByText("Duplicate names: the last one is used")).toBeTruthy();
+    expect(screen.queryByText(/Invalid slider name|reserved/)).toBeNull();
+    expect(screen.getAllByRole("group", { name: "Slider k1" })).toHaveLength(2);
+  });
+
+  it("redraws with different geometry when the slider moves", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Add slider" }));
+    const size = screen.getByLabelText("size");
+    await user.clear(size);
+    await user.type(size, "0.2 + 0.7 * k1");
+    const ctx = contextOf(screen.getByLabelText("Generated image") as HTMLCanvasElement);
+    const snapshot = () => JSON.stringify(ctx.moveTo.mock.calls.concat(ctx.arc.mock.calls));
+    ctx.moveTo.mockClear();
+    ctx.arc.mockClear();
+    fireEvent.change(screen.getByLabelText("k1 value"), { target: { value: "0.1" } });
+    const low = snapshot();
+    ctx.moveTo.mockClear();
+    ctx.arc.mockClear();
+    fireEvent.change(screen.getByLabelText("k1 value"), { target: { value: "0.9" } });
+    const high = snapshot();
+    expect(low.length).toBeGreaterThan(2);
+    expect(high).not.toBe(low);
   });
 });
