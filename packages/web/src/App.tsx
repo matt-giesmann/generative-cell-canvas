@@ -6,6 +6,8 @@ import { CanvasView } from "./components/CanvasView";
 import { StatusBar } from "./components/StatusBar";
 import { GridPanel } from "./components/GridPanel";
 import { BackgroundPanel } from "./components/BackgroundPanel";
+import { LayerTabs } from "./components/LayerTabs";
+import { LayerEditor } from "./components/LayerEditor";
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, undefined, initialState);
@@ -24,6 +26,8 @@ export function App() {
       <aside className="flex w-[28rem] max-w-full flex-col gap-4">
         <GridPanel state={state} dispatch={dispatch} />
         <BackgroundPanel state={state} dispatch={dispatch} />
+        <LayerTabs state={state} dispatch={dispatch} />
+        <LayerEditor state={state} dispatch={dispatch} error={result.ok ? null : result} />
       </aside>
     </div>
   );
