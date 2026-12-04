@@ -1,16 +1,20 @@
 /**
  * `<name><extension>` (default `.gcc.json`) with anything unsafe for a file name replaced by "-"; `fallback`
- * (default "preset") when nothing usable is left, and as a prefix for names Windows reserves.
+ * (default "preset") when nothing usable is left, and as a prefix for names Windows reserves. Accented letters are
+ * reduced to their plain ASCII letter first (NFKD, combining marks dropped: "café" becomes "cafe"); a name with no
+ * ASCII letters or digits at all (for example "日本語") uses the fallback.
  */
 export function safeFileName(name: string | undefined, extension = ".gcc.json", fallback = "preset"): string {
   const base = (name ?? "")
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
     .trim()
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "")
     .slice(0, 60)
     .replace(/[-.]+$/g, "");
-  // Windows refuses CON.anything, NUL.anything, COM1.anything and so on, whatever the extension.
-  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base);
+  // Windows treats a name as the device when the part before the FIRST dot is reserved: CON, NUL.x, COM1.v2.
+  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(base);
   return `${base === "" ? fallback : reserved ? `${fallback}-${base}` : base}${extension}`;
 }
 

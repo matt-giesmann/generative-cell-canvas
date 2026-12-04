@@ -2077,6 +2077,8 @@ git commit -m "feat(web): PNG and SVG export modules, pending-frame rule and set
 ### Task 7: The "Export image" panel
 
 > **As built:** two deviations. (1) The plan's first test asserted `getAllByRole("status")` has length 1 ("the warnings line"), but `StatusBar` renders its `role="status"` only while there are warnings, so the default scene has none; the test now asserts `queryAllByRole("status")` has length 0 (the panel adds none). (2) `ExportPanel.run` also guards with a `useRef` flag set synchronously, so two clicks in the same tick cannot start two exports (the `busy` state alone updates only after render). No new timing dependence: the pending tests use fake timers as written. Web is now 371 tests (343 + 28: 22 panel, 3 pending, 3 SVG risk); core stays 325.
+>
+> **Review fixes (Tasks 5-7):** `safeFileName` now treats a name as reserved when the part before the first dot is a device name (`con.v2`, `NUL.x`, `COM1.v2`; `console` and `my.con` are not), and normalises with NFKD, dropping combining marks, before the ASCII filter ("café" gives "cafe"; "日本語" still falls back). `App` initialises the preset name from the restored draft (`draft.preset?.name`). `ExportPanel` clears the "Exported ..." message when the frame input or the preset name changes. Web is now 377 tests (371 + 6). Limits of the jsdom tests: the fake canvas's `getImageData` does not reflect drawing, and browser limits are not simulated; those are covered by Task 8's real-browser checks.
 
 **Files:**
 - Create: `packages/web/src/components/ExportPanel.tsx`, `ExportPanel.test.tsx`, `ExportPanel.pending.test.tsx`, `ExportPanel.svgRisk.test.tsx`

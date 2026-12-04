@@ -29,7 +29,7 @@ interface AppProps {
 export function App({ frameDelayMs = 0, store: injected, exportStorage }: AppProps) {
   const [store] = useState(() => injected ?? createPresetStore());
   const [draft] = useState(() => store.loadDraft());
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => draft.preset?.name ?? "");
   const [state, dispatch] = useReducer(reducer, draft.preset ?? undefined, initialState);
   const autosaveNote = useAutosave(state, store);
   const { result, pending } = useFrameState(state, frameDelayMs);

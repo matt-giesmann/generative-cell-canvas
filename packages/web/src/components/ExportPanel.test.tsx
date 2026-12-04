@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { exportSize, createHexGrid } from "@gcc/core";
+import { exportSize, createHexGrid, SHIPPED_PRESETS } from "@gcc/core";
 import { App } from "../App";
 import { EXPORT_SETTINGS_KEY } from "../export/settings";
 import { scheduler } from "../export/scheduler";
@@ -186,6 +186,33 @@ describe("export panel: PNG", () => {
     await user.click(pngButton());
     expect((await panel().findByRole("alert")).textContent).toBe("Cannot export: Rows must be a number from 1 to 100");
     expect(clicks).toEqual([]);
+  });
+});
+
+describe("export panel: names and stale messages", () => {
+  it("uses the name restored from the autosaved draft for the file name", async () => {
+    const store = createPresetStore(new MemoryStorage());
+    store.saveDraft({ ...SHIPPED_PRESETS[3], name: "Restored one" });
+    const user = userEvent.setup();
+    render(<App store={store} exportStorage={new MemoryStorage()} />);
+    await user.click(pngButton());
+    await waitFor(() => expect(clicks).toEqual(["Restored-one.png"]));
+  });
+
+  it("clears the Exported message when the scene changes", async () => {
+    const { user } = mount();
+    await user.click(pngButton());
+    await waitFor(() => expect(panel().getByText(/^Exported image\.png/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Seed"), { target: { value: "5" } });
+    expect(panel().queryByText(/^Exported image\.png/)).toBeNull();
+  });
+
+  it("clears the Exported message when the preset name changes", async () => {
+    const { user } = mount();
+    await user.click(pngButton());
+    await waitFor(() => expect(panel().getByText(/^Exported image\.png/)).toBeTruthy());
+    await user.type(screen.getByLabelText("Preset name"), "x");
+    expect(panel().queryByText(/^Exported image\.png/)).toBeNull();
   });
 });
 

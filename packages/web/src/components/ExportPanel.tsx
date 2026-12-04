@@ -63,6 +63,11 @@ export function ExportPanel({ input, result, pending, name, storage }: Props) {
   const svgBytes = useMemo(() => (frame ? estimateSvgBytes(frame.scene) : null), [frame]);
   const svgRisk = frame && svgBytes !== null ? describeSvgRisk(frame.grid, svgBytes) : null;
 
+  // An "Exported ..." message describes the scene and name it was made from; drop it when either changes.
+  useEffect(() => {
+    setMessage((m) => (m?.tone === "info" && m.text.startsWith("Exported ") ? null : m));
+  }, [input, name]);
+
   const choose = (value: string) => {
     setMessage(null);
     if (value === CUSTOM && customText === "" && width !== null) setCustomText(String(width)); // start from the current width

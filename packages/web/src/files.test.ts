@@ -24,6 +24,19 @@ describe("safeFileName", () => {
     expect(safeFileName("CONSOLE")).toBe("CONSOLE.gcc.json");
     expect(safeFileName("COM0")).toBe("COM0.gcc.json");
   });
+  it("prefixes reserved device names followed by a dot and anything", () => {
+    expect(safeFileName("con.v2")).toBe("preset-con.v2.gcc.json");
+    expect(safeFileName("NUL.x")).toBe("preset-NUL.x.gcc.json");
+    expect(safeFileName("com1")).toBe("preset-com1.gcc.json");
+    expect(safeFileName("COM1.v2", ".png", "image")).toBe("image-COM1.v2.png");
+    expect(safeFileName("console")).toBe("console.gcc.json");
+    expect(safeFileName("my.con")).toBe("my.con.gcc.json");
+  });
+  it("turns accented letters into plain ones, and falls back when nothing ASCII is left", () => {
+    expect(safeFileName("café")).toBe("cafe.gcc.json");
+    expect(safeFileName("Crème brûlée")).toBe("Creme-brulee.gcc.json");
+    expect(safeFileName("日本語")).toBe("preset.gcc.json");
+  });
   it("limits the length", () => {
     expect(safeFileName("a".repeat(200)).length).toBeLessThanOrEqual(60 + ".gcc.json".length);
   });

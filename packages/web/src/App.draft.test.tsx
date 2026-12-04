@@ -24,6 +24,13 @@ describe("draft restore", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
+  it("restores the preset name from the draft, so a reload keeps it", () => {
+    const store = createPresetStore(new MemoryStorage());
+    store.saveDraft({ ...SHIPPED_PRESETS[3], name: "Kept name" });
+    render(<App store={store} />);
+    expect((screen.getByLabelText("Preset name") as HTMLInputElement).value).toBe("Kept name");
+  });
+
   it("falls back to the default scene and says so (once) when the draft is corrupt", () => {
     const mem = new MemoryStorage();
     mem.setItem(DRAFT_KEY, "{ nope");
