@@ -164,7 +164,7 @@ function updateLayer(state: EditorState, index: number, change: (l: LayerState) 
 }
 
 /** The scene as core's SceneSpec: blank formulas are omitted, everything is copied. */
-export function toSceneSpec(state: EditorState): SceneSpec {
+export function toSceneSpec(state: Pick<EditorState, "background" | "layers">): SceneSpec {
   return {
     background: { ...state.background },
     layers: state.layers.map((l) => ({

@@ -4,6 +4,9 @@ import {
 } from "@gcc/core";
 import { toSceneSpec, toSliderValues, type EditorState } from "./state/editorState";
 
+/** The part of the editor state that decides the image. `selected` and `nextId` are deliberately absent. */
+export type FrameInput = Pick<EditorState, "gridKind" | "colsText" | "rowsText" | "seed" | "background" | "layers" | "sliders">;
+
 export const SIZE = 600;
 export const MIN_DIM = 1;
 export const MAX_DIM = 100;
@@ -67,7 +70,7 @@ export function describeError(err: unknown): { error: string; layerIndex?: numbe
 }
 
 /** Evaluate the whole editor state. Never throws: errors come back as `{ ok: false }`. */
-export function computeFrame(state: EditorState): FrameResult {
+export function computeFrame(state: FrameInput): FrameResult {
   const cols = parseDim(state.colsText);
   const rows = parseDim(state.rowsText);
   if (!cols || !rows) {

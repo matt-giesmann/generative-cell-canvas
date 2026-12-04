@@ -487,6 +487,8 @@ git add packages/web/src
 git commit -m "feat(web): debounce recompute on large grids and show an Updating hint"
 ```
 
+**As built:** implemented exactly as written; no code changes were needed. All 14 hook tests, the 2 StatusBar tests and the 2 App delay tests passed with the plan code, and typecheck is clean. Totals after this task: 233 core, 199 web.
+
 ---
 
 ### Task 2: Versioned preset schema in core

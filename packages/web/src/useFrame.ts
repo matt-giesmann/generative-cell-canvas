@@ -1,16 +1,78 @@
-import { useMemo } from "react";
-import { computeFrame, type FrameResult } from "./evaluate";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { computeFrame, parseDim, type FrameInput, type FrameResult } from "./evaluate";
 import type { EditorState } from "./state/editorState";
 
+/** Trailing wait before a large grid is recomputed after an edit. */
+export const FRAME_DELAY_MS = 120;
+
+/** While edits keep arriving, a large grid is recomputed at least this often (measured from the first pending edit), so a slider drag stays live. */
+export const MAX_WAIT_MS = 300;
+
 /**
- * Evaluate the editor state, recomputing only when a field that affects the image changes.
- * `selected` (the layer tab) is deliberately not a dependency, so switching tabs does not redraw.
+ * Grids up to this many cells (50 x 50) are recomputed at once. Evaluation cost is linear in the cell count
+ * (150 to 380 ms per edit at 10,000 cells in a browser), so below this an edit costs well under the wait it would add.
  */
-export function useFrame(state: EditorState): FrameResult {
+export const IMMEDIATE_CELLS = 2500;
+
+/**
+ * The fields that decide the image, as one object whose identity changes only when one of them does.
+ * `selected` (the layer tab) is deliberately not part of it, so switching tabs does not redraw.
+ */
+export function useFrameInput(state: EditorState): FrameInput {
   const { gridKind, colsText, rowsText, seed, background, layers, sliders } = state;
   return useMemo(
-    // `selected` and `nextId` do not affect the image, so rebuild from the image fields only.
-    () => computeFrame({ gridKind, colsText, rowsText, seed, background, layers, sliders, selected: 0, nextId: 0 }),
+    () => ({ gridKind, colsText, rowsText, seed, background, layers, sliders }),
     [gridKind, colsText, rowsText, seed, background, layers, sliders]
   );
+}
+
+/** Cells in the grid the input describes; 0 when the size text is invalid (that is a cheap error). */
+function cellCount(input: FrameInput): number {
+  const cols = parseDim(input.colsText);
+  const rows = parseDim(input.rowsText);
+  return cols && rows ? cols.value * rows.value : 0;
+}
+
+/**
+ * Evaluate the editor state. With `delayMs` 0 (the default) every change is computed during render, as before.
+ * With a delay, edits to a grid above IMMEDIATE_CELLS wait until `delayMs` after the last change; meanwhile
+ * `result` stays the result for the last computed input (the previous frame, or the previous error) and
+ * `pending` is true. While edits keep arriving, a result is still computed at least every `maxWaitMs`.
+ */
+export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_WAIT_MS): { result: FrameResult; pending: boolean } {
+  const input = useFrameInput(state);
+  const cells = useMemo(() => cellCount(input), [input]);
+  const immediate = delayMs <= 0 || cells <= IMMEDIATE_CELLS;
+
+  // `shown` is the last input that was computed. Immediate inputs are copied during render (React's
+  // documented adjust-state-during-render pattern), so a later wait never falls back to an older input.
+  const [shown, setShown] = useState(input);
+  if (immediate && shown !== input) setShown(input);
+  const effective = immediate ? input : shown;
+
+  /** When the current burst of pending edits began (null when nothing is pending). */
+  const burstStart = useRef<number | null>(null);
+  useEffect(() => {
+    if (immediate || shown === input) {
+      burstStart.current = null;
+      return;
+    }
+    const now = Date.now();
+    burstStart.current ??= now;
+    // Trailing: delayMs after the last edit; but never later than maxWaitMs after the burst began.
+    const wait = Math.min(delayMs, Math.max(0, burstStart.current + maxWaitMs - now));
+    const id = setTimeout(() => {
+      burstStart.current = null; // the next edit starts a new window
+      setShown(input);
+    }, wait);
+    return () => clearTimeout(id);
+  }, [input, immediate, shown, delayMs, maxWaitMs]);
+
+  const result = useMemo(() => computeFrame(effective), [effective]);
+  return { result, pending: effective !== input };
+}
+
+/** The synchronous path: every change is computed during render. */
+export function useFrame(state: EditorState): FrameResult {
+  return useFrameState(state, 0).result;
 }

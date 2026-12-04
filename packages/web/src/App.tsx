@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useState } from "react";
 import { reducer, initialState } from "./state/editorState";
 import type { Frame } from "./evaluate";
-import { useFrame } from "./useFrame";
+import { useFrameState } from "./useFrame";
 import { CanvasView } from "./components/CanvasView";
 import { StatusBar } from "./components/StatusBar";
 import { GridPanel } from "./components/GridPanel";
@@ -12,9 +12,9 @@ import { SlidersPanel } from "./components/SlidersPanel";
 import { ScenePanel } from "./components/ScenePanel";
 import { SplitPane } from "./components/SplitPane";
 
-export function App() {
+export function App({ frameDelayMs = 0 }: { frameDelayMs?: number }) {
   const [state, dispatch] = useReducer(reducer, undefined, initialState);
-  const result = useFrame(state);
+  const { result, pending } = useFrameState(state, frameDelayMs);
   const [frame, setFrame] = useState<Frame | null>(null);
   useEffect(() => {
     if (result.ok) setFrame(result.frame);
@@ -23,9 +23,9 @@ export function App() {
   return (
     <SplitPane
       left={
-        <main className="flex flex-col gap-2">
+        <main className="flex flex-col gap-2" aria-busy={pending}>
           <CanvasView frame={frame} />
-          <StatusBar error={result.ok ? null : result.error} warnings={result.ok ? result.frame.warnings : []} />
+          <StatusBar error={result.ok ? null : result.error} warnings={result.ok ? result.frame.warnings : []} pending={pending} />
         </main>
       }
       right={
