@@ -16,7 +16,7 @@ A personal creative tool. Cells on a square or hex grid are drawn from user-writ
 | Expressions | mathjs for parsing only. We walk its AST ourselves and generate plain JS (fast), later GLSL. |
 | Grids | Square and hex both in v1 (pointy or flat top). |
 | Cell contents | Layers of shapes with registry-defined properties. v1 uses one layer. |
-| Export | PNG at any pixel size (4K, 5120x1440, custom). SVG is vector, capped by cell count (start 150x150, adjustable). |
+| Export | PNG at any pixel size (4K, 5120x1440, custom). SVG is vector, capped by cell count (start 150x150, adjustable). (Decided 2026-12-05: SVG above 150 x 150 cells is exported with a warning, with a hard ceiling by estimated size.) |
 | Architecture | Headless core. Web UI and CLI/MCP are thin wrappers. |
 | Animation | Not in v1. `t` exists in the language and is fixed at 0. |
 
@@ -82,14 +82,14 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 3a. (DONE 2026-12-03, branch phase-3a-ui-shell; see "Phase 3 decisions (UI)" and "Phase 3a findings") UI shell: Tailwind layout, resizable split pane, layer tabs, registry-built per-property formula inputs, grid, seed, background and slider controls, Scene JSON panel, presets menu. Formulas are plain text inputs.
 3b. (DONE 2026-12-04, branch phase-3b-formula-editors; see "Phase 3 decisions (editors)" and "Phase 3b findings") Editors: CodeMirror 6 formula editors with highlighting, inline error markers, autocomplete and hover help from the registry, slider value display, ARIA fix for error tabs.
 4a. (DONE 2026-12-04, branch phase-4a-speed-and-presets; see "Phase 4a decisions" and "Phase 4a findings") Typing-latency fix (debounce plus an Updating hint), versioned zod preset schema in core, shipped presets with fingerprint tests, localStorage saved presets and autosaved draft, JSON import/export.
-4b. (NEXT) Export: PNG at any pixel size and SVG with the cell cap.
-5. CLI/MCP: render, validate and list commands over core.
+4b. (DONE 2026-12-05, branch phase-4b-export; see "Phase 4b decisions (export)" and "Phase 4b findings") Export: PNG at 1080, 2160, 3840 or a custom width up to 8192 (height from the grid aspect), SVG writer in core, transparent-background option, size and limit warnings.
+5. (NEXT) CLI/MCP: render, validate and list commands over core. The CLI reuses core's `renderSceneToSvg`, `exportSize`, `describeExportRisk`, `describeSvgRisk` and the preset schema; PNG in Node goes through `@napi-rs/canvas` and `renderScene` (the same `skipBackground` option); the SVG warning above 150 x 150 cells is reachable there (the web caps at 100 x 100).
 6. Later: animation with `t`, WebGL/GLSL, multi-layer UI, audio, cursor variables, double-buffered state, video capture, live chat-to-browser link.
 
 ## Open items
 
-- Raise the SVG cap after measuring file size and editor load time.
-- Confirm the real PNG canvas size ceiling on the target machine.
+- (Done in 4b) Raise the SVG cap after measuring: replaced by a warning (22,500 cells or 20 MB) and a 200 MB estimate ceiling, measured in Task 8.
+- (Done in 4b) Confirm the real PNG canvas size ceiling: 8192 x 8192 worked in Chromium; limits are `MAX_EXPORT_SIDE` and `MAX_EXPORT_AREA`.
 - Neighbor lookup on the grid interface, needed only when the state channel is built (deferred in 2b; `neighbors(cell)` was not built).
 - WebGL phase requires WebGL2 (uint arithmetic) for the noise hash to match the CPU version; expect ~1e-7 float32 differences, verify with the golden-value tests.
 
@@ -133,7 +133,7 @@ Status: Phase 2a built everything below on the square grid (registries, layers, 
   - `expectGridContract` (in `packages/core/src/testing/gridContract.ts`) is a reusable test helper for the hex grid. (Resolved in 2b: it now checks `kind`, `fit` and hex `q`/`s`, has negative tests in `gridContract.test.ts`, and the hex grid passes it.)
   - (Partly resolved in 2b: `Grid.kind` exists (`"square"` or `"hex"`) and orientation is a `createHexGrid` argument; `neighbors(cell)` is deferred.) Hex needs `neighbors(cell)` and an optional `Grid.kind`/orientation.
 - **Renderer:**
-  - (Resolved in 2a: rectangles are gone, so the 1px overlap is moot.) The 1px neighbor overlap is only valid for opaque fills. With Phase 2 opacity, switch to shared-edge rounding (`Math.round(edge * scale)` for both neighbors) or an opaque base layer.
+  - (Resolved in 2a: rectangles are gone, so the 1px overlap is moot.) The 1px neighbor overlap is only valid for opaque fills. With Phase 2 opacity, switch to shared-edge rounding (`Math.round(edge * scale)` for both neighbors) or an opaque base layer. (Resolved in 4b: not needed; see "Phase 4b decisions".)
   - (Done in 2a: `ShapeCtx2D extends Ctx2D`; `hsla` in `render/color.ts` replaces the shared colour helper.) Grow `Ctx2D` by adding `ShapeCtx2D extends Ctx2D` (strokeStyle, lineWidth, globalAlpha, path methods, save/restore/translate/rotate) with the same accessor pattern; do not widen `Ctx2D`.
   - (Resolved in 2a by `hsla` in `render/color.ts`.) Move the hard-coded `70% 50%` colour mapping into a shared `cellColor(values)` used by the Canvas renderer and the SVG writer.
   - For animation, profile `fillStyle` assignment in a browser, then consider integer hues, colour batching or ImageData.
@@ -361,6 +361,47 @@ Split decided with the user on 2026-12-05: 4a is typing speed plus the preset fo
   - The first Canvas draw after a long pause is not measured; the Canvas2D `willReadFrequently` warning only appears when pixels are read back.
   - The Preset select still resets to "(load a preset)" and a stale "Loaded ..." message can remain in the panel after a later failed import.
   - For 4b: `PRESET_VERSION` stays 1 until the format changes, the SVG writer must reuse `resolveGeometry`/`polygonVertices`/`hsla`, and the PNG export should use the preset's grid aspect.
+
+## Phase 4b decisions (export)
+
+- **SVG stroke alignment by geometry, no clip.** `resolveGeometry` already turns inward, centred and outward into a stroke radius and width, so each shape is one or two elements (fill at `fillRadius`, stroke at `strokeRadius`); no `clipPath` or `mask`. `stroke-linejoin="miter"` and `stroke-miterlimit="10"` are set on the layer group (the canvas uses 10, the SVG default is 4). Fill and stroke share one element when the radii print the same. Element order is the canvas paint order. Rotation is baked into polygon vertices.
+- **One source of truth.** `planShape` (visible > 0.5, fill and stroke on or off, geometry) is shared by `renderScene` and `renderSceneToSvg`. A structural test replays the canvas call log and compares it with the parsed SVG on square, flat hex and pointy hex grids. Golden call logs captured before the refactor prove the canvas output did not change.
+- **Colours.** `#rrggbb` plus `fill-opacity` / `stroke-opacity`, not `hsl()` (portability to Inkscape, Illustrator, Figma, resvg). At most one 8-bit step from a browser's own conversion.
+- **SVG coordinates.** `viewBox="0 0 W H"` with `width` and `height` equal; `W` is the chosen width, `H = round(W * grid.height / grid.width)`. Numbers have 3 decimals, trailing zeros removed, `-0` as `0`. Output is deterministic with a trailing newline.
+- **Seams.** Nothing special is done. Every shape is its own anti-aliased path in canvas, PNG and SVG, so hairlines between touching hexagons are the same in all three. `crispEdges` was rejected (jagged edges).
+- **PNG size and presets.** `exportSize(grid, width)`: height is `round(width * grid.height / grid.width)`, at least 1. Width presets 1080, 2160, 3840; custom 64 to 8192 whole pixels (`parseExportWidth`).
+- **Browser limits.** `MAX_EXPORT_SIDE` 16384; `MAX_EXPORT_AREA` 134,217,728 (half of Chrome's 268,435,456 hard cap, leaving room for the encoder copy); `SAFE_EXPORT_AREA` 16,777,216 (4096 x 4096, the iOS Safari area), above which a warning shows. Over a hard limit the PNG button is disabled with the reason. Runtime failures (no context, null `toBlob`, a drawing exception, an opaque export whose corner reads back transparent) become one readable `ExportError`; the canvas is shrunk to 0 x 0 afterwards.
+- **SVG warning and ceiling.** Warn above `SVG_COMFORT_CELLS` 22,500 (150 x 150) or an estimate over `SVG_WARN_BYTES` 20 MB; refuse above `SVG_MAX_BYTES` 200 MB estimated. The writer builds one string synchronously, so the ceiling bounds the freeze, and the real output stays far below the JS string limit. A second guard: the writer throws `RangeError` past `SVG_MAX_CHARS` 400 million characters. `estimateSvgBytes(scene)` takes only the scene.
+- **Transparent background.** `renderScene(..., { skipBackground: true })` and `renderSceneToSvg(..., { transparent: true })` omit the background; one checkbox applies to both formats.
+- **Pending frame rule.** `frameForExport(input, result, pending)`: not pending reuses the shown frame; pending (large grid mid-debounce) recomputes synchronously from the current input after "Creating..." paints; a current error refuses the export, never the stale image. Values are a snapshot at the click.
+- **Busy state.** A click disables both buttons, sets `aria-busy`, shows "Creating the PNG..." and waits for `nextPaint()` (double rAF with a 100 ms fallback) before the synchronous work. A ref guard stops two clicks in one tick.
+- **Panel and file names.** An "Export image" region: width select (1080, 2160, 3840, Custom...), custom field, transparent checkbox, Export PNG and Export SVG, and one `aria-live="polite"` block (no `role="status"`). Files are `<name>.png` and `<name>.svg` through `safeFileName`, fallback `image`; the name is the Presets panel name, lifted into `App`; the SVG `<title>` is that name.
+- **Settings.** `localStorage` key `gcc.export.v1`, `{ "version": 1, "width": 1080, "transparent": false }`, written on a valid change, field-by-field fallback to defaults. The draft and presets keys are never touched.
+- **User decisions (2026-12-05).** Width presets plus custom up to 8192 with height from the grid aspect; final pixel size shown and a warning when huge; SVG above 150 x 150 exported anyway with a warning plus a hard ceiling; one transparent-background checkbox for both formats.
+
+## Phase 4b findings (carry into 5)
+
+- **Installed versions:** no new dependencies (no `package.json` or lockfile change on the branch). Tests at the end: 325 core, 377 web (264 and 311 before 4b), verified with `pnpm test`.
+- **Bundle:** web page JS 1,354.20 kB (404.86 kB gzip), up from 1,340.77 kB (400.20 kB gzip) at the end of 4a. Vite still warns about chunks over 500 kB.
+- **Pixel diff, SVG vs on-screen canvas (Chromium via Playwright, 2026-12-04):** four presets, meanAbs / fractionBig / maxDiff: Hexagon rings 0.834 / 0.00055 / 58; Honeycomb flat 1.226 / 0.00109 / 64; Honeycomb pointy 1.119 / 0.00138 / 65; Noise field 0.775 / 0.00269 / 72 (limits 2 and 0.02). Nine-scene matrix (square, flat hex, pointy hex, each with strokeAlign 0, 0.5, 1): meanAbs 0.659 to 0.932 at align 0 and 0.047 to 0.131 otherwise, fractionBig at most 0.00022. Side-by-side views looked identical.
+- **Seams:** pointy hex, size 1, no stroke, 3840 px. Share of central pixels differing from the cell colour by more than 3 / more than 20 levels: opaque screen 0.0356 / 0.0275, PNG 0.0056 / 0.0043, SVG 0.0062 / 0.0042; fillAlpha 0.6 screen 0.0344 / 0.0036, PNG 0.0049 / 0.0003, SVG 0.0055 / 0.0004. A one pixel darker hairline shows on shared edges in all three, identical in PNG and SVG. Nothing was done.
+- **PNG checks:** signature, IHDR, decoded bitmap and the panel message agree for square and pointy-hex grids at 1080, 2160, 3840 and a custom 2000. Opaque corners equal the background at alpha 255; transparent corners are (0,0,0,0) with cell centres at alpha 255 and no `<rect` in transparent SVGs. 1080 took about 2 s click to blob. 8192 x 8192 (67.1 megapixels) succeeded in 1.8 s with one 626 ms long task, 5,139,117 bytes. 1 x 100 at 3840 is blocked by the side limit with the SVG still enabled; 163 x 16300 worked in 0.69 s. One canvas element remains in the document after every export.
+- **Limits and constants:** `MAX_EXPORT_SIDE` 16384, `MAX_EXPORT_AREA` 134,217,728, `SAFE_EXPORT_AREA` 16,777,216; width presets 1080, 2160, 3840, custom 64 to 8192; SVG warn at 22,500 cells or 20 MB, refuse at a 200 MB estimate; writer guard 400 million characters.
+- **SVG timing and estimator (100 x 100 hex-flat, 24-sided polygon, width 1080; estimate / real / time):** 1 layer pair 10.2 / 8.66 MB / 0.58 s; 4: 40.8 / 34.6 / 2.06 s; 8: 81.5 / 69.3 / 4.06 s; 16: 163.0 / 138.6 / 7.96 s; 32: estimate 326.1 MB, button disabled. About 17 KB/ms, so the 200 MB ceiling (about 170 MB real) takes about 10 s and `SVG_MAX_BYTES` stayed 200 MB. All files parsed with `DOMParser` (parse time 0.5 to 8.4 s). The estimator errs high: 1.17 to 1.34x for the shipped presets (Hexagon rings 1.337, Honeycomb flat 1.249, pointy 1.254, Noise field 1.166) and 1.06 to 1.18x at the tested widths 1080, 2160, 3840 and 8192 on the heavy scene; probe scenes ranged 1.05 to 1.87 and never fell below 1. It takes no width and may under-estimate heavy scenes above 8192 wide.
+- **Review follow-ups done:** non-finite colour inputs give 0, never `#NaNNaNNaN`; `PER_VERTEX` raised from 16 to 18 after a 64-sided scene was under-estimated; `renderSceneToSvg` throws `RangeError` for a width that is not finite or is 1e15 or more; Windows reserved names and NFKD normalisation in `safeFileName` kept from 4a; a restored name is used for the export file name.
+- **Pending frame verified in the browser:** on 100 x 100, an export during "Updating..." contained the newest seed (77), identical to one made after the hint went away. A broken formula refuses both exports with its message and no blob is made.
+- **Settings verified:** width and transparent persist across reload under `gcc.export.v1`; invalid stored data falls back to defaults with no alert; the draft key is unchanged by exports.
+- **Deviations from the plan:** `sceneGolden.test.ts` added (golden call logs captured before the `planShape` refactor); the status-role test asserts no `role="status"` rather than one; `ExportPanel` has a ref guard against double clicks; the estimator constants and the review fixes above.
+- **Known limits:**
+  - The web grid cap is 100 x 100, so the 150 x 150 SVG cell warning cannot fire in the web UI; it applies to the CLI and MCP.
+  - Safari and iOS canvas limits were set from documentation and not verified on a device.
+  - The fake canvas `getImageData` does not reflect drawing.
+  - Export is synchronous per click: a 100 MB SVG blocks the page for about 5 to 10 s. A worker is the real fix, the same as for the evaluation worker.
+  - The typing and slider latency limit from 4a remains (a recompute at 100 x 100 blocks about 0.25 to 0.3 s).
+  - A canvas bitmap of 600 x 1000 renders 593 x 988 when the pane has a vertical scrollbar (aspect kept; Phase 2 behaviour).
+  - A transparent PNG's dead-canvas detection relies on `toBlob` returning null (the corner read-back only guards opaque exports).
+  - No animated or multi-frame export; fonts are not involved; SVG coordinates are rounded to 3 decimals (visible only at extreme zoom); `hsl()` colours are converted to hex (one 8-bit step at most).
+  - For Phase 5: reuse `renderSceneToSvg`, `exportSize`, `describeExportRisk`, `describeSvgRisk`, `renderScene` with `skipBackground`; `PRESET_VERSION` is still 1.
 
 ## Doc inconsistencies resolved
 
