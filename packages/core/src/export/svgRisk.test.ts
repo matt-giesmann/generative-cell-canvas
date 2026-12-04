@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { createHexGrid } from "../grid/hex";
+import { createSquareGrid } from "../grid/square";
+import type { Grid } from "../grid/types";
+import { SHIPPED_PRESETS } from "../presets/shipped";
+import { renderSceneToSvg } from "../render/svg";
+import { evaluateScene } from "../scene";
+import { describeSvgRisk, estimateSvgBytes, SVG_COMFORT_CELLS, SVG_MAX_BYTES, SVG_WARN_BYTES } from "./svgRisk";
+
+describe("limits", () => {
+  it("are the documented values", () => {
+    expect(SVG_COMFORT_CELLS).toBe(150 * 150);
+    expect(SVG_WARN_BYTES).toBe(20_000_000);
+    expect(SVG_MAX_BYTES).toBe(200_000_000);
+  });
+});
+
+describe("estimateSvgBytes", () => {
+  const gridOf = (p: (typeof SHIPPED_PRESETS)[number]): Grid =>
+    p.grid.kind === "square" ? createSquareGrid(p.grid.cols, p.grid.rows) : createHexGrid(p.grid.cols, p.grid.rows, p.grid.kind === "hex-pointy" ? "pointy" : "flat");
+
+  it.each(SHIPPED_PRESETS.map((p) => [p.name, p] as const))("%s: errs high but stays close to the real size", (_name, preset) => {
+    const grid = gridOf(preset);
+    const scene = evaluateScene(grid, { background: preset.background, layers: preset.layers }, {
+      seed: preset.seed,
+      sliders: Object.fromEntries(preset.sliders.map((s) => [s.name, s.value])),
+    });
+    const actual = renderSceneToSvg(grid, scene, { width: 1000 }).length;
+    const estimate = estimateSvgBytes(scene);
+    expect(estimate).toBeGreaterThanOrEqual(actual * 0.9);
+    expect(estimate).toBeLessThanOrEqual(actual * 1.8);
+  });
+
+  it("grows with the cell count and the layer count", () => {
+    const spec = (n: number) => ({ layers: Array.from({ length: n }, () => ({ shape: "polygon", formulas: { strokeWidth: "0.1" } })) });
+    const est = (cols: number, layers: number) => {
+      const grid = createSquareGrid(cols, cols);
+      return estimateSvgBytes(evaluateScene(grid, spec(layers), { seed: 1 }));
+    };
+    expect(est(20, 1)).toBeGreaterThan(est(10, 1) * 3);
+    expect(est(10, 4)).toBeGreaterThan(est(10, 2) * 1.8);
+  });
+
+  it("counts nothing for hidden or empty cells", () => {
+    const grid = createSquareGrid(10, 10);
+    const hidden = estimateSvgBytes(evaluateScene(grid, { layers: [{ shape: "polygon", formulas: { visible: "0" } }] }, { seed: 1 }));
+    const empty = estimateSvgBytes(evaluateScene(grid, { layers: [] }, { seed: 1 }));
+    expect(hidden).toBeLessThan(empty + 200);
+    expect(estimateSvgBytes(evaluateScene(grid, { layers: [{ shape: "polygon", formulas: { size: "0" } }] }, { seed: 1 }))).toBe(hidden);
+  });
+
+  it("counts more for more sides", () => {
+    const grid = createSquareGrid(10, 10);
+    const sides = (n: number) => estimateSvgBytes(evaluateScene(grid, { layers: [{ shape: "polygon", formulas: { sides: String(n) } }] }, { seed: 1 }));
+    expect(sides(64)).toBeGreaterThan(sides(6) * 3);
+  });
+});
+
+describe("describeSvgRisk", () => {
+  const grid = (cols: number, rows: number) => ({ cols, rows });
+
+  it("is ok for a small SVG, with a summary", () => {
+    expect(describeSvgRisk(grid(20, 20), 1_400_000)).toEqual({ level: "ok", summary: "about 1.4 MB (400 cells)", message: null });
+  });
+
+  it("warns above the comfortable cell count (150 x 150 is still fine)", () => {
+    expect(describeSvgRisk(grid(150, 150), 1_000_000).level).toBe("ok");
+    const r = describeSvgRisk(grid(151, 150), 1_000_000);
+    expect(r.level).toBe("warn");
+    expect(r.summary).toBe("about 1.0 MB (22,650 cells)");
+    expect(r.message).toMatch(/^Large SVG: about 1\.0 MB\./);
+    expect(r.message).toMatch(/slow to open/);
+  });
+
+  it("warns above the byte threshold even for a small grid", () => {
+    expect(describeSvgRisk(grid(10, 10), SVG_WARN_BYTES).level).toBe("ok");
+    expect(describeSvgRisk(grid(10, 10), SVG_WARN_BYTES + 1).level).toBe("warn");
+  });
+
+  it("blocks above the hard ceiling and says what to do", () => {
+    expect(describeSvgRisk(grid(100, 100), SVG_MAX_BYTES).level).toBe("warn");
+    const r = describeSvgRisk(grid(100, 100), SVG_MAX_BYTES + 1);
+    expect(r.level).toBe("blocked");
+    expect(r.message).toBe(
+      "This SVG would be about 200.0 MB, over the 200.0 MB limit, so it will not be created (it would take very long and could freeze the page). Use fewer cells or layers, or export a PNG."
+    );
+    expect(describeSvgRisk(grid(100, 100), 300_000_000).message).toMatch(/about 300\.0 MB, over the 200\.0 MB limit/);
+  });
+});

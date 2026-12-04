@@ -15,6 +15,8 @@ describe("core public API", () => {
   it("exports the remaining runtime values", () => {
     expect(typeof core.FUNCTION_ARITY).toBe("object");
     expect(core.MAX_CELLS).toBe(2_000_000);
+    expect(core.MAX_EXPORT_SIDE).toBe(16384);
+    expect(core.SVG_MAX_BYTES).toBe(200_000_000);
     expect(typeof core.PipelineError).toBe("function");
     expect(Object.isFrozen(core.PROPERTY_DEFAULTS)).toBe(true);
     expect(typeof core.createNoise).toBe("function");
@@ -52,6 +54,9 @@ describe("core public API", () => {
       "PipelineError",
       "SAFE_EXPORT_AREA",
       "SHIPPED_PRESETS",
+      "SVG_COMFORT_CELLS",
+      "SVG_MAX_BYTES",
+      "SVG_WARN_BYTES",
       "VARIABLE_DOCS",
       "compileFormula",
       "createFunctions",
@@ -59,6 +64,8 @@ describe("core public API", () => {
       "createNoise",
       "createSquareGrid",
       "describeExportRisk",
+      "describeSvgRisk",
+      "estimateSvgBytes",
       "evaluateGrid",
       "evaluateScene",
       "exportSize",

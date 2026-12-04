@@ -1040,6 +1040,8 @@ git commit -m "feat(core): SVG writer that matches the canvas renderer"
 
 ### Task 4: SVG size estimate and risk levels
 
+> **As built:** the plan's code compiled and passed unchanged; the byte constants were NOT tuned. Measured estimate / actual ratios (width 1000): Hexagon rings 1.254, Honeycomb flat 1.182, Honeycomb pointy 1.186, Noise field 1.166 (all inside the 1.0 to 1.4 target). Extra probe scenes (20 x 20 square and 15 x 15 pointy hex; polygon with 4, 6, 12, 64 sides and circle; no stroke, centred stroke, inward stroke) ranged 1.05 to 1.87, never under 1.0, so it always errs high. The worst case is 1.87 for a square-grid 4-sided polygon with no stroke (short coordinates, few vertices); it is outside the test's 1.8 bound, which only covers the shipped presets, and an overestimate is the safe direction for the ceiling. Core is now 323 tests (311 + 12); web stays 311.
+
 **Files:**
 - Create: `packages/core/src/export/svgRisk.ts`, `packages/core/src/export/svgRisk.test.ts`
 - Modify: `packages/core/src/index.ts`, `packages/core/src/index.test.ts`

@@ -33,4 +33,5 @@ export {
   EXPORT_WIDTH_PRESETS, MIN_EXPORT_WIDTH, MAX_EXPORT_WIDTH, MAX_EXPORT_SIDE, MAX_EXPORT_AREA, SAFE_EXPORT_AREA,
   exportSize, parseExportWidth, describeExportRisk,
 } from "./export/size";
+export { SVG_COMFORT_CELLS, SVG_WARN_BYTES, SVG_MAX_BYTES, estimateSvgBytes, describeSvgRisk } from "./export/svgRisk";
 export type { ExportSize, ExportRisk, RiskLevel, ParsedExportWidth } from "./export/size";
