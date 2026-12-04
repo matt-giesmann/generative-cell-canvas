@@ -1,6 +1,6 @@
 import { useState, type Dispatch } from "react";
 import { parseSceneJson, toSceneSpec, type Action, type EditorState } from "../state/editorState";
-import { PRESETS } from "../state/presets";
+import { SHIPPED_PRESETS } from "@gcc/core";
 
 const btn = "rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800";
 
@@ -16,15 +16,15 @@ export function ScenePanel({ state, dispatch }: { state: EditorState; dispatch: 
         <label htmlFor="preset">Preset</label>
         <select id="preset" className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-900 px-2 py-1" value=""
           onChange={(e) => {
-            const preset = PRESETS.find((p) => p.label === e.target.value);
+            const preset = SHIPPED_PRESETS.find((p) => p.name === e.target.value);
             if (preset) {
-              dispatch({ type: "loadScene", scene: preset });
+              dispatch({ type: "loadPreset", preset });
               setDraft(null);
               setMessage(null);
             }
           }}>
           <option value="">(load a preset)</option>
-          {PRESETS.map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}
+          {SHIPPED_PRESETS.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
         </select>
       </div>
       <textarea aria-label="Scene JSON" spellCheck={false} rows={12}

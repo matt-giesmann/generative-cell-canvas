@@ -1,5 +1,4 @@
-import { DEFAULT_BACKGROUND, type Background, type SceneSpec } from "@gcc/core";
-import { PRESETS } from "./presets";
+import { DEFAULT_BACKGROUND, SHIPPED_PRESETS, type Background, type Preset, type SceneSpec } from "@gcc/core";
 
 export type GridKindChoice = "square" | "hex-flat" | "hex-pointy";
 
@@ -41,6 +40,30 @@ export interface SceneLoad {
   layers: { shape: string; formulas?: Record<string, string> }[];
 }
 
+/** The editor-state fields a preset sets, without ids (the reducer assigns those). */
+export interface PresetLoad {
+  gridKind: GridKindChoice;
+  colsText: string;
+  rowsText: string;
+  seed: number;
+  background: Background;
+  layers: { shape: string; formulas: Record<string, string> }[];
+  sliders: Omit<SliderState, "id">[];
+}
+
+/** Map a preset onto the editor's vocabulary, copying everything. */
+export function presetToLoad(preset: Preset): PresetLoad {
+  return {
+    gridKind: preset.grid.kind,
+    colsText: String(preset.grid.cols),
+    rowsText: String(preset.grid.rows),
+    seed: preset.seed,
+    background: { ...preset.background },
+    layers: preset.layers.map((l) => ({ shape: l.shape, formulas: { ...l.formulas } })),
+    sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
+  };
+}
+
 export type Action =
   | { type: "setGridKind"; kind: GridKindChoice }
   | { type: "setCols"; text: string }
@@ -56,7 +79,8 @@ export type Action =
   | { type: "addSlider" }
   | { type: "updateSlider"; id: number; patch: Partial<Omit<SliderState, "id">> }
   | { type: "removeSlider"; id: number }
-  | { type: "loadScene"; scene: SceneLoad };
+  | { type: "loadScene"; scene: SceneLoad }
+  | { type: "loadPreset"; preset: Preset };
 
 const clampIndex = (i: number, n: number) => (n === 0 ? 0 : Math.min(Math.max(i, 0), n - 1));
 
@@ -64,22 +88,23 @@ function layersFrom(scene: SceneLoad, firstId: number): LayerState[] {
   return scene.layers.map((l, i) => ({ id: firstId + i, shape: l.shape, formulas: { ...(l.formulas ?? {}) } }));
 }
 
-export function initialState(): EditorState {
-  const scene = PRESETS[0];
-  const layers = layersFrom(scene, 1);
-  return {
-    gridKind: scene.gridKind ?? "square",
-    colsText: String(scene.cols ?? 20),
-    rowsText: String(scene.rows ?? 20),
-    seed: 1,
-    background: { ...scene.background },
-    layers,
-    selected: 0,
-    sliders: [],
-    nextId: layers.length + 1,
-  };
+/** A fresh state: the given preset (default: the first shipped one) loaded into an empty editor. */
+export function initialState(preset: Preset = SHIPPED_PRESETS[0]): EditorState {
+  return reducer(
+    {
+      gridKind: "square",
+      colsText: "20",
+      rowsText: "20",
+      seed: 1,
+      background: { ...DEFAULT_BACKGROUND },
+      layers: [],
+      selected: 0,
+      sliders: [],
+      nextId: 1,
+    },
+    { type: "loadPreset", preset }
+  );
 }
-
 export function reducer(state: EditorState, action: Action): EditorState {
   switch (action.type) {
     case "setGridKind":
@@ -140,6 +165,23 @@ export function reducer(state: EditorState, action: Action): EditorState {
         layers,
         selected: 0,
         nextId: state.nextId + layers.length,
+      };
+    }
+    case "loadPreset": {
+      const p = presetToLoad(action.preset);
+      const layers: LayerState[] = p.layers.map((l, i) => ({ id: state.nextId + i, shape: l.shape, formulas: l.formulas }));
+      const sliders: SliderState[] = p.sliders.map((s, i) => ({ id: state.nextId + layers.length + i, ...s }));
+      return {
+        ...state,
+        gridKind: p.gridKind,
+        colsText: p.colsText,
+        rowsText: p.rowsText,
+        seed: p.seed,
+        background: p.background,
+        layers,
+        selected: 0,
+        sliders,
+        nextId: state.nextId + layers.length + sliders.length,
       };
     }
   }

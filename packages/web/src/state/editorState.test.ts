@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { reducer, initialState, toSceneSpec, toSliderValues, parseSceneJson, type EditorState } from "./editorState";
-import { PRESETS } from "./presets";
+import { SHIPPED_PRESETS, type Preset } from "@gcc/core";
+import { toPreset } from "./toPreset";
 
 const start = (): EditorState => initialState();
 
@@ -19,21 +20,70 @@ describe("initialState", () => {
   });
 });
 
-describe("presets", () => {
-  it("reproduce the App.tsx scenes (labels, grids, layer shapes)", () => {
-    expect(PRESETS.map((p) => p.label)).toEqual([
+describe("shipped presets as the starting scene", () => {
+  it("has the four shipped presets", () => {
+    expect(SHIPPED_PRESETS.map((p) => p.name)).toEqual([
       "Hexagon rings (square grid)",
       "Honeycomb (flat-top hex grid)",
       "Honeycomb (pointy-top hex grid)",
+      "Noise field (with sliders)",
     ]);
-    expect(PRESETS[1].layers.map((l) => l.shape)).toEqual(["polygon", "circle"]);
-    expect(PRESETS[2].layers[0].formulas!.rotation).toBe("pi / 6");
+    expect(SHIPPED_PRESETS[1].layers.map((l) => l.shape)).toEqual(["polygon", "circle"]);
+    expect(SHIPPED_PRESETS[2].layers[0].formulas.rotation).toBe("pi / 6");
   });
 
-  it("initialState layers and background equal PRESETS[0]", () => {
+  it("initialState layers and background equal the first shipped preset", () => {
     const s = start();
-    expect(s.layers.map(({ shape, formulas }) => ({ shape, formulas }))).toEqual(PRESETS[0].layers);
-    expect(s.background).toEqual(PRESETS[0].background);
+    expect(s.layers.map(({ shape, formulas }) => ({ shape, formulas }))).toEqual(SHIPPED_PRESETS[0].layers);
+    expect(s.background).toEqual(SHIPPED_PRESETS[0].background);
+  });
+});
+
+describe("loadPreset", () => {
+  const preset: Preset = {
+    version: 1,
+    name: "P",
+    grid: { kind: "hex-pointy", cols: 7, rows: 9 },
+    seed: 42,
+    background: { hue: 1, saturation: 0.2, lightness: 0.3 },
+    layers: [{ shape: "circle", formulas: { size: "k1" } }, { shape: "polygon", formulas: {} }],
+    sliders: [{ name: "k1", value: 0.25, min: 0, max: 2, step: 0.25 }],
+  };
+
+  it("replaces grid, seed, background, layers and sliders, and resets the selection", () => {
+    let s = reducer(start(), { type: "selectLayer", index: 1 });
+    s = reducer(s, { type: "loadPreset", preset });
+    expect([s.gridKind, s.colsText, s.rowsText, s.seed]).toEqual(["hex-pointy", "7", "9", 42]);
+    expect(s.background).toEqual(preset.background);
+    expect(s.layers.map(({ shape, formulas }) => ({ shape, formulas }))).toEqual(preset.layers);
+    expect(s.sliders.map(({ id: _id, ...rest }) => rest)).toEqual(preset.sliders);
+    expect(s.selected).toBe(0);
+  });
+
+  it("gives every layer and slider a fresh unique id and advances nextId", () => {
+    const before = start();
+    const s = reducer(before, { type: "loadPreset", preset });
+    const ids = [...s.layers.map((l) => l.id), ...s.sliders.map((x) => x.id)];
+    expect(new Set(ids).size).toBe(3);
+    expect(Math.min(...ids)).toBeGreaterThanOrEqual(before.nextId);
+    expect(s.nextId).toBe(Math.max(...ids) + 1);
+  });
+
+  it("copies the preset, so later edits never touch it", () => {
+    const before = JSON.stringify(preset);
+    let s = reducer(start(), { type: "loadPreset", preset });
+    s = reducer(s, { type: "setFormula", index: 0, property: "size", text: "0.1" });
+    s = reducer(s, { type: "updateSlider", id: s.sliders[0].id, patch: { value: 1 } });
+    s = reducer(s, { type: "setBackground", patch: { hue: 99 } });
+    expect(JSON.stringify(preset)).toBe(before);
+  });
+
+  it("restores the exact shipped presets (state to preset round trip)", () => {
+    for (const p of SHIPPED_PRESETS) {
+      const s = reducer(start(), { type: "loadPreset", preset: p });
+      const back = toPreset(s, p.name);
+      expect(back).toEqual({ ok: true, preset: p });
+    }
   });
 });
 
@@ -221,7 +271,7 @@ describe("loadScene", () => {
   });
 
   it("copies formulas so later edits never touch the preset", () => {
-    const preset = PRESETS[0];
+    const preset = SHIPPED_PRESETS[0];
     const before = JSON.stringify(preset);
     let s = reducer(start(), { type: "loadScene", scene: preset });
     s = reducer(s, { type: "setFormula", index: 0, property: "size", text: "0.1" });

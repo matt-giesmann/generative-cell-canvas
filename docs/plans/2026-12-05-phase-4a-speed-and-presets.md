@@ -1477,6 +1477,8 @@ git add -A packages/web/src
 git commit -m "feat(web): load whole presets (grid, seed, sliders) and convert editor state to a preset"
 ```
 
+**As built:** implemented as written; no code changes were needed. Deviation in process only: the implementation was written before the new tests were run, so the red step (missing `toPreset` module, unknown `loadPreset` action) was not observed. The old web `state/presets.ts` had no other importers (only `editorState.ts`, its test and `ScenePanel.tsx`). The two old `presets` tests were replaced by two equivalents (`shipped presets as the starting scene`). Totals after this task: 264 core, 209 web.
+
 ---
 
 ### Task 5: Saved-presets store and draft storage
