@@ -6,7 +6,9 @@ export function safeFileName(name: string | undefined): string {
     .replace(/^[-.]+|[-.]+$/g, "")
     .slice(0, 60)
     .replace(/[-.]+$/g, "");
-  return `${base === "" ? "preset" : base}.gcc.json`;
+  // Windows refuses CON.anything, NUL.anything, COM1.anything and so on, whatever the extension.
+  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base);
+  return `${base === "" ? "preset" : reserved ? `preset-${base}` : base}.gcc.json`;
 }
 
 /** Offer `text` as a file download through a temporary link. */
@@ -19,7 +21,7 @@ export function downloadText(filename: string, text: string, mime = "application
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0); // after the click has started the download
+  setTimeout(() => URL.revokeObjectURL(url), 1000); // give the browser time to start the download
 }
 
 /** The text of a file or blob (FileReader, so it works in every browser and in jsdom). */

@@ -127,7 +127,19 @@ describe("import from a file", () => {
   it("refuses a file over 1 MB without reading it", async () => {
     const user = setup();
     const big = new File(["x".repeat(1_000_001)], "big.json", { type: "application/json" });
+    const read = vi.spyOn(FileReader.prototype, "readAsText");
     await user.upload(screen.getByLabelText("Import file"), big);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/big\.json is too large/));
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("says 'Could not read' only when the file read itself fails", async () => {
+    const user = setup();
+    vi.spyOn(FileReader.prototype, "readAsText").mockImplementation(function (this: FileReader) {
+      queueMicrotask(() => this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>));
+    });
+    await user.upload(screen.getByLabelText("Import file"), new File([good()], "ok.json", { type: "application/json" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Could not read ok\.json/));
+    expect(seed()).toBe("1");
   });
 });

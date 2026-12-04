@@ -60,11 +60,13 @@ export function ExportImport({ state, dispatch, name, onImported }: Props) {
 
   const importFile = async (file: File) => {
     if (file.size > MAX_FILE_BYTES) return say("error", `${file.name} is too large (the limit is 1 MB).`);
+    let text: string;
     try {
-      importText(await readFileText(file), file.name);
+      text = await readFileText(file);
     } catch {
-      say("error", `Could not read ${file.name}.`);
+      return say("error", `Could not read ${file.name}.`);
     }
+    importText(text, file.name);
   };
 
   return (

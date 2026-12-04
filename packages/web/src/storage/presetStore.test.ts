@@ -120,6 +120,27 @@ describe("draft", () => {
     expect(store.loadDraft().notice).toMatch(/versions up to 1/);
   });
 
+  it("backs up a draft that cannot be restored, says so, and never overwrites an earlier backup", () => {
+    const mem = new MemoryStorage();
+    const store = createPresetStore(mem);
+    mem.setItem(DRAFT_KEY, "{ nope");
+    expect(store.loadDraft().notice).toMatch(/gcc\.draft\.v1\.unreadable/);
+    expect(mem.data.get(`${DRAFT_KEY}.unreadable`)).toBe("{ nope");
+    expect(mem.data.get(DRAFT_KEY)).toBe("{ nope"); // the draft itself is not touched
+    mem.setItem(DRAFT_KEY, "[1]");
+    store.loadDraft();
+    expect(mem.data.get(`${DRAFT_KEY}.unreadable`)).toBe("{ nope");
+  });
+
+  it("does not claim a backup when the backup write fails", () => {
+    const mem = new MemoryStorage();
+    mem.setItem(DRAFT_KEY, "{ nope");
+    mem.failWrites = true;
+    const notice = createPresetStore(mem).loadDraft().notice;
+    expect(notice).toMatch(/could not be restored/);
+    expect(notice).not.toMatch(/unreadable/);
+  });
+
   it("returns false when the write fails", () => {
     const mem = new MemoryStorage();
     mem.failWrites = true;

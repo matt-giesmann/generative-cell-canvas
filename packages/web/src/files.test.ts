@@ -15,6 +15,15 @@ describe("safeFileName", () => {
     expect(safeFileName(undefined)).toBe("preset.gcc.json");
     expect(safeFileName("???")).toBe("preset.gcc.json");
   });
+  it("prefixes Windows reserved device names", () => {
+    expect(safeFileName("CON")).toBe("preset-CON.gcc.json");
+    expect(safeFileName("nul")).toBe("preset-nul.gcc.json");
+    expect(safeFileName("COM1")).toBe("preset-COM1.gcc.json");
+    expect(safeFileName("Lpt9")).toBe("preset-Lpt9.gcc.json");
+    expect(safeFileName("aux.")).toBe("preset-aux.gcc.json");
+    expect(safeFileName("CONSOLE")).toBe("CONSOLE.gcc.json");
+    expect(safeFileName("COM0")).toBe("COM0.gcc.json");
+  });
   it("limits the length", () => {
     expect(safeFileName("a".repeat(200)).length).toBeLessThanOrEqual(60 + ".gcc.json".length);
   });
@@ -34,6 +43,8 @@ describe("downloadText", () => {
     expect(created[0].type).toBe("application/json");
     expect(await readFileText(created[0])).toBe('{"a":1}');
     await new Promise((r) => setTimeout(r, 5));
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled(); // the browser may still be starting the download
+    await new Promise((r) => setTimeout(r, 1000));
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test");
     expect(document.querySelector("a[download]")).toBeNull(); // the link is removed again
   });

@@ -6,6 +6,8 @@ export const PRESETS_BACKUP_KEY = "gcc.presets.v1.unreadable";
 /** Further unreadable blobs go to <backup key>.2 .. .5; the first backup is never overwritten. */
 export const MAX_BACKUPS = 5;
 export const DRAFT_KEY = "gcc.draft.v1";
+/** Where a draft that cannot be restored is copied (one slot; never overwritten). */
+export const DRAFT_BACKUP_KEY = "gcc.draft.v1.unreadable";
 export const MAX_SAVED = 100;
 
 /** The part of the Web Storage API the app uses; a fake can implement it in tests. */
@@ -178,10 +180,23 @@ export function createPresetStore(storage: StorageLike | null = browserStorage()
         return { preset: null, notice: null };
       }
       if (raw === null) return { preset: null, notice: null };
-      const fail = (why: string): DraftResult => ({
-        preset: null,
-        notice: `The autosaved scene could not be restored (${why}); the default scene was loaded instead.`,
-      });
+      const fail = (why: string): DraftResult => {
+        // One backup slot: copy the unreadable draft there unless a backup exists (an earlier one is never overwritten).
+        let backedUp = false;
+        try {
+          const existing = storage.getItem(DRAFT_BACKUP_KEY);
+          if (existing === null) storage.setItem(DRAFT_BACKUP_KEY, raw);
+          backedUp = existing === null || existing === raw;
+        } catch {
+          // no backup possible; the notice says nothing about one
+        }
+        return {
+          preset: null,
+          notice:
+            `The autosaved scene could not be restored (${why}); the default scene was loaded instead.` +
+            (backedUp ? ` The unreadable draft was kept (key ${DRAFT_BACKUP_KEY}).` : ""),
+        };
+      };
       let data: unknown;
       try {
         data = JSON.parse(raw);

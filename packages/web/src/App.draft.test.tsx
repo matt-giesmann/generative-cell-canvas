@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { SHIPPED_PRESETS } from "@gcc/core";
@@ -30,6 +31,30 @@ describe("draft restore", () => {
     expect(tabs()).toHaveLength(2);
     expect(screen.getAllByText(/The autosaved scene could not be restored/)).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("leaves a corrupt draft in storage (and a backup) until the user edits, even after 500 ms and unmount", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const mem = new MemoryStorage();
+    mem.setItem(DRAFT_KEY, "{ nope");
+    const view = render(<App store={createPresetStore(mem)} />);
+    act(() => { vi.advanceTimersByTime(3000); });
+    expect(mem.data.get(DRAFT_KEY)).toBe("{ nope");
+    view.unmount();
+    expect(mem.data.get(DRAFT_KEY)).toBe("{ nope");
+    expect(mem.data.get(`${DRAFT_KEY}.unreadable`)).toBe("{ nope");
+  });
+
+  it("does not rewrite a valid restored draft at mount (StrictMode)", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const mem = new MemoryStorage();
+    const store = createPresetStore(mem);
+    store.saveDraft({ ...SHIPPED_PRESETS[3], seed: 77, grid: { kind: "square", cols: 150, rows: 3 } });
+    const before = mem.data.get(DRAFT_KEY);
+    const view = render(<StrictMode><App store={store} /></StrictMode>);
+    act(() => { vi.advanceTimersByTime(3000); });
+    view.unmount();
+    expect(mem.data.get(DRAFT_KEY)).toBe(before);
   });
 
   it("starts from the default scene when there is no draft", () => {
