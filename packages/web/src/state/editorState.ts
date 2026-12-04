@@ -1,4 +1,5 @@
-import { DEFAULT_BACKGROUND, SHIPPED_PRESETS, type Background, type Preset, type SceneSpec } from "@gcc/core";
+import { DEFAULT_BACKGROUND, PRESET_LIMITS, SHIPPED_PRESETS, type Background, type Preset, type SceneSpec } from "@gcc/core";
+import { MAX_DIM, MIN_DIM } from "../evaluate";
 
 export type GridKindChoice = "square" | "hex-flat" | "hex-pointy";
 
@@ -57,8 +58,9 @@ export interface PresetLoad {
 export function presetToLoad(preset: Preset): PresetLoad {
   return {
     gridKind: preset.grid.kind,
-    colsText: String(preset.grid.cols),
-    rowsText: String(preset.grid.rows),
+    // The editor shows at most MAX_DIM, so the text says what is drawn (and what a draft or export will hold).
+    colsText: String(Math.min(MAX_DIM, Math.max(MIN_DIM, preset.grid.cols))),
+    rowsText: String(Math.min(MAX_DIM, Math.max(MIN_DIM, preset.grid.rows))),
     seed: preset.seed,
     background: { ...preset.background },
     layers: preset.layers.map((l) => ({ shape: l.shape, formulas: { ...l.formulas } })),
@@ -122,6 +124,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
     case "setBackground":
       return { ...state, background: { ...state.background, ...action.patch } };
     case "addLayer": {
+      if (state.layers.length >= PRESET_LIMITS.layers) return state;
       const layer: LayerState = { id: state.nextId, shape: "polygon", formulas: {} };
       return { ...state, layers: [...state.layers, layer], selected: state.layers.length, nextId: state.nextId + 1 };
     }
@@ -147,6 +150,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
     case "setFormula":
       return updateLayer(state, action.index, (l) => ({ ...l, formulas: { ...l.formulas, [action.property]: action.text } }));
     case "addSlider": {
+      if (state.sliders.length >= PRESET_LIMITS.sliders) return state;
       const used = new Set(state.sliders.map((s) => s.name));
       let n = 1;
       while (used.has(`k${n}`)) n++;

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { PRESET_LIMITS } from "@gcc/core";
 import { autocompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { setDiagnostics } from "@codemirror/lint";
@@ -46,6 +47,24 @@ const singleLine = EditorState.transactionFilter.of((tr) => {
   ];
 });
 
+/**
+ * A formula may not grow past the preset limit (a longer one could not be saved or exported). A paste that does not
+ * fit is cut to fit; once full, more input is refused. Text from outside (the value prop) is never altered.
+ */
+const lengthLimit = EditorState.transactionFilter.of((tr) => {
+  const max = PRESET_LIMITS.formulaLength;
+  if (!tr.docChanged || tr.annotation(External) || tr.newDoc.length <= max || tr.newDoc.length <= tr.startState.doc.length) return tr;
+  if (tr.startState.doc.length >= max) return [];
+  const text = tr.newDoc.sliceString(0, max);
+  return [
+    {
+      changes: { from: 0, to: tr.startState.doc.length, insert: text },
+      selection: { anchor: Math.min(tr.newSelection.main.head, max) },
+      userEvent: "input.paste",
+    },
+  ];
+});
+
 function attributes(p: Pick<Props, "id" | "label" | "describedBy" | "invalid" | "disabled">): Extension {
   const attrs: Record<string, string> = {
     id: p.id,
@@ -84,6 +103,7 @@ export function FormulaEditor(props: Props) {
         doc: p.value.replace(/\r?\n/g, " "),
         extensions: [
           singleLine,
+          lengthLimit,
           history(),
           Prec.high(keymap.of([{ key: "Enter", run: () => true, shift: () => true }, { key: "Mod-Enter", run: () => true }])),
           keymap.of([...defaultKeymap, ...historyKeymap]),

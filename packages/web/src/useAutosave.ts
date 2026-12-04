@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { parseDim } from "./evaluate";
 import type { EditorState } from "./state/editorState";
 import { toPreset } from "./state/toPreset";
 import type { PresetStore } from "./storage/presetStore";
@@ -23,7 +24,9 @@ export function useAutosave(
   store: PresetStore,
   delayMs = AUTOSAVE_DELAY_MS,
   maxWaitMs = AUTOSAVE_MAX_WAIT_MS
-): void {
+): string | null {
+  /** Why the current scene is not being autosaved, when it is not (shown by the Presets panel). */
+  const [note, setNote] = useState<string | null>(null);
   const input = useFrameInput(state); // changes only when something that is part of the image changes
   const latest = useRef(input);
   /** True from a real change until it has been written (or can never be written), so a flush never rewrites a saved draft. */
@@ -40,8 +43,15 @@ export function useAutosave(
     if (!dirty.current) return;
     try {
       const made = toPreset(latest.current);
-      if (!made.ok) dirty.current = false; // nothing valid to save; the last good draft stays
-      else if (store.saveDraft(made.preset)) dirty.current = false;
+      if (!made.ok) {
+        dirty.current = false; // nothing valid to save; the last good draft stays
+        // Grid-size text that is being typed is not worth a note; anything else (a limit, a bad slider) is.
+        const typing = parseDim(latest.current.colsText) === null || parseDim(latest.current.rowsText) === null;
+        setNote(typing ? null : `Scene not autosaved: ${made.errors[0]}`);
+      } else if (store.saveDraft(made.preset)) {
+        dirty.current = false;
+        setNote(null);
+      }
       // else: the store refused; stay dirty so the next timer or flush tries again
     } catch {
       // storage trouble must never break editing
@@ -70,4 +80,6 @@ export function useAutosave(
       flush(); // also clears both timers
     };
   }, []);
+
+  return note;
 }

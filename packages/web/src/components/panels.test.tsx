@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { PRESET_LIMITS } from "@gcc/core";
 import { App } from "../App";
 import { formatSliderValue } from "./SlidersPanel";
 import { contextOf } from "../test/fakeCanvas";
@@ -203,6 +204,22 @@ describe("scene panel keeps grid and sliders", () => {
     expect(screen.queryByText(/changed since you started editing/)).toBeNull();
     expect((screen.getByLabelText("Scene JSON") as HTMLTextAreaElement).value).not.toBe("{}");
   });
+
+  it("stops adding layers and sliders at the preset limits, and says why", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const addLayer = screen.getByRole("button", { name: "Add layer" }) as HTMLButtonElement;
+    const addSlider = screen.getByRole("button", { name: "Add slider" }) as HTMLButtonElement;
+    for (let i = 0; i < 30; i++) await user.click(addLayer);
+    expect(addLayer.disabled).toBe(true);
+    expect(screen.getAllByRole("tab")).toHaveLength(PRESET_LIMITS.layers);
+    expect(screen.getByText(/at most 32 layers/)).toBeTruthy();
+    expect(addLayer.getAttribute("aria-describedby")).toBeTruthy();
+    for (let i = 0; i < 32; i++) await user.click(addSlider);
+    expect(addSlider.disabled).toBe(true);
+    expect(screen.getByText(/at most 32 sliders/)).toBeTruthy();
+    expect(addSlider.getAttribute("aria-describedby")).toBeTruthy();
+  }, 30000);
 
   it("resets the preset select after loading", async () => {
     const user = userEvent.setup();

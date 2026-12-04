@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { PRESET_LIMITS } from "@gcc/core";
 import { describe, expect, it, vi } from "vitest";
 import { completionStatus, startCompletion } from "@codemirror/autocomplete";
 import { undo } from "@codemirror/commands";
@@ -51,6 +52,24 @@ describe("FormulaEditor", () => {
     const { box } = setup();
     setFormulaText(box(), "1 +\n2");
     expect(formulaText(box())).toBe("1 + 2");
+  });
+
+  it("truncates a paste that would pass the formula length limit, and refuses more once full", () => {
+    const { box, onChange } = setup({ value: "" });
+    const view = viewOf(box());
+    act(() => { view.dispatch({ changes: { from: 0, insert: "a".repeat(PRESET_LIMITS.formulaLength + 50) }, userEvent: "input.paste" }); });
+    expect(formulaText(box())).toBe("a".repeat(PRESET_LIMITS.formulaLength));
+    expect(onChange).toHaveBeenLastCalledWith("a".repeat(PRESET_LIMITS.formulaLength));
+    act(() => { view.dispatch({ changes: { from: 0, insert: "b" }, userEvent: "input.type" }); });
+    expect(formulaText(box())).toBe("a".repeat(PRESET_LIMITS.formulaLength));
+    act(() => { view.dispatch({ changes: { from: 0, to: 1 }, userEvent: "delete.backward" }); });
+    expect(formulaText(box())).toHaveLength(PRESET_LIMITS.formulaLength - 1);
+  });
+
+  it("does not shorten text that arrives from outside", () => {
+    const long = "a".repeat(PRESET_LIMITS.formulaLength + 10);
+    const { box } = setup({ value: long });
+    expect(formulaText(box())).toBe(long);
   });
 
   it("swallows Enter, Shift-Enter and Mod-Enter through the keymap", () => {

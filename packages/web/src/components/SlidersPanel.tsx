@@ -1,4 +1,5 @@
 import type { Dispatch } from "react";
+import { PRESET_LIMITS } from "@gcc/core";
 import { NumberField } from "./NumberField";
 import type { Action, EditorState } from "../state/editorState";
 
@@ -14,18 +15,21 @@ export function formatSliderValue(value: number, step: number): string {
 
 export function SlidersPanel({ state, dispatch }: { state: EditorState; dispatch: Dispatch<Action> }) {
   const names = state.sliders.map((s) => s.name);
-  const duplicates = names.some((n, i) => names.indexOf(n) !== i);
+  const full = names.length >= PRESET_LIMITS.sliders;
+  const duplicates =names.some((n, i) => names.indexOf(n) !== i);
   return (
     <section className="flex flex-col gap-2 text-sm">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold">Sliders</h2>
-        <button type="button" className="rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800"
+        <button type="button" disabled={full} aria-describedby={full ? "slider-limit" : undefined}
+          className="rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
           onClick={() => dispatch({ type: "addSlider" })}>
           Add slider
         </button>
       </div>
       <p className="text-neutral-400">Use a slider's name in any formula.</p>
-      {duplicates && <p className="text-amber-300">Duplicate names: the last one is used</p>}
+      {full && <p id="slider-limit" className="text-amber-300">A scene can have at most {PRESET_LIMITS.sliders} sliders.</p>}
+      {duplicates &&<p className="text-amber-300">Duplicate names: the last one is used</p>}
       {state.sliders.map((s) => (
         <div key={s.id} role="group" aria-label={`Slider ${s.name}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-neutral-800 p-2">
           <input type="text" aria-label="Slider name" className={`w-20 ${box}`} value={s.name}

@@ -1,4 +1,5 @@
 import { useRef, type Dispatch, type KeyboardEvent } from "react";
+import { PRESET_LIMITS } from "@gcc/core";
 import type { Action, EditorState } from "../state/editorState";
 
 const button =
@@ -29,6 +30,7 @@ export function LayerTabs({
     go(to);
   };
   const none = layers.length === 0;
+  const full = layers.length >= PRESET_LIMITS.layers;
   return (
     <section className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -57,7 +59,8 @@ export function LayerTabs({
             </button>
           ))}
         </div>
-        <button type="button" className={button} onClick={() => dispatch({ type: "addLayer" })}>Add layer</button>
+        <button type="button" className={button} disabled={full} aria-describedby={full ? "layer-limit" : undefined}
+          onClick={() => dispatch({ type: "addLayer" })}>Add layer</button>
         <button type="button" className={button} disabled={none} onClick={() => dispatch({ type: "removeLayer", index: selected })}>
           Remove layer
         </button>
@@ -71,6 +74,7 @@ export function LayerTabs({
         </button>
       </div>
       <p className="text-xs text-neutral-400">Layers are drawn in order; later layers are on top.</p>
+      {full && <p id="layer-limit" className="text-xs text-amber-300">A scene can have at most {PRESET_LIMITS.layers} layers.</p>}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { reducer, initialState, toSceneSpec, toSliderValues, parseSceneJson, type EditorState } from "./editorState";
-import { SHIPPED_PRESETS, type Preset } from "@gcc/core";
+import { PRESET_LIMITS, SHIPPED_PRESETS, type Preset } from "@gcc/core";
 import { computeFrame } from "../evaluate";
 import { toPreset } from "./toPreset";
 
@@ -37,6 +37,28 @@ describe("shipped presets as the starting scene", () => {
     const s = start();
     expect(s.layers.map(({ shape, formulas }) => ({ shape, formulas }))).toEqual(SHIPPED_PRESETS[0].layers);
     expect(s.background).toEqual(SHIPPED_PRESETS[0].background);
+  });
+});
+
+describe("editor limits (defence in depth)", () => {
+  it("ignores addLayer at the preset layer limit", () => {
+    let s = start();
+    for (let i = 0; i < PRESET_LIMITS.layers + 5; i++) s = reducer(s, { type: "addLayer" });
+    expect(s.layers).toHaveLength(PRESET_LIMITS.layers);
+    expect(reducer(s, { type: "addLayer" })).toBe(s);
+  });
+
+  it("ignores addSlider at the preset slider limit", () => {
+    let s = start();
+    for (let i = 0; i < PRESET_LIMITS.sliders + 5; i++) s = reducer(s, { type: "addSlider" });
+    expect(s.sliders).toHaveLength(PRESET_LIMITS.sliders);
+    expect(reducer(s, { type: "addSlider" })).toBe(s);
+  });
+
+  it("loadPreset writes the clamped grid size, so screen, draft and export agree", () => {
+    const wide: Preset = { ...SHIPPED_PRESETS[0], grid: { kind: "square", cols: 300, rows: 150 } };
+    const s = reducer(start(), { type: "loadPreset", preset: wide });
+    expect([s.colsText, s.rowsText]).toEqual(["100", "100"]);
   });
 });
 

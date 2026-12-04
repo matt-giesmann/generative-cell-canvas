@@ -27,7 +27,7 @@ export function App({ frameDelayMs = 0, store: injected }: AppProps) {
   const [store] = useState(() => injected ?? createPresetStore());
   const [draft] = useState(() => store.loadDraft());
   const [state, dispatch] = useReducer(reducer, draft.preset ?? undefined, initialState);
-  useAutosave(state, store);
+  const autosaveNote = useAutosave(state, store);
   const { result, pending } = useFrameState(state, frameDelayMs);
   const [frame, setFrame] = useState<Frame | null>(null);
   useEffect(() => {
@@ -49,7 +49,7 @@ export function App({ frameDelayMs = 0, store: injected }: AppProps) {
           <LayerTabs state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />
           <LayerEditor state={state} dispatch={dispatch} error={result.ok ? null : result} />
           <SlidersPanel state={state} dispatch={dispatch} />
-          <PresetsPanel state={state} dispatch={dispatch} store={store} startupNotice={draft.notice} />
+          <PresetsPanel state={state} dispatch={dispatch} store={store} startupNotice={draft.notice} autosaveNote={autosaveNote} />
           <ScenePanel key={state.loadCount} state={state} dispatch={dispatch} />
         </aside>
       }

@@ -164,6 +164,22 @@ describe("useAutosave", () => {
     expect(store.loadDraft().preset?.seed).toBe(2);
   });
 
+  it("reports why a scene is not saved, except while grid size text is being typed", () => {
+    const a = initialState();
+    const { result, rerender } = setup(a);
+    expect(result.current).toBeNull();
+    const tooLong = reducer(a, { type: "setFormula", index: 0, property: "size", text: "1".repeat(2001) });
+    rerender({ s: tooLong });
+    advance(AUTOSAVE_DELAY_MS);
+    expect(result.current).toMatch(/^Scene not autosaved: .*too long/);
+    rerender({ s: reducer(tooLong, { type: "setCols", text: "" }) });
+    advance(AUTOSAVE_DELAY_MS);
+    expect(result.current).toBeNull();
+    rerender({ s: reducer(a, { type: "setSeed", seed: 3 }) });
+    advance(AUTOSAVE_DELAY_MS);
+    expect(result.current).toBeNull();
+  });
+
   it("flushes a pending change on unmount, then stops listening", () => {
     const a = initialState();
     const { store, mem, rerender, unmount } = setup(a);
