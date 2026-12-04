@@ -108,7 +108,8 @@ describe("renderSceneToSvg: behaviour", () => {
 
   it("rejects bad options", () => {
     const sc = scene(one, { layers: [] });
-    for (const width of [0, -1, NaN, Infinity]) expect(() => renderSceneToSvg(one, sc, { width })).toThrow(RangeError);
+    for (const width of [0, -1, NaN, Infinity, 1e15, 1e21]) expect(() => renderSceneToSvg(one, sc, { width })).toThrow(RangeError);
+    expect(() => renderSceneToSvg(one, sc, { width: 1e15 })).toThrow(/width/);
     for (const precision of [-1, 7, 1.5]) expect(() => renderSceneToSvg(one, sc, { precision })).toThrow(/precision/);
   });
 

@@ -32,7 +32,7 @@ export interface ExportSize {
 /**
  * Pixel size of an export: `widthPx` (rounded to a whole pixel) wide, with the height that keeps the grid's
  * aspect ratio (hex grids are not square), at least 1. Throws RangeError for a width below 1 or not finite.
- * It does not apply the browser limits; see `describeExportRisk`.
+ * It does not apply the browser limits: callers must run `describeExportRisk` on the result before creating a canvas.
  */
 export function exportSize(grid: Pick<Grid, "width" | "height">, widthPx: number): ExportSize {
   if (!Number.isFinite(widthPx) || widthPx < 1) {

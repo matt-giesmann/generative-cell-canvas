@@ -31,6 +31,16 @@ describe("estimateSvgBytes", () => {
     expect(estimate).toBeLessThanOrEqual(actual * 1.8);
   });
 
+  it("is not below the real size for a heavy 64-sided scene at the widths the web can choose", () => {
+    const grid = createSquareGrid(100, 100);
+    const scene = evaluateScene(grid, { layers: [{ shape: "polygon", formulas: { sides: "64", size: "1.4", strokeWidth: "0.1", strokeAlign: "0" } }] }, { seed: 1 });
+    const estimate = estimateSvgBytes(scene);
+    for (const width of [1080, 2160, 3840, 8192]) {
+      const actual = renderSceneToSvg(grid, scene, { width }).length;
+      expect(estimate, `width ${width}`).toBeGreaterThanOrEqual(actual);
+    }
+  }, 60_000);
+
   it("grows with the cell count and the layer count", () => {
     const spec = (n: number) => ({ layers: Array.from({ length: n }, () => ({ shape: "polygon", formulas: { strokeWidth: "0.1" } })) });
     const est = (cols: number, layers: number) => {

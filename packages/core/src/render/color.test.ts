@@ -54,4 +54,12 @@ describe("hslPartsToHex", () => {
     expect(hex(360, 100, 50)).toBe(hex(0, 100, 50));
     expect(hex(NaN, 100, 50)).toBe(hex(0, 100, 50));
   });
+
+  it("always gives a valid #rrggbb, even for non-finite saturation or lightness", () => {
+    const parts = hslaParts(30, NaN, NaN, 1);
+    expect(parts.saturation).toBe(0);
+    expect(parts.lightness).toBe(0);
+    expect(hslPartsToHex(parts)).toMatch(/^#[0-9a-f]{6}$/);
+    expect(hslPartsToHex({ hue: 30, saturation: NaN, lightness: NaN })).toMatch(/^#[0-9a-f]{6}$/);
+  });
 });

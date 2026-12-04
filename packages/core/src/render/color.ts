@@ -1,4 +1,5 @@
-const clamp01 = (x: number) => Math.min(Math.max(x, 0), 1);
+/** Clamp to 0-1; a non-finite value (NaN, +-Infinity) counts as 0 so a colour is never "NaN". */
+const clamp01 = (x: number) => (Number.isFinite(x) ? Math.min(Math.max(x, 0), 1) : 0);
 const pct = (x: number) => Number((clamp01(x) * 100).toFixed(3));
 
 /** The numbers `hsla` prints: hue as given, saturation and lightness as percentages (0-100), alpha 0-1. */
@@ -30,8 +31,8 @@ export function hsla(hue: number, saturation: number, lightness: number, alpha: 
  */
 export function hslPartsToHex(p: Pick<HslaParts, "hue" | "saturation" | "lightness">): string {
   const hue = Number.isFinite(p.hue) ? ((p.hue % 360) + 360) % 360 : 0;
-  const s = p.saturation / 100;
-  const l = p.lightness / 100;
+  const s = Number.isFinite(p.saturation) ? p.saturation / 100 : 0;
+  const l = Number.isFinite(p.lightness) ? p.lightness / 100 : 0;
   const a = s * Math.min(l, 1 - l);
   const channel = (n: number) => {
     const k = (n + hue / 30) % 12;

@@ -12,7 +12,9 @@ export const SVG_WARN_BYTES = 20_000_000;
 /**
  * An SVG estimated above this many bytes (200 MB, about 1,000,000 elements) is refused. The writer works in one
  * synchronous pass, so this bounds how long a page can be frozen; no browser or editor opens such a file anyway.
- * The estimate stays within 1.8 x of the real size (tested), far below the JavaScript string limit.
+ * For the shipped presets the estimate is 1.0 to 1.8 x the real size at width 1000, and it is not below the real
+ * size for a heavy 64-sided 100 x 100 scene at 1080, 2160, 3840 and 8192 (all tested), far below the JavaScript
+ * string limit.
  */
 export const SVG_MAX_BYTES = 200_000_000;
 
@@ -24,13 +26,15 @@ const POLYGON_FILL = 60;
 const POLYGON_STROKE = 95;
 const CIRCLE_FILL = 70;
 const CIRCLE_STROKE = 110;
-const PER_VERTEX = 16;
+const PER_VERTEX = 18;
 
 /**
  * Estimate the size of the SVG `renderSceneToSvg` would write, in bytes, without writing it. It walks the
  * records once (no geometry), so it takes a few milliseconds even for hundreds of thousands of records. It counts
- * a fill element and a stroke element per cell whenever the properties say they would show, so it errs high
- * (a centred stroke is really one element, and a clamped stroke may vanish).
+ * a fill element and a stroke element per cell whenever the properties say they would show, so it errs high for
+ * the shipped presets and the tested widths (a centred stroke is really one element, and a clamped stroke may
+ * vanish). It does not take a width: it assumes coordinates of up to about 4 digits before the decimal point
+ * (widths up to the web's 8192); wider exports of heavy scenes can exceed it.
  */
 export function estimateSvgBytes(scene: EvaluatedScene): number {
   let total = FIXED + scene.layers.length * GROUP;

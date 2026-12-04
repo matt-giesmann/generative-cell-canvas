@@ -54,7 +54,10 @@ function paintAttrs(kind: "fill" | "stroke", hue: number, saturation: number, li
  * stroke radius (the centre line of the stroke band, which is how inward, centred and outward alignment work:
  * no clipping is needed) with the same width, and `miter` joins with limit 10 like the canvas. When both radii
  * print identically (centred stroke) they share one element. Rotation is applied to polygon vertices.
- * Output is deterministic. Throws RangeError for a bad width or precision, or output over `maxChars`.
+ * Output is deterministic. Throws RangeError for a bad width (not finite, below 1, or 1e15 and above, so numbers
+ * never print in exponent form) or precision, or output over `maxChars`. Callers should check
+ * `estimateSvgBytes` / `describeSvgRisk` first: this function does not refuse a huge scene until it has written
+ * `maxChars` characters.
  */
 export function renderSceneToSvg(grid: Grid, scene: EvaluatedScene, opts: SvgOptions = {}): string {
   const precision = opts.precision ?? 3;
@@ -62,7 +65,11 @@ export function renderSceneToSvg(grid: Grid, scene: EvaluatedScene, opts: SvgOpt
     throw new RangeError(`precision must be a whole number from 0 to 6, got ${precision}`);
   }
   const maxChars = opts.maxChars ?? SVG_MAX_CHARS;
-  const size = exportSize(grid, opts.width ?? SVG_DEFAULT_WIDTH);
+  const width = opts.width ?? SVG_DEFAULT_WIDTH;
+  if (!Number.isFinite(width) || width >= 1e15) {
+    throw new RangeError(`width must be a finite number below 1e15, got ${width}`);
+  }
+  const size = exportSize(grid, width);
   const sx = size.width / grid.width;
   const sy = size.height / grid.height;
   const num = (n: number) => formatNumber(n, precision);
