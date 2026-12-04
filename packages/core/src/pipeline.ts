@@ -1,5 +1,6 @@
 import { compileFormula, FormulaError, type CompiledFormula } from "./formula/compile";
 import { createFunctions, FUNCTION_ARITY } from "./formula/functions";
+import { BUILTIN_VARIABLES, HEX_VARIABLES } from "./formula/names";
 import type { Cell, Grid } from "./grid/types";
 import { LAYER_PROPERTIES } from "./registry/properties";
 
@@ -11,9 +12,6 @@ export const PROPERTY_DEFAULTS: Readonly<Record<string, number>> = Object.freeze
   Object.fromEntries(LAYER_PROPERTIES.map((p) => [p.name, p.default]))
 );
 
-const BUILTIN_VARIABLES = ["x", "y", "u", "v", "r", "theta", "t"];
-/** Cube coordinates: offered to formulas on hex grids only, but reserved as slider names on every grid. */
-const HEX_VARIABLES = ["q", "s"];
 
 const SLIDER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MATHJS_LITERALS = ["true", "false", "null", "undefined", "NaN", "Infinity", "not"];

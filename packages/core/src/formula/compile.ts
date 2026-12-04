@@ -1,5 +1,6 @@
 import { parse } from "mathjs";
 import { FUNCTION_ARITY, type FormulaFunctions } from "./functions";
+import { CONSTANT_VALUES } from "./names";
 
 export type Scope = Record<string, number>;
 export type CompiledFormula = (scope: Scope) => number;
@@ -21,7 +22,6 @@ export class FormulaError extends Error {
   }
 }
 
-const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E };
 
 // Minimal view of the mathjs node fields we use.
 interface Node {
@@ -66,7 +66,7 @@ function generate(node: Node, source: string, opts: CompileOptions): string {
 
     case "SymbolNode": {
       const name = node.name as string;
-      if (Object.hasOwn(CONSTANTS, name)) return `(${CONSTANTS[name]})`;
+      if (Object.hasOwn(CONSTANT_VALUES, name)) return `(${CONSTANT_VALUES[name]})`;
       if (opts.variables.includes(name)) return `s[${JSON.stringify(name)}]`;
       return fail(`Unknown variable '${name}'`, name);
     }

@@ -21,3 +21,6 @@ export { listProperties, getProperty } from "./registry/properties";
 export type { PropertyDef } from "./registry/properties";
 export { listShapes, getShape } from "./registry/shapes";
 export type { ShapeDef } from "./registry/shapes";
+export {
+  BUILTIN_VARIABLES, HEX_VARIABLES, CONSTANT_VALUES, VARIABLE_DOCS, CONSTANT_DOCS, FUNCTION_DOCS,
+} from "./formula/names";

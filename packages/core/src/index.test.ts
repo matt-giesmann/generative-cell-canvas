@@ -32,12 +32,18 @@ describe("core public API", () => {
 
   it("exports exactly the intended runtime set", () => {
     expect(Object.keys(core).sort()).toEqual([
+      "BUILTIN_VARIABLES",
+      "CONSTANT_DOCS",
+      "CONSTANT_VALUES",
       "DEFAULT_BACKGROUND",
       "FUNCTION_ARITY",
+      "FUNCTION_DOCS",
       "FormulaError",
+      "HEX_VARIABLES",
       "MAX_CELLS",
       "PROPERTY_DEFAULTS",
       "PipelineError",
+      "VARIABLE_DOCS",
       "compileFormula",
       "createFunctions",
       "createHexGrid",

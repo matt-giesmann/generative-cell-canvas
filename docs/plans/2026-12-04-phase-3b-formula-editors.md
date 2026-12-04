@@ -163,6 +163,8 @@ git add packages/core
 git commit -m "feat(core): export formula names and one-line docs"
 ```
 
+**As built:** `packages/core/src/index.test.ts` has an "exports exactly the intended runtime set" test that lists every runtime export, so the six new names were added to that list (it would otherwise fail). `noise()` output range confirmed as 0 to 1 in `noise.ts`, so the description text is unchanged. Core test count is 233 (the index test was edited, not added).
+
 ---
 
 ### Task 2: Formula error position reaches the UI
