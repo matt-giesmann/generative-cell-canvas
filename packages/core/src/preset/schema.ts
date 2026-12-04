@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { checkDimensions } from "../grid/dims";
+import { checkDimensions, MAX_CELLS } from "../grid/dims";
 import { checkSliders, PipelineError, PROPERTY_DEFAULTS } from "../pipeline";
 import { getShape, listShapes } from "../registry/shapes";
 import type { Background } from "../scene";
@@ -8,7 +8,7 @@ import type { Background } from "../scene";
 export const PRESET_VERSION = 1 as const;
 
 /** Upper bounds that keep a hand-edited or generated file from being absurd. */
-export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, formulaLength: 2000 });
+export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, formulaLength: 2000, cellLayers: 4_000_000 });
 
 export type PresetGridKind = "square" | "hex-flat" | "hex-pointy";
 const GRID_KINDS = ["square", "hex-flat", "hex-pointy"] as const;
@@ -50,7 +50,7 @@ const gridSchema = z
     rows: dim,
   })
   .superRefine((g, ctx) => {
-    if (g.cols < 1 || g.rows < 1) return; // already reported by the field checks
+    if (!Number.isInteger(g.cols) || !Number.isInteger(g.rows) || g.cols < 1 || g.rows < 1) return; // already reported by the field checks
     try {
       checkDimensions(g.cols, g.rows);
     } catch (err) {
@@ -121,6 +121,14 @@ const presetSchema = z
     sliders: z.array(sliderSchema, "must be a list").max(PRESET_LIMITS.sliders, `must have at most ${PRESET_LIMITS.sliders} sliders`),
   })
   .superRefine((p, ctx) => {
+    const cells = p.grid.cols * p.grid.rows;
+    if (cells <= MAX_CELLS && cells * p.layers.length > PRESET_LIMITS.cellLayers) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["layers"],
+        message: `Too much work: ${cells} cells x ${p.layers.length} layers; limit is ${PRESET_LIMITS.cellLayers} cell-layers`,
+      });
+    }
     const seen = new Set<string>();
     p.sliders.forEach((s, i) => {
       if (seen.has(s.name)) ctx.addIssue({ code: "custom", path: ["sliders", i, "name"], message: `duplicate slider name '${s.name}'` });

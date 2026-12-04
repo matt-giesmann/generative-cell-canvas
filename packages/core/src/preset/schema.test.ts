@@ -109,6 +109,20 @@ describe("parsePreset", () => {
     ]);
   });
 
+  it("bounds cells x layers", () => {
+    const circles = (n: number) => Array.from({ length: n }, () => ({ shape: "circle" }));
+    const grid = (cols: number, rows: number) => ({ kind: "square", cols, rows });
+    expect(parsePreset({ ...GOOD(), grid: grid(2000, 1000), layers: circles(1) }).ok).toBe(true);
+    expect(errorsOf({ ...GOOD(), grid: grid(2000, 1000), layers: circles(3) })).toEqual([
+      "layers: Too much work: 2000000 cells x 3 layers; limit is 4000000 cell-layers",
+    ]);
+    expect(parsePreset({ ...GOOD(), grid: grid(100, 100), layers: circles(32) }).ok).toBe(true);
+  });
+
+  it("reports a huge non-integer dimension once", () => {
+    expect(errorsOf({ ...GOOD(), grid: { kind: "square", cols: 1e9 + 0.5, rows: 20 } })).toEqual(["grid.cols: must be a whole number"]);
+  });
+
   it("enforces the count and name limits", () => {
     const layers = Array.from({ length: PRESET_LIMITS.layers + 1 }, () => ({ shape: "circle" }));
     expect(errorsOf({ ...GOOD(), layers })).toEqual([`layers: must have at most ${PRESET_LIMITS.layers} layers`]);

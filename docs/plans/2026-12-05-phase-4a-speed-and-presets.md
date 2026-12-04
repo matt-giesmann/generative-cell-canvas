@@ -937,6 +937,8 @@ git add packages/core pnpm-lock.yaml
 git commit -m "feat(core): versioned preset schema with validation, serialization and migration hook"
 ```
 
+**As built (review fix):** added `PRESET_LIMITS.cellLayers = 4_000_000`; a preset whose cols x rows x layers exceeds it is rejected with `layers: Too much work: N cells x M layers; limit is 4000000 cell-layers` (the 2,000,000 cell cap is unchanged, and the work check is skipped when that cap already fired). A huge non-integer `grid.cols` now reports only `must be a whole number`. Tests added for 2,000,000 x 1 (ok), 2,000,000 x 3 (rejected), 100 x 100 x 32 (ok) and the single-message case.
+
 ---
 
 ### Task 3: Shipped presets in core, with fingerprint tests
@@ -1162,6 +1164,8 @@ Expected: pass. (Typecheck will fail in `packages/web` only if something else wa
 git add packages/core
 git commit -m "feat(core): ship four full presets with cell-record fingerprint tests"
 ```
+
+**As built (review fix):** the fingerprint helper now formats values with a `fixed6` function that maps `-0.000000` to `0.000000` (the plan's `value + 0` did not fold `-1e-9`), and it also hashes each record's cell (cx, cy, col, row, q, s where present) and, as a separate `bg` part of the line, the preset background. The inline snapshot lines therefore read `name: kind CxR seed N bg HASH | shape xCOUNT HASH | ...`. Meta-tests cover `fixed6` and show that changing one formula, the background hue or the grid kind changes the fingerprint.
 
 ---
 
