@@ -31,7 +31,7 @@ describe("saved presets", () => {
     const r = store.remove("a");
     expect(r.ok && r.removed?.name).toBe("A");
     expect(store.list().presets.map((p) => p.name)).toEqual(["B"]);
-    expect(store.remove("nope")).toEqual({ ok: true, removed: null });
+    expect(store.remove("nope")).toEqual({ ok: true, removed: null, index: -1 });
   });
 
   it("refuses an unnamed or invalid preset", () => {
@@ -132,5 +132,40 @@ describe("browserStorage", () => {
     const fake = {} as Storage;
     expect(browserStorage({ localStorage: fake })).toBe(fake);
     expect(browserStorage({ get localStorage(): Storage { throw new Error("blocked"); } })).toBeNull();
+  });
+
+  it("keeps the first backup when a second corruption happens, and notes it", () => {
+    const mem = new MemoryStorage();
+    mem.setItem(PRESETS_KEY, "{ first");
+    createPresetStore(mem).save(named("One"));
+    mem.setItem(PRESETS_KEY, "{ second");
+    const store = createPresetStore(mem);
+    expect(store.list().notices[0]).toMatch(/backup/);
+    store.save(named("Two"));
+    expect(mem.getItem(PRESETS_BACKUP_KEY)).toBe("{ first");
+    expect(mem.getItem(PRESETS_BACKUP_KEY + ".2")).toBe("{ second");
+  });
+
+  it("treats a blob from a newer version, or without a presets array, as unreadable", () => {
+    for (const blob of [JSON.stringify({ version: 2, presets: [] }), JSON.stringify({ version: 2 })]) {
+      const mem = new MemoryStorage();
+      mem.setItem(PRESETS_KEY, blob);
+      const store = createPresetStore(mem);
+      expect(store.list().notices[0]).toMatch(/could not be read/);
+      store.save(named("N"));
+      expect(mem.getItem(PRESETS_BACKUP_KEY)).toBe(blob);
+    }
+  });
+
+  it("restore puts a preset back at its index and refuses a taken name", () => {
+    const store = createPresetStore(new MemoryStorage());
+    store.save(named("A"));
+    store.save(named("B"));
+    store.save(named("C"));
+    const removed = store.remove("B");
+    expect(removed).toEqual({ ok: true, removed: named("B"), index: 1 });
+    expect(store.restore(named("B"), 1)).toEqual({ ok: true });
+    expect(store.list().presets.map((p) => p.name)).toEqual(["A", "B", "C"]);
+    expect(store.restore(named("b"), 0)).toEqual({ ok: false, conflict: true, error: expect.stringMatching(/exists/) });
   });
 });

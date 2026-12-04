@@ -1,14 +1,16 @@
-import { useState, type Dispatch } from "react";
+import { useEffect, useRef, useState, type Dispatch } from "react";
 import { SHIPPED_PRESETS, type Preset } from "@gcc/core";
 import type { Action, EditorState } from "../state/editorState";
 import { toPreset } from "../state/toPreset";
-import type { PresetStore } from "../storage/presetStore";
+import { PRESETS_KEY, type PresetStore } from "../storage/presetStore";
 
 const btn = "rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800";
 const box = "min-w-0 rounded border border-neutral-700 bg-neutral-900 px-2 py-1";
 
 type Message = { tone: "info" | "error"; lines: string[] };
-type Undo = { restore: Preset };
+/** index is set when undoing a delete (put back where it was); null when undoing a replace. */
+type Undo = { restore: Preset; index: number | null };
+type Focus = { kind: "load"; name: string } | { kind: "load-at"; index: number };
 
 interface Props {
   state: EditorState;
@@ -23,6 +25,28 @@ export function PresetsPanel({ state, dispatch, store, startupNotice = null }: P
   const [name, setName] = useState("");
   const [message, setMessage] = useState<Message | null>(startupNotice ? { tone: "info", lines: [startupNotice] } : null);
   const [undo, setUndo] = useState<Undo | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const focusNext = useRef<Focus | null>(null);
+
+  // Another tab may change the saved presets.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === PRESETS_KEY) setListing(store.list());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [store]);
+
+  // Keyboard users must not lose their place when the button they pressed disappears.
+  useEffect(() => {
+    const target = focusNext.current;
+    if (!target) return;
+    focusNext.current = null;
+    const loads = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-load]") ?? []);
+    const button = target.kind === "load" ? loads.find((b) => b.dataset.load === target.name) : loads[Math.min(target.index, loads.length - 1)];
+    (button ?? nameRef.current)?.focus();
+  });
 
   const say = (tone: Message["tone"], ...lines: string[]) => setMessage({ tone, lines });
   const refresh = () => setListing(store.list());
@@ -35,7 +59,7 @@ export function PresetsPanel({ state, dispatch, store, startupNotice = null }: P
     const saved = store.save(made.preset);
     if (!saved.ok) return say("error", saved.error);
     refresh();
-    setUndo(saved.replaced ? { restore: saved.replaced } : null);
+    setUndo(saved.replaced ? { restore: saved.replaced, index: null } : null);
     say("info", saved.replaced ? `Replaced the saved preset "${trimmed}".` : `Saved "${trimmed}".`);
   };
 
@@ -50,20 +74,28 @@ export function PresetsPanel({ state, dispatch, store, startupNotice = null }: P
     const removed = store.remove(preset.name!);
     if (!removed.ok) return say("error", removed.error);
     refresh();
-    setUndo(removed.removed ? { restore: removed.removed } : null);
+    focusNext.current = { kind: "load-at", index: listing.presets.indexOf(preset) };
+    if (!removed.removed) {
+      setUndo(null);
+      return say("info", `"${preset.name}" was already gone.`);
+    }
+    setUndo({ restore: removed.removed, index: removed.index });
     say("info", `Deleted "${preset.name}".`);
   };
 
   const undoLast = () => {
     if (!undo) return;
-    const restored = store.save(undo.restore);
-    if (!restored.ok) return say("error", restored.error);
+    const restored = undo.index === null ? store.save(undo.restore) : store.restore(undo.restore, undo.index);
+    if (!restored.ok) {
+      refresh();
+      if ("conflict" in restored && restored.conflict) setUndo(null);
+      return say("error", restored.error);
+    }
     refresh();
     setUndo(null);
+    focusNext.current = { kind: "load", name: undo.restore.name! };
     say("info", `Restored "${undo.restore.name}".`);
   };
-
-  const notices = [...listing.notices];
 
   return (
     <section aria-labelledby="presets-heading" className="flex flex-col gap-2 text-sm">
@@ -82,16 +114,16 @@ export function PresetsPanel({ state, dispatch, store, startupNotice = null }: P
 
       <div className="flex items-center gap-2">
         <label htmlFor="preset-name">Preset name</label>
-        <input id="preset-name" type="text" maxLength={80} className={`${box} flex-1`} value={name}
+        <input id="preset-name" ref={nameRef} type="text" maxLength={80} className={`${box} flex-1`} value={name}
           onChange={(e) => setName(e.target.value)} />
         <button type="button" className={btn} onClick={save}>Save</button>
       </div>
 
-      <ul aria-label="Saved presets" className="flex flex-col gap-1">
-        {listing.presets.map((p) => (
-          <li key={p.name} className="flex items-center gap-2">
+      <ul aria-label="Saved presets" ref={listRef} className="flex flex-col gap-1">
+        {listing.presets.map((p, i) => (
+          <li key={`${i}-${p.name}`} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
-            <button type="button" className={btn} aria-label={`Load ${p.name}`} onClick={() => load(p)}>Load</button>
+            <button type="button" className={btn} aria-label={`Load ${p.name}`} data-load={p.name} onClick={() => load(p)}>Load</button>
             <button type="button" className={btn} aria-label={`Delete ${p.name}`} onClick={() => remove(p)}>Delete</button>
           </li>
         ))}
@@ -105,10 +137,11 @@ export function PresetsPanel({ state, dispatch, store, startupNotice = null }: P
       )}
       <div className="flex items-center gap-2">
         <p aria-live="polite" className="min-h-5 flex-1 text-neutral-300">
-          {[...(message?.tone === "info" ? message.lines : []), ...notices].join(" ")}
+          {(message?.tone === "info" ? message.lines : []).join(" ")}
         </p>
         {undo && <button type="button" className={btn} onClick={undoLast}>Undo</button>}
       </div>
+      {listing.notices.map((n) => <p key={n} className="text-neutral-400">{n}</p>)}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SHIPPED_PRESETS } from "@gcc/core";
 import { App } from "../App";
@@ -123,5 +123,90 @@ describe("presets panel: saved presets", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     const list = screen.getByRole("list", { name: "Saved presets" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+  });
+});
+
+const saveAs = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.clear(screen.getByLabelText("Preset name"));
+  await user.type(screen.getByLabelText("Preset name"), name);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+};
+
+describe("presets panel: review fixes", () => {
+  it("drops a stale Scene JSON draft when a preset is loaded, so Apply JSON cannot clobber it", async () => {
+    const { user } = setup();
+    fireEvent.change(screen.getByLabelText("Scene JSON"), { target: { value: "{ stale" } });
+    await user.selectOptions(screen.getByLabelText("Preset"), "Noise field (with sliders)");
+    const text = (screen.getByLabelText("Scene JSON") as HTMLTextAreaElement).value;
+    expect(text).not.toBe("{ stale");
+    await user.click(screen.getByRole("button", { name: "Apply JSON" }));
+    expect(tabs()).toEqual(["Layer 1: circle"]);
+    expect((screen.getByLabelText("scale value") as HTMLInputElement).value).toBe("4");
+  });
+
+  it("Undo after Delete refuses to overwrite a same-name preset saved meanwhile", async () => {
+    const { user, store } = setup();
+    await saveAs(user, "Dup");
+    await user.click(screen.getByRole("button", { name: "Delete Dup" }));
+    store.save({ ...SHIPPED_PRESETS[0], name: "Dup", seed: 5 }); // e.g. from another tab
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/Cannot undo: a preset named "Dup" exists now/);
+    expect(store.list().presets.map((p) => p.seed)).toEqual([5]);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("Undo after Delete puts the preset back at its old position", async () => {
+    const { user, store } = setup();
+    await saveAs(user, "A");
+    await saveAs(user, "B");
+    await saveAs(user, "C");
+    await user.click(screen.getByRole("button", { name: "Delete B" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(store.list().presets.map((p) => p.name)).toEqual(["A", "B", "C"]);
+  });
+
+  it("moves focus to the next item's Load after Delete, the previous at the end, the name field when empty", async () => {
+    const { user } = setup();
+    await saveAs(user, "A");
+    await saveAs(user, "B");
+    await saveAs(user, "C");
+    await user.click(screen.getByRole("button", { name: "Delete B" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Load C" }));
+    await user.click(screen.getByRole("button", { name: "Delete C" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Load A" }));
+    await user.click(screen.getByRole("button", { name: "Delete A" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Preset name"));
+  });
+
+  it("moves focus to the restored item's Load after Undo", async () => {
+    const { user } = setup();
+    await saveAs(user, "A");
+    await user.click(screen.getByRole("button", { name: "Delete A" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Load A" }));
+  });
+
+  it("says a delete of an entry that is already gone is already gone", async () => {
+    const { user, store } = setup();
+    await saveAs(user, "Ghost");
+    store.remove("Ghost"); // removed elsewhere
+    await user.click(screen.getByRole("button", { name: "Delete Ghost" }));
+    expect(screen.getByText(/"Ghost" was already gone/)).toBeTruthy();
+    expect(screen.queryByText(/Deleted/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("refreshes the list when another tab changes storage", () => {
+    const { store } = setup();
+    expect(screen.queryByRole("button", { name: "Load Other" })).toBeNull();
+    store.save({ ...SHIPPED_PRESETS[0], name: "Other" });
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: PRESETS_KEY })); });
+    expect(screen.getByRole("button", { name: "Load Other" })).toBeTruthy();
+  });
+
+  it("keeps store notices out of the live region", () => {
+    render(<App store={createPresetStore(null)} />);
+    const notice = screen.getByText("Saving presets is not available in this browser.");
+    expect(notice.closest("[aria-live]")).toBeNull();
   });
 });

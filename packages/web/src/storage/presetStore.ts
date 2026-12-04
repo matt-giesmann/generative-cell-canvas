@@ -3,6 +3,8 @@ import { parsePreset, serializePreset, type Preset } from "@gcc/core";
 export const PRESETS_KEY = "gcc.presets.v1";
 /** Where an unreadable saved-presets blob is copied before the first write replaces it. */
 export const PRESETS_BACKUP_KEY = "gcc.presets.v1.unreadable";
+/** Further unreadable blobs go to <backup key>.2 .. .5; the first backup is never overwritten. */
+export const MAX_BACKUPS = 5;
 export const DRAFT_KEY = "gcc.draft.v1";
 export const MAX_SAVED = 100;
 
@@ -28,7 +30,9 @@ export interface ListResult {
   notices: string[];
 }
 export type SaveResult = { ok: true; replaced: Preset | null } | { ok: false; error: string };
-export type RemoveResult = { ok: true; removed: Preset | null } | { ok: false; error: string };
+/** index is the position of the entry in the stored list, for restore. */
+export type RemoveResult = { ok: true; removed: Preset | null; index: number } | { ok: false; error: string };
+export type RestoreResult = { ok: true } | { ok: false; error: string; conflict?: boolean };
 export interface DraftResult {
   preset: Preset | null;
   notice: string | null;
@@ -39,6 +43,8 @@ export interface PresetStore {
   /** Needs a name. A preset with the same name (ignoring case) is replaced in place. */
   save(preset: Preset): SaveResult;
   remove(name: string): RemoveResult;
+  /** Puts a deleted preset back at index. Refuses (conflict) when its name is taken now; never overwrites. */
+  restore(preset: Preset, index: number): RestoreResult;
   loadDraft(): DraftResult;
   saveDraft(preset: Preset): boolean;
 }
@@ -64,16 +70,28 @@ export function createPresetStore(storage: StorageLike | null = browserStorage()
     try {
       const data: unknown = JSON.parse(raw);
       const presets = (data as { presets?: unknown } | null)?.presets;
-      if (Array.isArray(presets)) return { entries: presets, unreadable: null };
+      const version = (data as { version?: unknown } | null)?.version;
+      if (Array.isArray(presets) && (version === undefined || version === 1)) return { entries: presets, unreadable: null };
     } catch {
       // fall through: unreadable
     }
     return { entries: [], unreadable: raw };
   }
 
+  /** The first free backup key (or the one already holding this exact blob); the last slot is reused when all are taken. */
+  function backupKey(blob: string): string {
+    let key = PRESETS_BACKUP_KEY;
+    for (let n = 1; n <= MAX_BACKUPS; n++) {
+      key = n === 1 ? PRESETS_BACKUP_KEY : PRESETS_BACKUP_KEY + "." + n;
+      const held = storage!.getItem(key);
+      if (held === null || held === blob) return key;
+    }
+    return key;
+  }
+
   function write(blob: NonNullable<Stored>, entries: unknown[]): boolean {
     try {
-      if (blob.unreadable !== null) storage!.setItem(PRESETS_BACKUP_KEY, blob.unreadable);
+      if (blob.unreadable !== null) storage!.setItem(backupKey(blob.unreadable), blob.unreadable);
       storage!.setItem(PRESETS_KEY, JSON.stringify({ version: 1, presets: entries }));
       return true;
     } catch {
@@ -98,7 +116,7 @@ export function createPresetStore(storage: StorageLike | null = browserStorage()
       const good = readable(blob.entries);
       const notices: string[] = [];
       if (blob.unreadable !== null) {
-        notices.push("Saved presets could not be read, so none are shown. They are kept as a backup if you save a new one.");
+        notices.push("Saved presets could not be read, so none are shown. They are kept as a backup (key gcc.presets.v1.unreadable, or a numbered copy if one exists) if you save a new one.");
       }
       const skipped = blob.entries.length - good.length;
       if (skipped > 0) {
@@ -129,10 +147,26 @@ export function createPresetStore(storage: StorageLike | null = browserStorage()
       const blob = read();
       if (!blob) return { ok: false, error: UNAVAILABLE };
       const found = readable(blob.entries).find((g) => sameName(g.preset.name, name));
-      if (!found) return { ok: true, removed: null };
+      if (!found) return { ok: true, removed: null, index: -1 };
       const entries = blob.entries.filter((_, i) => i !== found.index);
       if (!write(blob, entries)) return { ok: false, error: WRITE_FAILED };
-      return { ok: true, removed: found.preset };
+      return { ok: true, removed: found.preset, index: found.index };
+    },
+
+    restore(preset, index) {
+      const checked = parsePreset(preset);
+      if (!checked.ok || checked.preset.name === undefined) return { ok: false, error: "That preset cannot be restored." };
+      const blob = read();
+      if (!blob) return { ok: false, error: UNAVAILABLE };
+      const good = readable(blob.entries);
+      if (good.some((g) => sameName(g.preset.name, checked.preset.name!))) {
+        return { ok: false, conflict: true, error: `Cannot undo: a preset named "${checked.preset.name}" exists now.` };
+      }
+      if (good.length >= MAX_SAVED) return { ok: false, error: `You can keep at most ${MAX_SAVED} saved presets; delete one first.` };
+      const entries = [...blob.entries];
+      entries.splice(Math.min(Math.max(index, 0), entries.length), 0, checked.preset);
+      if (!write(blob, entries)) return { ok: false, error: WRITE_FAILED };
+      return { ok: true };
     },
 
     loadDraft() {

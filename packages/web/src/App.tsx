@@ -46,7 +46,7 @@ export function App({ frameDelayMs = 0, store: injected }: AppProps) {
           <LayerEditor state={state} dispatch={dispatch} error={result.ok ? null : result} />
           <SlidersPanel state={state} dispatch={dispatch} />
           <PresetsPanel state={state} dispatch={dispatch} store={store} />
-          <ScenePanel state={state} dispatch={dispatch} />
+          <ScenePanel key={state.loadCount} state={state} dispatch={dispatch} />
         </aside>
       }
     />

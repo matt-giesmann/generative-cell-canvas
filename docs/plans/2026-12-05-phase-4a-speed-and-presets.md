@@ -1875,6 +1875,8 @@ git commit -m "feat(web): localStorage preset store and draft with validation on
 
 **As built:** implemented as written; no code changes were needed. Red step observed first: the isolation test failed (`expected '1' to be null`) and the store test file failed on the missing `presetStore` module. The 100-preset MAX_SAVED test takes about 320 ms. Totals after this task: 264 core, 224 web.
 
+**As built (review fix):** `remove` now returns `index` (-1 when nothing was removed), a `restore` method was added, and unreadable-blob backups no longer overwrite an earlier backup; see Task 6.
+
 ---
 
 ### Task 6: Presets panel (shipped and saved presets)
@@ -2217,6 +2219,8 @@ git commit -m "feat(web): Presets panel with shipped presets, named saves, load,
 ```
 
 **As built:** implemented as written; no code changes were needed. Red step observed first (9 of 11 tests failed: no "Preset name" field, `App` ignores `store`). Totals after this task: 264 core, 235 web.
+
+**As built (review fixes, 4-6):** (1) `EditorState` gained `loadCount`, bumped by `loadScene` and `loadPreset`; `App` uses it as the `key` of `ScenePanel`, so the Scene JSON draft and message reset on every load (overlaps Task 9's "modified" hint: that task can compare against `loadCount` instead of adding its own signal). (2) `PresetStore.remove` also returns the raw `index`; new `restore(preset, index)` re-inserts at that index and refuses (`conflict: true`, "Cannot undo: a preset named ... exists now.") when the name is taken; Undo after Delete uses it and drops the undo on conflict, while Undo after a replace still uses `save`. A delete of an entry already gone says so and offers no Undo. (3) A blob whose `version` is not 1, or with no `presets` array, is unreadable; its backup goes to `gcc.presets.v1.unreadable`, or `.2` to `.5` if that slot holds a different blob (the last slot is reused when all five are taken, the first is never overwritten); the notice names the key. (4) Focus moves to the next (else previous) Load after Delete, the name field when the list is empty, and the restored Load after Undo. Also: list keys are index+name, the panel listens for window `storage` events, store notices render in a plain paragraph outside the aria-live region. Totals: 264 core, 246 web.
 
 ---
 

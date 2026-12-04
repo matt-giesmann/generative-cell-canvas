@@ -29,6 +29,8 @@ export interface EditorState {
   selected: number;
   sliders: SliderState[];
   nextId: number;
+  /** Bumped by every loadScene/loadPreset, so views holding a local draft of the scene can start over. */
+  loadCount: number;
 }
 
 /** A scene to load: layers and background, optionally a grid. Presets and imported JSON use this. */
@@ -101,10 +103,12 @@ export function initialState(preset: Preset = SHIPPED_PRESETS[0]): EditorState {
       selected: 0,
       sliders: [],
       nextId: 1,
+      loadCount: 0,
     },
     { type: "loadPreset", preset }
   );
 }
+
 export function reducer(state: EditorState, action: Action): EditorState {
   switch (action.type) {
     case "setGridKind":
@@ -165,6 +169,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
         layers,
         selected: 0,
         nextId: state.nextId + layers.length,
+        loadCount: state.loadCount + 1,
       };
     }
     case "loadPreset": {
@@ -182,6 +187,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
         selected: 0,
         sliders,
         nextId: state.nextId + layers.length + sliders.length,
+        loadCount: state.loadCount + 1,
       };
     }
   }
