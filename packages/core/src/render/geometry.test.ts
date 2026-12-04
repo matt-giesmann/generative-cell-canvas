@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveGeometry, polygonVertices } from "./geometry";
+import { resolveGeometry, polygonVertices, planShape } from "./geometry";
 import type { Cell } from "../grid/types";
 
 // A 1x1 grid rendered at 100x100 px: scale 100, the cell is 100 px across.
@@ -213,5 +213,33 @@ describe("resolveGeometry: cells with a fit diameter (hex)", () => {
 
   it("leaves square cells (no fit) unchanged", () => {
     expect(resolveGeometry("circle", vals(), cell, 100, 100).fillRadius).toBe(50);
+  });
+});
+
+describe("planShape", () => {
+  const cell = { col: 0, row: 0, cx: 0.5, cy: 0.5, width: 1, height: 1 };
+  const values = (o: Record<string, number> = {}) => ({
+    visible: 1, size: 1, fillAlpha: 1, strokeAlpha: 1, strokeWidth: 0, ...o,
+  });
+
+  it("is null for a hidden cell (visible must be above 0.5)", () => {
+    expect(planShape("polygon", values({ visible: 0.5 }), cell, 100, 100)).toBeNull();
+    expect(planShape("polygon", values({ visible: 0.51 }), cell, 100, 100)).not.toBeNull();
+  });
+
+  it("is null when nothing would be painted", () => {
+    expect(planShape("polygon", values({ size: 0, strokeWidth: 0.1 }), cell, 100, 100)).toBeNull();
+    expect(planShape("polygon", values({ fillAlpha: 0 }), cell, 100, 100)).toBeNull();
+  });
+
+  it("reports fill and stroke separately, with the geometry", () => {
+    const fillOnly = planShape("circle", values(), cell, 100, 100)!;
+    expect([fillOnly.fillOn, fillOnly.strokeOn]).toEqual([true, false]);
+    expect(fillOnly.geometry.fillRadius).toBe(50);
+    const both = planShape("circle", values({ strokeWidth: 0.1 }), cell, 100, 100)!;
+    expect([both.fillOn, both.strokeOn]).toEqual([true, true]);
+    const ringOnly = planShape("circle", values({ fillAlpha: 0, strokeWidth: 0.1 }), cell, 100, 100)!;
+    expect([ringOnly.fillOn, ringOnly.strokeOn]).toEqual([false, true]);
+    expect(planShape("circle", values({ strokeWidth: 0.1, strokeAlpha: 0 }), cell, 100, 100)!.strokeOn).toBe(false);
   });
 });

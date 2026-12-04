@@ -73,6 +73,8 @@ Web:
 
 ### Task 1: Shared shape plan, HSL to hex, and the `skipBackground` render option
 
+> **As built:** the plan's code compiled and passed unchanged. One addition: `packages/core/src/render/sceneGolden.test.ts` holds golden call logs of `renderScene` (5 scenes: square strokeAlign 0 / 0.5 / 1 with opacity, flat hex with rotation, pointy hex with three layers) captured from the code BEFORE the `planShape` refactor, so the canvas output is proven unchanged. Core is now 278 tests (264 + 9 planned + 5 golden); web stays 311.
+
 **Files:**
 - Modify: `packages/core/src/render/color.ts`, `color.test.ts`, `geometry.ts`, `geometry.test.ts`, `scene.ts`, `scene.test.ts`, `packages/core/src/index.ts`
 

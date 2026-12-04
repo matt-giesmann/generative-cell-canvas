@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { hsla } from "./color";
+import { hsla, hslaParts, hslPartsToHex } from "./color";
 
 describe("hsla", () => {
   it("formats an hsl() string with alpha, scaling 0-1 values to percentages", () => {
@@ -21,5 +21,37 @@ describe("hsla", () => {
   it("avoids floating point noise in percentages", () => {
     expect(hsla(0, 0.7, 0.07, 1)).toBe("hsl(0 70% 7% / 1)");
     expect(hsla(0, 0.123456, 0.5, 0.25)).toBe("hsl(0 12.346% 50% / 0.25)");
+  });
+});
+
+describe("hslaParts", () => {
+  it("returns the numbers hsla prints", () => {
+    expect(hslaParts(200, 0.7, 0.5, 1)).toEqual({ hue: 200, saturation: 70, lightness: 50, alpha: 1 });
+    expect(hslaParts(-30, 2, -1, 0.123456)).toEqual({ hue: -30, saturation: 100, lightness: 0, alpha: 0.1235 });
+  });
+});
+
+describe("hslPartsToHex", () => {
+  const hex = (hue: number, saturation: number, lightness: number) => hslPartsToHex({ hue, saturation, lightness });
+
+  it("converts the primaries and greys", () => {
+    expect(hex(0, 100, 50)).toBe("#ff0000");
+    expect(hex(120, 100, 50)).toBe("#00ff00");
+    expect(hex(240, 100, 50)).toBe("#0000ff");
+    expect(hex(0, 0, 100)).toBe("#ffffff");
+    expect(hex(0, 0, 0)).toBe("#000000");
+    expect(hex(0, 0, 7)).toBe("#121212");
+  });
+
+  it("matches hand-checked CSS conversions", () => {
+    expect(hex(200, 70, 50)).toBe("#269dd9");
+    expect(hex(120, 70, 60)).toBe("#52e052");
+  });
+
+  it("wraps the hue like CSS and survives a non-finite hue", () => {
+    expect(hex(-120, 100, 50)).toBe(hex(240, 100, 50));
+    expect(hex(480, 100, 50)).toBe(hex(120, 100, 50));
+    expect(hex(360, 100, 50)).toBe(hex(0, 100, 50));
+    expect(hex(NaN, 100, 50)).toBe(hex(0, 100, 50));
   });
 });

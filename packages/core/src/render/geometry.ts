@@ -83,3 +83,30 @@ export function polygonVertices(sides: number, radius: number): { x: number; y: 
   }
   return out;
 }
+
+/** What to draw for one cell: the geometry and whether the fill and the stroke are painted. */
+export interface ShapePlan {
+  geometry: Geometry;
+  fillOn: boolean;
+  strokeOn: boolean;
+}
+
+/**
+ * Decide what one cell paints. Returns null when the cell is hidden (`visible` must be above 0.5) or when
+ * neither fill nor stroke would be visible. The canvas renderer and the SVG writer both call this, so they
+ * cannot disagree about which shapes exist.
+ */
+export function planShape(
+  shape: string,
+  values: Record<string, number>,
+  cell: Cell,
+  sx: number,
+  sy: number
+): ShapePlan | null {
+  if (!(values.visible > 0.5)) return null;
+  const geometry = resolveGeometry(shape, values, cell, sx, sy);
+  const fillOn = values.fillAlpha > 0 && geometry.fillRadius > 0;
+  const strokeOn =
+    values.strokeAlpha > 0 && geometry.fillRadius > 0 && geometry.strokeWidth > 0 && geometry.strokeRadius > 0;
+  return fillOn || strokeOn ? { geometry, fillOn, strokeOn } : null;
+}

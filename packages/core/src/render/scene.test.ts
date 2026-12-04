@@ -153,4 +153,19 @@ describe("renderScene", () => {
     const ctx = render(one, { layers: [{ shape: "polygon", formulas: { size: "0", strokeWidth: "0.1", strokeAlign: "1" } }] });
     expect(ctx.names()).toEqual(["fillRect"]);
   });
+  it("skips the background fill when skipBackground is set, and still draws the shapes", () => {
+    const ctx = new FakeCtx();
+    const scene = evaluateScene(one, { layers: [{ shape: "polygon" }] }, { seed: 1 });
+    renderScene(ctx, one, scene, 100, 100, { skipBackground: true });
+    expect(ctx.names()).toEqual(["save", "translate", "rotate", ...HEX_FILL, "restore"]);
+  });
+
+  it("paints the background by default and when skipBackground is false", () => {
+    const scene = evaluateScene(one, { layers: [] }, { seed: 1 });
+    for (const options of [undefined, {}, { skipBackground: false }]) {
+      const ctx = new FakeCtx();
+      renderScene(ctx, one, scene, 100, 100, options);
+      expect(ctx.names()).toEqual(["fillRect"]);
+    }
+  });
 });

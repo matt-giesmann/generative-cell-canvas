@@ -13,7 +13,7 @@ export type { Ctx2D } from "./render/canvas";
 export { evaluateScene, DEFAULT_BACKGROUND } from "./scene";
 export type { Background, LayerSpec, SceneSpec, SceneOptions, EvaluatedLayer, EvaluatedScene } from "./scene";
 export { renderScene } from "./render/scene";
-export type { ShapeCtx2D } from "./render/scene";
+export type { ShapeCtx2D, RenderSceneOptions } from "./render/scene";
 export { resolveGeometry, polygonVertices } from "./render/geometry";
 export type { Geometry } from "./render/geometry";
 export { hsla } from "./render/color";

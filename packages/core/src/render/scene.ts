@@ -2,7 +2,7 @@ import type { Grid } from "../grid/types";
 import type { EvaluatedScene } from "../scene";
 import type { Ctx2D } from "./canvas";
 import { hsla } from "./color";
-import { polygonVertices, resolveGeometry, type Geometry } from "./geometry";
+import { planShape, polygonVertices, type Geometry } from "./geometry";
 
 /**
  * The Canvas 2D calls the scene renderer uses: `Ctx2D` plus strokes, paths and
@@ -46,8 +46,17 @@ function tracePath(ctx: ShapeCtx2D, g: Geometry, radius: number): void {
   ctx.closePath();
 }
 
+/** Options for `renderScene`. */
+export interface RenderSceneOptions {
+  /**
+   * Leave out the background fill. On a fresh (transparent) canvas the image then has alpha 0 wherever no
+   * shape is drawn. Default false: the scene background fills the whole canvas.
+   */
+  skipBackground?: boolean;
+}
+
 /**
- * Draw an evaluated scene: the background, then each layer in order, one shape
+ * Draw an evaluated scene: the background (unless `skipBackground`), then each layer in order, one shape
  * per cell (fill first, then stroke). `pixelWidth` x `pixelHeight` is the
  * canvas size. Throws RangeError for a non-positive or non-finite size.
  */
@@ -56,24 +65,25 @@ export function renderScene(
   grid: Grid,
   scene: EvaluatedScene,
   pixelWidth: number,
-  pixelHeight: number
+  pixelHeight: number,
+  options: RenderSceneOptions = {}
 ): void {
   checkSize("pixelWidth", pixelWidth);
   checkSize("pixelHeight", pixelHeight);
   const sx = pixelWidth / grid.width;
   const sy = pixelHeight / grid.height;
 
-  const bg = scene.background;
-  ctx.fillStyle = hsla(bg.hue, bg.saturation, bg.lightness, 1);
-  ctx.fillRect(0, 0, pixelWidth, pixelHeight);
+  if (!options.skipBackground) {
+    const bg = scene.background;
+    ctx.fillStyle = hsla(bg.hue, bg.saturation, bg.lightness, 1);
+    ctx.fillRect(0, 0, pixelWidth, pixelHeight);
+  }
 
   for (const layer of scene.layers) {
     for (const { cell, values } of layer.records) {
-      if (!(values.visible > 0.5)) continue;
-      const g = resolveGeometry(layer.shape, values, cell, sx, sy);
-      const fillOn = values.fillAlpha > 0 && g.fillRadius > 0;
-      const strokeOn = values.strokeAlpha > 0 && g.fillRadius > 0 && g.strokeWidth > 0 && g.strokeRadius > 0;
-      if (!fillOn && !strokeOn) continue;
+      const plan = planShape(layer.shape, values, cell, sx, sy);
+      if (!plan) continue;
+      const { geometry: g, fillOn, strokeOn } = plan;
 
       ctx.save();
       ctx.translate(g.cx, g.cy);
