@@ -2076,6 +2076,8 @@ git commit -m "feat(web): PNG and SVG export modules, pending-frame rule and set
 
 ### Task 7: The "Export image" panel
 
+> **As built:** two deviations. (1) The plan's first test asserted `getAllByRole("status")` has length 1 ("the warnings line"), but `StatusBar` renders its `role="status"` only while there are warnings, so the default scene has none; the test now asserts `queryAllByRole("status")` has length 0 (the panel adds none). (2) `ExportPanel.run` also guards with a `useRef` flag set synchronously, so two clicks in the same tick cannot start two exports (the `busy` state alone updates only after render). No new timing dependence: the pending tests use fake timers as written. Web is now 371 tests (343 + 28: 22 panel, 3 pending, 3 SVG risk); core stays 325.
+
 **Files:**
 - Create: `packages/web/src/components/ExportPanel.tsx`, `ExportPanel.test.tsx`, `ExportPanel.pending.test.tsx`, `ExportPanel.svgRisk.test.tsx`
 - Modify: `packages/web/src/App.tsx`

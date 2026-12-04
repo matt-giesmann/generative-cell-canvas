@@ -1,9 +1,10 @@
 import { useEffect, useReducer, useState } from "react";
 import { reducer, initialState } from "./state/editorState";
 import type { Frame } from "./evaluate";
-import { useFrameState } from "./useFrame";
+import { useFrameInput, useFrameState } from "./useFrame";
 import { useAutosave } from "./useAutosave";
-import { createPresetStore, type PresetStore } from "./storage/presetStore";
+import { createPresetStore, type PresetStore, type StorageLike } from "./storage/presetStore";
+import { ExportPanel } from "./components/ExportPanel";
 import { CanvasView } from "./components/CanvasView";
 import { RenderBoundary } from "./components/RenderBoundary";
 import { StatusBar } from "./components/StatusBar";
@@ -21,15 +22,18 @@ interface AppProps {
   frameDelayMs?: number;
   /** Where presets are saved. Defaults to the browser's localStorage. */
   store?: PresetStore;
+  /** Where the export settings (width, transparency) are kept. Defaults to the browser's localStorage. */
+  exportStorage?: StorageLike | null;
 }
 
-export function App({ frameDelayMs = 0, store: injected }: AppProps) {
+export function App({ frameDelayMs = 0, store: injected, exportStorage }: AppProps) {
   const [store] = useState(() => injected ?? createPresetStore());
   const [draft] = useState(() => store.loadDraft());
   const [name, setName] = useState("");
   const [state, dispatch] = useReducer(reducer, draft.preset ?? undefined, initialState);
   const autosaveNote = useAutosave(state, store);
   const { result, pending } = useFrameState(state, frameDelayMs);
+  const input = useFrameInput(state);
   const [frame, setFrame] = useState<Frame | null>(null);
   useEffect(() => {
     if (result.ok) setFrame(result.frame);
@@ -51,6 +55,7 @@ export function App({ frameDelayMs = 0, store: injected }: AppProps) {
           <LayerEditor state={state} dispatch={dispatch} error={result.ok ? null : result} />
           <SlidersPanel state={state} dispatch={dispatch} />
           <PresetsPanel state={state} dispatch={dispatch} store={store} name={name} onNameChange={setName} startupNotice={draft.notice} autosaveNote={autosaveNote} />
+          <ExportPanel input={input} result={result} pending={pending} name={name} storage={exportStorage} />
           <ScenePanel key={state.loadCount} state={state} dispatch={dispatch} />
         </aside>
       }
