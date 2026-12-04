@@ -1558,6 +1558,8 @@ git commit -m "feat(web): file helpers for images, fake canvas toBlob, shared pr
 
 **Files (all new, under `packages/web/src/export/`):** `errors.ts`, `scheduler.ts`, `scheduler.test.ts`, `frameForExport.ts`, `frameForExport.test.ts`, `png.ts`, `png.test.ts`, `svg.ts`, `svg.test.ts`, `settings.ts`, `settings.test.ts`
 
+> **As built:** the plan's code compiled and passed unchanged; no deviations (the `vi.doMock("@gcc/core")` tests in `svg.test.ts` apply as written). Web is now 343 tests (317 + 26: 3 scheduler, 5 frameForExport, 10 png, 4 svg, 4 settings); core stays 325.
+
 - [ ] **Step 1: Write the failing tests**
 
 `packages/web/src/export/scheduler.test.ts`:
