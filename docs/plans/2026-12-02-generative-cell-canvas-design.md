@@ -80,8 +80,8 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 2a. (DONE 2026-12-03, branch phase-2a-cell-model; see "Phase 2a findings") Cell model (square grid): property and shape registries, layers (multiple per cell, drawn in order), fill and stroke, background, shape renderer. Acceptance target: a hexagon ring in each cell whose size, ring thickness, ring color and inner color all vary per cell, plus a second shape layered on top. See "Phase 2 decisions".
 2b. (DONE 2026-12-03, branch phase-2b-hex-grid; see "Phase 2b decisions (hex grid)" and "Phase 2b findings") Hex grid: hex cells behind the `Grid` interface, `q`/`s` variables, grid-dependent built-in variables, shapes that fit hex cells, web grid picker.
 3a. (DONE 2026-12-03, branch phase-3a-ui-shell; see "Phase 3 decisions (UI)" and "Phase 3a findings") UI shell: Tailwind layout, resizable split pane, layer tabs, registry-built per-property formula inputs, grid, seed, background and slider controls, Scene JSON panel, presets menu. Formulas are plain text inputs.
-3b. (NEXT) Editors: CodeMirror 6 formula editors with error markers and autocomplete from the registry, slider UI polish.
-4. Presets and export: preset manager, JSON import/export, test presets, PNG at any size, SVG with cap.
+3b. (DONE 2026-12-04, branch phase-3b-formula-editors; see "Phase 3 decisions (editors)" and "Phase 3b findings") Editors: CodeMirror 6 formula editors with highlighting, inline error markers, autocomplete and hover help from the registry, slider value display, ARIA fix for error tabs.
+4. (NEXT) Presets and export: preset manager, JSON import/export, test presets, PNG at any size, SVG with cap.
 5. CLI/MCP: render, validate and list commands over core.
 6. Later: animation with `t`, WebGL/GLSL, multi-layer UI, audio, cursor variables, double-buffered state, video capture, live chat-to-browser link.
 
@@ -264,7 +264,7 @@ Decided with the user on 2026-12-03.
   - The split pane drag was hardened and its resize clamping is tested (aa93b31).
   - The plan's polar check used `0.3 + 0.5 * (r < 0.8)`, but the formula language has no comparison operators (`Unsupported operator '<'`). It was verified with `0.3 + 0.5 * smoothstep(0.8, 0.79, r)` instead. Consider a step-like function or comparisons in the registry.
 - **Known limits:**
-  - Formulas are plain inputs: no syntax highlighting, inline markers or autocomplete (3b).
+  - Formulas are plain inputs: no syntax highlighting, inline markers or autocomplete (addressed in 3b).
   - No undo/redo.
   - No persistence: a page reload loses the scene (Phase 4).
   - Sliders and grid are not part of the Scene JSON. The Phase 4 preset format must cover grid kind, orientation, size, seed, sliders and a version field.
@@ -274,8 +274,40 @@ Decided with the user on 2026-12-03.
   - The split pane re-clamps on window `resize` (the width the user chose is remembered and restored when the window widens), but container-only size changes are not observed.
   - The layout is not responsive on narrow screens, and uses `h-screen` rather than a dynamic viewport unit (`dvh`), so mobile browser toolbars can clip it.
   - In a narrow control pane some formula text and labels clip or wrap awkwardly (cosmetic).
-  - Final-review follow-ups (minor): `aria-invalid` on a `role="tab"` is not valid ARIA (add hidden "has an error" text instead); `parseDim` emits both "limited" and "rounded" warnings for input like `200.5`; `useFrame` passes dummy `selected`/`nextId` to `computeFrame` (narrow its parameter type); the Scene JSON draft goes stale after UI edits, so Apply JSON can silently overwrite them; `parseSceneJson` should build `formulas` with `Object.create(null)`; `renderScene` has no error boundary; web tests use a spy-only fake canvas, so geometry is checked only in core and in the browser.
+  - Final-review follow-ups (minor): `aria-invalid` on a `role="tab"` is not valid ARIA (addressed in 3b: hidden "has an error" text); `parseDim` emits both "limited" and "rounded" warnings for input like `200.5`; `useFrame` passes dummy `selected`/`nextId` to `computeFrame` (narrow its parameter type); the Scene JSON draft goes stale after UI edits, so Apply JSON can silently overwrite them; `parseSceneJson` should build `formulas` with `Object.create(null)`; `renderScene` has no error boundary; web tests use a spy-only fake canvas, so geometry is checked only in core and in the browser.
   - The plan's polar-check formula used `<`, which the formula language lacks; verified with `smoothstep` instead. A comparison/step function may be worth adding to the registry.
+
+## Phase 3 decisions (editors)
+
+Made while building 3b (2026-12-04).
+- **CodeMirror 6 without a Lezer grammar.** A formula is one expression with a tiny token set, so tokens (numbers, names, operators) are found with one regex scan (`editor/scan.ts`) and classified against the live context. Highlighting, completion and hover all reuse that scan.
+- **Names and one-line docs live in core** (`formula/names.ts`: variables, hex variables, constants, function docs). The compiler, the pipeline and the editor share this single source of truth, so a new function or constant shows up in highlighting, completion and hover without web changes.
+- **Error ranges flow through `computeFrame`.** The error carries the message and the `start`/`end` offsets of the failing formula; the editor draws them with `@codemirror/lint` `setDiagnostics` (a zero-width error at the end of the text underlines the last character).
+- **Single-line behaviour.** Enter inserts nothing, pasted newlines become spaces, Tab moves focus on (it does not indent).
+- **Hover and completion read the live context lazily** (a `FormulaContext` state field updated by a `contextChanged` effect when the grid kind or slider names change), so renaming a slider or switching to a hex grid changes colours and the completion list without recreating the editors.
+- **One `EditorView` per property**, kept alive across renders and keyed by `layer-<id>-<property>`; the value is synced both ways. Outside changes (presets, Apply JSON, layer switch) replace the document with `addToHistory: false` and are not echoed back as edits.
+
+## Phase 3b findings (carry into 4)
+
+- **Installed versions** (from `packages/web/package.json`): @codemirror/state ^6.7.6, view ^6.44.2, autocomplete ^6.20.4, lint ^6.9.8, commands ^6.11.2. Tests at the end: 233 core, 181 web (230 and 136 at the end of 3a).
+- **Bundle:** the web page JS grew from 878 kB (254 kB gzip, measured at the end of Phase 1) to 1,236.82 kB (370.32 kB gzip) as measured in Task 7; Vite warns about chunks over 500 kB. Still mostly mathjs. Code-splitting or a smaller math dependency is a Phase 4 candidate.
+- **jsdom stubs** (`packages/web/src/test/setup.ts`): `Range.prototype.getBoundingClientRect` and `getClientRects`. Whole-app tests that mount the editors throw `getClientRects is not a function` from hover and measure timers without them. They were removed in Task 6 (component tests did not need them) and restored in Task 7.
+- **Deviations from the plan** (details in the plan's "As built" notes):
+  - The `singleLine` transaction filter copies the `External` annotation onto its replacement transaction; otherwise an outside value containing a newline would be echoed through `onChange`.
+  - Outside value changes carry `Transaction.addToHistory.of(false)`, so Ctrl-Z never reverts to a pre-preset text; the initial document is normalised to one line.
+  - The jsdom `Range` stubs were removed and then restored (above).
+  - The failing field gets a visually hidden (`sr-only`) `Error: <message>` span referenced from `aria-describedby`; the layer tab gains hidden "(has an error)" text instead of the invalid `aria-invalid`.
+  - Extra tests: outside newline not echoed, caret/focus/view identity survive the parent echo, StrictMode lifecycle, per-layer text survives tab switching, underline position, error description.
+- **Browser verification (Playwright, 2026-12-04)** passed every checklist item: token colours, grey placeholders, completion (`si` offers only `sin`, since `smoothstep` has no `i`), Ctrl-Space lists everything and Escape closes it, `q`/`s` only on hex grids, slider names offered, coloured and following a rename, underline exactly under `nope` and under the last character for `1 +`, hover help for functions, variables, constants and sliders, single-line Enter and paste (real Ctrl-V), Tab, Ctrl-Z, presets and Apply JSON updating fields, per-layer text across tab switches and moves, caret kept while typing a long formula, disabled `sides` on circles, slider values formatted by step, "has an error" in the tab's accessible name, horizontal scroll inside fields in a narrow pane. The canvas bitmap size equalled the rendered size throughout.
+- **Known limits:**
+  - The formula language has no comparison or step operators (use `smoothstep`).
+  - Bracket auto-closing is not enabled.
+  - The completion popup and hover tooltips are verified only in a real browser, not by automated tests (jsdom cannot measure them).
+  - At 100 x 100 hex cells every edit re-renders about 10,000 cells and typing is visibly laggy (about 150 ms per keystroke in a headless browser). Typing in a plain number field is just as slow, so the cost is evaluation and rendering, not the editor. The "about 15 ms" estimate in the 3a findings does not hold for this configuration; debounce or move evaluation off the main thread.
+  - Adding the error dot to a layer tab can make the tab row wrap and shift the layout down.
+  - Renaming a slider does not rewrite formulas that use the old name; they show an "Unknown variable" error until edited.
+  - The browser logs a Canvas2D `willReadFrequently` warning.
+  - 3a final-review follow-ups still open: `parseDim` emits both "limited" and "rounded" warnings; `useFrame` passes dummy `selected`/`nextId` to `computeFrame`; the Scene JSON draft goes stale after UI edits; `parseSceneJson` should build `formulas` with `Object.create(null)` (`__proto__`); `renderScene` has no error boundary.
 
 ## Doc inconsistencies resolved
 
