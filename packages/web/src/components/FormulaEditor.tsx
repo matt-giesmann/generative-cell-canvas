@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { autocompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { setDiagnostics } from "@codemirror/lint";
-import { Annotation, Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Prec, Transaction, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder as cmPlaceholder } from "@codemirror/view";
 import { formulaCompletionSource } from "../editor/completions";
 import { contextChanged, type FormulaContext } from "../editor/formulaContext";
@@ -41,7 +41,7 @@ const singleLine = EditorState.transactionFilter.of((tr) => {
       selection: { anchor: Math.min(tr.newSelection.main.head, text.length) },
       userEvent: "input.paste",
       // Keep the marker so a value from outside that contains a newline is not echoed back either.
-      annotations: tr.annotation(External) ? External.of(true) : [],
+      annotations: tr.annotation(External) ? [External.of(true), Transaction.addToHistory.of(false)] : [],
     },
   ];
 });
@@ -67,7 +67,11 @@ export function FormulaEditor(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const latest = useRef(props);
-  latest.current = props;
+  // Declared before the other effects so they (and the lazily read extensions) see the current props.
+  useLayoutEffect(() => {
+    latest.current = props;
+  });
+  const hasDiagnostics = useRef(false);
   const compartments = useRef({ attrs: new Compartment(), editable: new Compartment() });
 
   // Create the view once. Everything that changes later is pushed in by the effects below.
@@ -77,11 +81,11 @@ export function FormulaEditor(props: Props) {
     const view = new EditorView({
       parent: host.current as HTMLElement,
       state: EditorState.create({
-        doc: p.value,
+        doc: p.value.replace(/\n/g, " "),
         extensions: [
           singleLine,
           history(),
-          Prec.high(keymap.of([{ key: "Enter", run: () => true }])),
+          Prec.high(keymap.of([{ key: "Enter", run: () => true, shift: () => true }, { key: "Mod-Enter", run: () => true }])),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           autocompletion({ override: [formulaCompletionSource(() => latest.current.context)], icons: false }),
           formulaHighlight(() => latest.current.context),
@@ -112,7 +116,7 @@ export function FormulaEditor(props: Props) {
     if (!view) return;
     const current = view.state.doc.toString();
     if (current !== props.value) {
-      view.dispatch({ changes: { from: 0, to: current.length, insert: props.value }, annotations: External.of(true) });
+      view.dispatch({ changes: { from: 0, to: current.length, insert: props.value }, annotations: [External.of(true), Transaction.addToHistory.of(false)] });
     }
   }, [props.value]);
 
@@ -148,6 +152,8 @@ export function FormulaEditor(props: Props) {
       }
       diagnostics.push({ from, to, severity: "error" as const, message: d.message });
     }
+    if (diagnostics.length === 0 && !hasDiagnostics.current) return;
+    hasDiagnostics.current = diagnostics.length > 0;
     view.dispatch(setDiagnostics(view.state, diagnostics));
   }, [d?.message, d?.start, d?.end, props.value]);
 
