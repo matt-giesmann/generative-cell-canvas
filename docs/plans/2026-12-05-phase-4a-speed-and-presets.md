@@ -2216,6 +2216,8 @@ git add packages/web/src
 git commit -m "feat(web): Presets panel with shipped presets, named saves, load, delete and undo"
 ```
 
+**As built:** implemented as written; no code changes were needed. Red step observed first (9 of 11 tests failed: no "Preset name" field, `App` ignores `store`). Totals after this task: 264 core, 235 web.
+
 ---
 
 ### Task 7: JSON export and import
