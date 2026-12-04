@@ -298,6 +298,8 @@ git add packages/web/package.json pnpm-lock.yaml packages/web/src/test/setup.ts
 git commit -m "chore(web): add CodeMirror 6 and the jsdom stubs it needs"
 ```
 
+**As built:** installed @codemirror/state 6.7.6, view 6.44.2, autocomplete 6.20.4, lint 6.9.8, commands 6.11.2. The smoke test passed in jsdom even before any stub was added (mount, dispatch, destroy do not hit Range geometry). The Step 4 stubs were added anyway, as written, for the later tasks (selection, tooltips, lint), which are likely to measure text; they have not yet been shown to be required.
+
 ---
 
 ### Task 4: Token scanning and highlighting
