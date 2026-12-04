@@ -3,6 +3,7 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App";
 import { contextOf } from "../test/fakeCanvas";
+import { formulaText, setFormulaText } from "../test/editors";
 
 const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
 
@@ -21,8 +22,7 @@ describe("sliders panel", () => {
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Add slider" }));
     const size = screen.getByLabelText("size");
-    await user.clear(size);
-    await user.type(size, "k1");
+    setFormulaText(size, "k1");
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.change(screen.getByLabelText("k1 value"), { target: { value: "0.8" } });
     expect((screen.getByLabelText("k1 value") as HTMLInputElement).value).toBe("0.8");
@@ -64,7 +64,7 @@ describe("scene panel", () => {
     fireEvent.change(text, { target: { value: JSON.stringify({ layers: [{ shape: "circle", formulas: { size: "0.5" } }] }) } });
     await user.click(screen.getByRole("button", { name: "Apply JSON" }));
     expect(tabs()).toEqual(["Layer 1: circle"]);
-    expect((screen.getByLabelText("size") as HTMLInputElement).value).toBe("0.5");
+    expect(formulaText(screen.getByLabelText("size"))).toBe("0.5");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -249,8 +249,7 @@ describe("slider validation and groups", () => {
     await user.click(screen.getByRole("button", { name: "Add slider" }));
     expect(screen.queryByText(/Duplicate names/)).toBeNull();
     const size = screen.getByLabelText("size");
-    await user.clear(size);
-    await user.type(size, "k1");
+    setFormulaText(size, "k1");
     const name2 = within(screen.getByRole("group", { name: "Slider k2" })).getByLabelText("Slider name");
     await user.clear(name2);
     await user.type(name2, "k1");
@@ -264,8 +263,7 @@ describe("slider validation and groups", () => {
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Add slider" }));
     const size = screen.getByLabelText("size");
-    await user.clear(size);
-    await user.type(size, "0.2 + 0.7 * k1");
+    setFormulaText(size, "0.2 + 0.7 * k1");
     const ctx = contextOf(screen.getByLabelText("Generated image") as HTMLCanvasElement);
     const snapshot = () => JSON.stringify(ctx.moveTo.mock.calls.concat(ctx.arc.mock.calls));
     ctx.moveTo.mockClear();

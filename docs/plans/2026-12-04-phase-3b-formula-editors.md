@@ -1088,6 +1088,8 @@ git add packages/web/src
 git commit -m "feat(web): use CodeMirror formula editors in the layer panel"
 ```
 
+**As built:** (1) The jsdom `Range` stubs removed in Task 6 were restored in `test/setup.ts`: whole-app tests mount the editors and hover/measure timers threw `getClientRects is not a function`. (2) The failing field's `aria-describedby` is `<id>-help <id>-error` while invalid; `<span id="<id>-error" class="sr-only">Error: message</span>` is rendered only then (tab and tests added). (3) `FormulaEditor` is keyed by `layer-<id>-<property>` (the DOM id), so selecting another layer mounts that layer's editors with their own text, while moving a layer keeps the same elements. (4) Tests added: underline test (as written), error description test, per-layer text survives tab switching. `panels.test.tsx` had one more typed formula ("redraws with different geometry") that the plan's grep did not list; migrated. The placeholder test now clears the fields first, because CodeMirror shows the placeholder only while empty. Web tests: 180 (core 233). Production bundle: 1,236.82 kB (370.32 kB gzip).
+
 ---
 
 ### Task 8: Tab error text and slider value display

@@ -1,6 +1,7 @@
 import type { Dispatch } from "react";
 import { getShape, listProperties, listShapes, type PropertyDef } from "@gcc/core";
 import type { Action, EditorState } from "../state/editorState";
+import { FormulaEditor } from "./FormulaEditor";
 
 const GROUPS = [
   { title: "Fill", names: ["fillHue", "fillSat", "fillLight", "fillAlpha"] },
@@ -11,7 +12,7 @@ const GROUPS = [
 interface Props {
   state: EditorState;
   dispatch: Dispatch<Action>;
-  error: { layerIndex?: number; property?: string } | null;
+  error: { layerIndex?: number; property?: string; formula?: { message: string; start: number; end: number } } | null;
 }
 
 /** Split properties into the display groups; anything not named in GROUPS lands in "Other". Empty groups are dropped. */
@@ -31,6 +32,7 @@ export function LayerEditor({ state, dispatch, error }: Props) {
   }
   const groups = groupProperties(listProperties());
   const usesSides = getShape(layer.shape)?.usesSides ?? true;
+  const context = { hex: state.gridKind !== "square", sliders: state.sliders.map((s) => s.name) };
   const shapeId = `layer-${layer.id}-shape`;
 
   return (
@@ -54,23 +56,24 @@ export function LayerEditor({ state, dispatch, error }: Props) {
           {g.props.map((p) => {
             const id = `layer-${layer.id}-${p.name}`;
             const invalid = error?.layerIndex === index && error.property === p.name;
+            const message = invalid ? error?.formula?.message : undefined;
             return (
               <div key={p.name} className="grid grid-cols-[7rem_1fr] items-center gap-2">
-                <label htmlFor={id} title={`${p.description} (${p.unit})`}>{p.name}</label>
+                <span title={`${p.description} (${p.unit})`}>{p.name}</span>
                 <span id={`${id}-help`} className="sr-only">{`${p.description} (${p.unit})`}</span>
-                <input
+                {invalid && message && <span id={`${id}-error`} className="sr-only">{`Error: ${message}`}</span>}
+                <FormulaEditor
+                  key={id}
                   id={id}
-                  aria-describedby={`${id}-help`}
-                  type="text"
-                  spellCheck={false}
+                  label={p.name}
+                  describedBy={invalid && message ? `${id}-help ${id}-error` : `${id}-help`}
                   value={layer.formulas[p.name] ?? ""}
                   placeholder={String(p.default)}
-                  aria-invalid={invalid ? true : undefined}
                   disabled={p.name === "sides" && !usesSides}
-                  className={`w-full rounded border bg-neutral-900 px-2 py-1 font-mono disabled:opacity-40 ${
-                    invalid ? "border-red-500" : "border-neutral-700"
-                  }`}
-                  onChange={(e) => dispatch({ type: "setFormula", index, property: p.name, text: e.target.value })}
+                  invalid={invalid}
+                  diagnostic={invalid ? error?.formula ?? null : null}
+                  context={context}
+                  onChange={(text) => dispatch({ type: "setFormula", index, property: p.name, text })}
                 />
               </div>
             );

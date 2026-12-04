@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { App } from "../App";
 import { contextOf } from "../test/fakeCanvas";
 import { groupProperties } from "./LayerEditor";
+import { formulaText, placeholderOf, setFormulaText, viewOf } from "../test/editors";
+import { forEachDiagnostic } from "@codemirror/lint";
 
 const canvas = () => screen.getByLabelText("Generated image") as HTMLCanvasElement;
 const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
@@ -62,16 +64,19 @@ describe("layer editor", () => {
     for (const name of ["fillHue", "fillSat", "fillLight", "fillAlpha", "strokeHue", "strokeSat", "strokeLight", "strokeAlpha", "strokeWidth", "strokeAlign", "size", "rotation", "sides", "visible"]) {
       expect(screen.getByLabelText(name)).toBeTruthy();
     }
-    expect((screen.getByLabelText("fillHue") as HTMLInputElement).placeholder).toBe("200");
-    expect((screen.getByLabelText("sides") as HTMLInputElement).placeholder).toBe("6");
+    // The placeholder only shows while a formula is empty.
+    setFormulaText(screen.getByLabelText("fillHue"), "");
+    setFormulaText(screen.getByLabelText("sides"), "");
+    expect(placeholderOf(screen.getByLabelText("fillHue"))).toBe("200");
+    expect(placeholderOf(screen.getByLabelText("sides"))).toBe("6");
   });
 
   it("shows the selected layer's formulas", async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect((screen.getByLabelText("size") as HTMLInputElement).value).toBe("0.5 + 0.4 * noise(u * 4, v * 4)");
+    expect(formulaText(screen.getByLabelText("size"))).toBe("0.5 + 0.4 * noise(u * 4, v * 4)");
     await user.click(screen.getAllByRole("tab")[1]);
-    expect((screen.getByLabelText("size") as HTMLInputElement).value).toBe("0.2 + 0.15 * sin(x * 0.7)");
+    expect(formulaText(screen.getByLabelText("size"))).toBe("0.2 + 0.15 * sin(x * 0.7)");
   });
 
   it("redraws when a formula changes, using the new value", () => {
@@ -80,7 +85,7 @@ describe("layer editor", () => {
     const before = ctx.moveTo.mock.calls.map((c) => [...c]);
     expect(before.length).toBeGreaterThan(0);
     ctx.moveTo.mockClear();
-    fireEvent.change(screen.getByLabelText("size"), { target: { value: "0.3" } });
+    setFormulaText(screen.getByLabelText("size"), "0.3");
     const after = ctx.moveTo.mock.calls.map((c) => [...c]);
     expect(after.length).toBeGreaterThan(0);
     expect(JSON.stringify(after.slice(0, 6))).not.toBe(JSON.stringify(before.slice(0, 6)));
@@ -91,24 +96,64 @@ describe("layer editor", () => {
     render(<App />);
     const field = screen.getByLabelText("strokeWidth");
     const ctx = contextOf(canvas());
-    await user.clear(field);
+    setFormulaText(field, "");
     const drawn = ctx.fillRect.mock.calls.length;
-    await user.type(field, "nope");
+    setFormulaText(field, "nope");
     expect(ctx.fillRect.mock.calls.length).toBe(drawn);
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByRole("alert").textContent).toMatch(/layer 1, strokeWidth/);
     expect(screen.getByLabelText("size").getAttribute("aria-invalid")).toBeNull();
-    await user.clear(field);
+    setFormulaText(field, "");
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("underlines the failing part of the formula", async () => {
+    render(<App />);
+    const field = screen.getByLabelText("size");
+    setFormulaText(field, "1 + nope");
+    const found: { from: number; to: number }[] = [];
+    forEachDiagnostic(viewOf(field).state, (_d, from, to) => found.push({ from, to }));
+    expect(found).toEqual([{ from: 4, to: 8 }]);
+    setFormulaText(field, "1 + 2");
+    const after: unknown[] = [];
+    forEachDiagnostic(viewOf(field).state, (d) => after.push(d));
+    expect(after).toEqual([]);
+  });
+
+  it("gives the failing field an error message that a screen reader can reach", () => {
+    render(<App />);
+    const field = screen.getByLabelText("size");
+    const ids = () => (field.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(ids()).toEqual([`${field.id}-help`]);
+    expect(document.getElementById(`${field.id}-error`)).toBeNull();
+    setFormulaText(field, "1 + nope");
+    expect(ids()).toEqual([`${field.id}-help`, `${field.id}-error`]);
+    const err = document.getElementById(`${field.id}-error`);
+    expect(err?.textContent).toMatch(/nope/);
+    expect(err?.className).toContain("sr-only");
+    setFormulaText(field, "1 + 2");
+    expect(ids()).toEqual([`${field.id}-help`]);
+    expect(document.getElementById(`${field.id}-error`)).toBeNull();
+  });
+
+  it("keeps each layer's own text in its editor when the selection changes and back", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    setFormulaText(screen.getByLabelText("size"), "0.11");
+    await user.click(screen.getAllByRole("tab")[1]);
+    expect(formulaText(screen.getByLabelText("size"))).toBe("0.2 + 0.15 * sin(x * 0.7)");
+    await user.click(screen.getAllByRole("tab")[0]);
+    expect(formulaText(screen.getByLabelText("size"))).toBe("0.11");
   });
 
   it("changes the shape and disables sides for circles", async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect((screen.getByLabelText("sides") as HTMLInputElement).disabled).toBe(false);
+    expect(screen.getByLabelText("sides").getAttribute("aria-disabled")).toBeNull();
     await user.selectOptions(screen.getByLabelText("Shape"), "circle");
     expect(tabs()[0]).toBe("Layer 1: circle");
-    expect((screen.getByLabelText("sides") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByLabelText("sides").getAttribute("aria-disabled")).toBe("true");
   });
 
   it("lists every shape from the registry", () => {
@@ -165,8 +210,7 @@ describe("tab keyboard model and accessibility", () => {
     render(<App />);
     await user.click(tabEls()[1]);
     const field = screen.getByLabelText("strokeWidth");
-    await user.clear(field);
-    await user.type(field, "nope");
+    setFormulaText(field, "nope");
     await user.click(tabEls()[0]);
     expect(tabEls()[1].getAttribute("aria-invalid")).toBe("true");
     expect(tabEls()[0].getAttribute("aria-invalid")).toBeNull();
@@ -209,7 +253,7 @@ describe("tab keyboard model and accessibility", () => {
     const size = screen.getByLabelText("size");
     const help = document.getElementById(size.getAttribute("aria-describedby")!);
     expect(help?.textContent).toMatch(/[(].+[)]$/);
-    expect(size.parentElement?.querySelector("label")?.getAttribute("title")).toBe(help?.textContent);
+    expect(size.closest(".grid")?.firstElementChild?.getAttribute("title")).toBe(help?.textContent);
   });
 });
 
