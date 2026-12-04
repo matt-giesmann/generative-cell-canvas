@@ -51,7 +51,7 @@ Web:
 
 ## Design decisions made in this plan
 
-- **Debounce design.** A trailing debounce of 120 ms (`FRAME_DELAY_MS`) lives in a new hook `useFrameState(state, delayMs = 0)` returning `{ result, pending }`. `useFrame(state)` stays as the zero-delay convenience (it returns the bare `FrameResult`, so the existing `useFrame.test.ts` is untouched). The debounce only applies to grids above `IMMEDIATE_CELLS = 2500` cells (50 x 50): evaluation cost is linear in cells (150 to 380 ms per keystroke at 10,000 cells in a browser), so below 2,500 cells an edit costs under about 100 ms, which is less than the wait it would add. Larger grids wait; small grids and error states (zero cells) compute at once. The delay applies to every image-affecting field (formulas, seed, background, sliders, grid), so Background hue and seed benefit too, because the wait is on the whole input, not on the formula editor. While an edit is pending the hook returns the result for the last computed input, so the previous frame, or the previous error, stays on screen. Internally the hook keeps `shown` (the last input actually computed); a timer copies `input` into `shown` after the delay; `immediate` inputs are copied during render (React's documented adjust-state-during-render pattern) so `shown` never goes stale.
+- **Debounce design.** A trailing debounce of 120 ms (`FRAME_DELAY_MS`) with a max-wait of 300 ms (`MAX_WAIT_MS`) lives in a new hook `useFrameState(state, delayMs = 0, maxWaitMs = MAX_WAIT_MS)` returning `{ result, pending }`. `useFrame(state)` stays as the zero-delay convenience (it returns the bare `FrameResult`, so the existing `useFrame.test.ts` is untouched). The debounce only applies to grids above `IMMEDIATE_CELLS = 2500` cells (50 x 50): evaluation cost is linear in cells (150 to 380 ms per keystroke at 10,000 cells in a browser), so below 2,500 cells an edit costs under about 100 ms, which is less than the wait it would add. Larger grids wait; small grids and error states (zero cells) compute at once. The delay applies to every image-affecting field (formulas, seed, background, sliders, grid), so Background hue and seed benefit too, because the wait is on the whole input, not on the formula editor. While an edit is pending the hook returns the result for the last computed input, so the previous frame, or the previous error, stays on screen. Internally the hook keeps `shown` (the last input actually computed); a timer copies `input` into `shown` after the delay; `immediate` inputs are copied during render (React's documented adjust-state-during-render pattern) so `shown` never goes stale. Max-wait: while edits keep arriving (a slider drag, held key), a frame is computed at most every 300 ms, measured from the first pending edit of the current burst, so a drag on a 100x100 grid updates about three times a second instead of only when the user pauses; the final state is always computed 120 ms after the last edit. The burst start is kept in a ref, cleared when a frame is computed or nothing is pending. `delayMs` 0 and grids of 2,500 cells or fewer never wait, so max-wait does not affect them.
 - **Test default delay.** `App` takes an optional prop `frameDelayMs` that defaults to `0`; only `main.tsx` passes `FRAME_DELAY_MS`. Tests that render `<App />` therefore keep today's synchronous behavior with no change, and the debounce is tested by passing the prop or the hook argument explicitly. No context and no global.
 - **Pending hint.** `StatusBar` always renders one `<p aria-live="polite">` (empty when idle, "Updating..." while pending). It deliberately has no `role="status"` (that role is taken by the warnings line). `<main>` also gets `aria-busy`.
 - **Preset schema** (`packages/core/src/preset/schema.ts`): `{ version: 1, name?, grid: { kind, cols, rows }, seed, background: { hue, saturation, lightness }, layers: [{ shape, formulas }], sliders: [{ name, value, min, max, step }] }`. Strict objects (a typo such as `slider` is reported, not ignored). `formulas` may be omitted (becomes `{}`) and is checked by hand, not as a zod record, because a zod record silently drops a `__proto__` key. Checks: dimensions via core's `checkDimensions`, shape exists in the registry, property names exist in `PROPERTY_DEFAULTS`, formulas are strings of at most 2000 characters, slider names via core's `checkSliders` (identifier regex plus reserved names), no duplicate slider names, `min < max`, `step > 0`, `value` inside the range, at most 32 layers and 32 sliders, name at most 80 characters. `parsePreset(unknown)` returns `{ ok: true, preset } | { ok: false, errors: string[] }` where each error reads like `sliders[1].name: Invalid slider name 'a b'`. Version handling is in `migratePreset`: a missing, non-integer or newer version is rejected with a clear message; older versions would run through a `MIGRATIONS` table (empty today, tested with an injected table).
@@ -76,7 +76,7 @@ Web:
 ```ts
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { IMMEDIATE_CELLS, useFrameState } from "./useFrame";
+import { IMMEDIATE_CELLS, MAX_WAIT_MS, useFrameState } from "./useFrame";
 import { initialState, reducer, type EditorState } from "./state/editorState";
 
 const DELAY = 120;
@@ -92,7 +92,8 @@ function big(): EditorState {
 const mount = (s: EditorState, delay = DELAY) =>
   renderHook(({ state }) => useFrameState(state, delay), { initialProps: { state: s } });
 
-beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+// Date is faked too: the max-wait measures elapsed time with Date.now().
+beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
 afterEach(() => vi.useRealTimers());
 
 describe("useFrameState", () => {
@@ -203,6 +204,48 @@ describe("useFrameState", () => {
     expect(result.current.pending).toBe(false);
   });
 
+  it("computes at least every MAX_WAIT_MS during a continuous stream of edits, and the final state after it stops", () => {
+    const a = big();
+    const { result, rerender } = mount(a);
+    const hueOf = () => {
+      const r = result.current.result;
+      return r.ok ? r.frame.scene.background.hue : NaN;
+    };
+    const computed = new Set<unknown>([result.current.result]);
+    const hues: number[] = [];
+    for (let i = 1; i <= 20; i++) { // an edit every 50 ms for 1 s: the stream never pauses for the 120 ms delay
+      rerender({ state: reducer(a, { type: "setBackground", patch: { hue: i } }) });
+      act(() => { vi.advanceTimersByTime(50); });
+      if (!computed.has(result.current.result)) {
+        computed.add(result.current.result);
+        hues.push(hueOf());
+      }
+    }
+    expect(MAX_WAIT_MS).toBe(300);
+    // Several frames were computed while the stream was still running (without max-wait: none).
+    expect(hues.length).toBeGreaterThanOrEqual(3);
+    expect(hues.length).toBeLessThanOrEqual(4); // and not one per edit: about every 300 ms
+    expect(hues.every((h, i) => i === 0 || h > hues[i - 1])).toBe(true);
+    expect(hueOf()).toBeLessThan(20); // the last edit is still waiting
+    expect(result.current.pending).toBe(true);
+    act(() => { vi.advanceTimersByTime(120); }); // the stream stops: trailing computation
+    expect(result.current.pending).toBe(false);
+    expect(hueOf()).toBe(20);
+  });
+
+  it("starts a new max-wait window after each forced computation", () => {
+    const a = big();
+    const { result, rerender } = mount(a);
+    for (let i = 1; i <= 6; i++) { // 6 edits 50 ms apart: forced at 300 ms
+      rerender({ state: reducer(a, { type: "setBackground", patch: { hue: i } }) });
+      act(() => { vi.advanceTimersByTime(50); });
+    }
+    const afterForced = result.current.result;
+    rerender({ state: reducer(a, { type: "setBackground", patch: { hue: 99 } }) });
+    expect(result.current.result).toBe(afterForced); // not computed at once: a fresh window began
+    expect(result.current.pending).toBe(true);
+  });
+
   it("clears its timer on unmount", () => {
     const a = big();
     const { rerender, unmount } = mount(a);
@@ -233,12 +276,15 @@ Change `export function computeFrame(state: EditorState): FrameResult {` to `exp
 - [ ] **Step 4: Implement** `packages/web/src/useFrame.ts` (replace the whole file)
 
 ```ts
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { computeFrame, parseDim, type FrameInput, type FrameResult } from "./evaluate";
 import type { EditorState } from "./state/editorState";
 
 /** Trailing wait before a large grid is recomputed after an edit. */
 export const FRAME_DELAY_MS = 120;
+
+/** While edits keep arriving, a large grid is recomputed at least this often (measured from the first pending edit), so a slider drag stays live. */
+export const MAX_WAIT_MS = 300;
 
 /**
  * Grids up to this many cells (50 x 50) are recomputed at once. Evaluation cost is linear in the cell count
@@ -269,9 +315,9 @@ function cellCount(input: FrameInput): number {
  * Evaluate the editor state. With `delayMs` 0 (the default) every change is computed during render, as before.
  * With a delay, edits to a grid above IMMEDIATE_CELLS wait until `delayMs` after the last change; meanwhile
  * `result` stays the result for the last computed input (the previous frame, or the previous error) and
- * `pending` is true.
+ * `pending` is true. While edits keep arriving, a result is still computed at least every `maxWaitMs`.
  */
-export function useFrameState(state: EditorState, delayMs = 0): { result: FrameResult; pending: boolean } {
+export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_WAIT_MS): { result: FrameResult; pending: boolean } {
   const input = useFrameInput(state);
   const cells = useMemo(() => cellCount(input), [input]);
   const immediate = delayMs <= 0 || cells <= IMMEDIATE_CELLS;
@@ -282,11 +328,23 @@ export function useFrameState(state: EditorState, delayMs = 0): { result: FrameR
   if (immediate && shown !== input) setShown(input);
   const effective = immediate ? input : shown;
 
+  /** When the current burst of pending edits began (null when nothing is pending). */
+  const burstStart = useRef<number | null>(null);
   useEffect(() => {
-    if (immediate || shown === input) return;
-    const id = setTimeout(() => setShown(input), delayMs);
+    if (immediate || shown === input) {
+      burstStart.current = null;
+      return;
+    }
+    const now = Date.now();
+    burstStart.current ??= now;
+    // Trailing: delayMs after the last edit; but never later than maxWaitMs after the burst began.
+    const wait = Math.min(delayMs, Math.max(0, burstStart.current + maxWaitMs - now));
+    const id = setTimeout(() => {
+      burstStart.current = null; // the next edit starts a new window
+      setShown(input);
+    }, wait);
     return () => clearTimeout(id);
-  }, [input, immediate, shown, delayMs]);
+  }, [input, immediate, shown, delayMs, maxWaitMs]);
 
   const result = useMemo(() => computeFrame(effective), [effective]);
   return { result, pending: effective !== input };
@@ -2964,7 +3022,7 @@ git commit -m "fix(web): parseDim warning, __proto__ formula key, stale scene JS
 - [ ] **Step 1: Run everything.** `cd /c/Users/mgiesman/Documents/Projects/generative-cell-canvas && pnpm install --frozen-lockfile < /dev/null`, `pnpm test < /dev/null`, `pnpm typecheck < /dev/null`, `pnpm --filter @gcc/web build < /dev/null` (record the JS size line, then delete `packages/web/dist`); `git status --short` empty. Expect more than 233 core and 181 web tests; record the final counts.
 
 - [ ] **Step 2: Verify in a real browser** (dev server on 5173; clear `localStorage` first with `browser_evaluate` `localStorage.clear()` and reload). Check and describe honestly, with screenshots you actually look at:
-  - **Typing latency.** Set the grid to 100 x 100 (hex). Install a long-task observer with `browser_evaluate`: `window.__long = []; new PerformanceObserver((l) => window.__long.push(...l.getEntries().map((e) => Math.round(e.duration)))).observe({ type: "longtask", buffered: false })`. Type `0.123456789` into a formula field with `browser_run_code_unsafe` (`page.keyboard.type(text, { delay: 40 })`). Expected: the "Updating..." hint appears while typing, the field keeps up with every key (no stutter), and `window.__long` shows about one long task (the single recompute after you stop) instead of one per key. Repeat with Background hue and Seed (plain fields). Record the numbers and compare with the 3b finding (about 150 ms per keystroke). Also confirm a small grid (20 x 20) still redraws on every key with no hint.
+  - **Typing latency.** Set the grid to 100 x 100 (hex). Install a long-task observer with `browser_evaluate`: `window.__long = []; new PerformanceObserver((l) => window.__long.push(...l.getEntries().map((e) => Math.round(e.duration)))).observe({ type: "longtask", buffered: false })`. Type `0.123456789` into a formula field with `browser_run_code_unsafe` (`page.keyboard.type(text, { delay: 40 })`). Expected: the "Updating..." hint appears while typing, the field keeps up with every key (no stutter), and `window.__long` shows about one long task (the single recompute after you stop) instead of one per key. Repeat with Background hue and Seed (plain fields). Record the numbers and compare with the 3b finding (about 150 ms per keystroke). Then drag a slider continuously for about 2 seconds on the 100 x 100 grid (use `page.mouse` down, move in small steps with short waits, up): the image must update roughly every 300 ms during the drag (about three times a second; count canvas changes or redraws), not only after release, and the final image must match the final slider value. Also confirm a small grid (20 x 20) still redraws on every key with no hint.
   - While "Updating..." shows, the canvas still shows the previous image; breaking a formula on the big grid shows the error only after the pause, and fixing it clears it.
   - **Save/load/delete.** Name a scene, Save: it appears in the list; change the seed; Load restores the seed; save again with the same name (case changed): "Replaced", then Undo restores the old one; Delete then Undo; reload the page: the saved list is still there. With the keyboard only: Tab reaches the name field, Save, each Load and Delete; Enter and Space activate them.
   - **Draft restore.** Change grid, seed, a formula and add a slider; wait one second; reload: the same scene is back (grid, seed, slider, formula). Set `localStorage["gcc.draft.v1"] = "{ nope"` and reload: the default scene loads and a notice explains it.
@@ -2980,7 +3038,7 @@ git commit -m "fix(web): parseDim warning, __proto__ formula key, stale scene JS
     - `4b. (NEXT) Export: PNG at any pixel size and SVG with the cell cap.`
   - In "Phase 3b findings" known limits, append to the 100 x 100 typing-latency bullet: `(Addressed in 4a: recompute is debounced for grids above 2,500 cells, with an "Updating..." hint.)`, and likewise mark the four 3a final-review follow-ups done in 4a (`parseDim` double warning, `useFrame` dummy fields, Scene JSON draft, `parseSceneJson` `__proto__`, error boundary) with `(Done in 4a.)`. Also in "Phase 3a findings" known limits, mark "No persistence" and "The Preset select resets..." appropriately (persistence done in 4a; the select still resets to "(load a preset)", unchanged).
   - Add "Phase 4a decisions" with the bullets from this plan's "Design decisions made in this plan" (debounce design and threshold, `frameDelayMs` prop for tests, schema shape and limits, mapping from the editor state, store and autosave design, undo instead of confirm, no dirty indicator, import never half-applies, web grid cap vs core limit, shipped presets and the added fourth preset, 4a/4b split decided with the user on 2026-12-05).
-  - Add "Phase 4a findings (carry into 4b)": the installed zod version, final test counts, bundle size before (1,236.82 kB, 370.32 kB gzip) and after (from the build line), the measured typing-latency numbers from Step 2, deviations from the plan (read each task's "As built" notes), and known limits: no maxWait on the debounce (a continuous slider drag on a big grid updates only when you pause), the debounce threshold is by cell count only (a heavy formula on a small grid is still synchronous), renaming a slider still does not rewrite formulas, no dirty indicator, import replaces the working scene (no merge), saved presets are per browser and per origin, a preset's grid is shown clamped to 100 x 100 while core allows up to `MAX_CELLS`, fingerprints round values to 6 decimals and could in theory differ across platforms, the first Canvas draw after a long pause is not measured, bundle still dominated by mathjs (zod adds to it; code-splitting is a candidate), and for 4b: `PRESET_VERSION` stays 1 until the format changes, the SVG writer must reuse `resolveGeometry`/`polygonVertices`/`hsla`, and the PNG export should use the preset's grid aspect.
+  - Add "Phase 4a findings (carry into 4b)": the installed zod version, final test counts, bundle size before (1,236.82 kB, 370.32 kB gzip) and after (from the build line), the measured typing-latency numbers from Step 2, deviations from the plan (read each task's "As built" notes), and known limits: the debounce threshold is by cell count only (a heavy formula on a small grid is still synchronous), renaming a slider still does not rewrite formulas, no dirty indicator, import replaces the working scene (no merge), saved presets are per browser and per origin, a preset's grid is shown clamped to 100 x 100 while core allows up to `MAX_CELLS`, fingerprints round values to 6 decimals and could in theory differ across platforms, the first Canvas draw after a long pause is not measured, bundle still dominated by mathjs (zod adds to it; code-splitting is a candidate), and for 4b: `PRESET_VERSION` stays 1 until the format changes, the SVG writer must reuse `resolveGeometry`/`polygonVertices`/`hsla`, and the PNG export should use the preset's grid aspect.
 
 - [ ] **Step 4: Commit**
 
