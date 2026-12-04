@@ -1000,6 +1000,8 @@ git add packages/web/src
 git commit -m "feat(web): CodeMirror FormulaEditor with highlighting, completion, hover and error markers"
 ```
 
+**As built:** the component, theme and helpers are as written, with these changes. (1) The `singleLine` filter copies the `External` annotation onto its replacement transaction, otherwise an outside value containing a newline would have been echoed through `onChange`. (2) Three tests were added: outside newline value is not echoed; caret, focus and view identity survive the parent echoing a typed value back; the whole lifecycle under `<StrictMode>` (one live view, no echo, destroyed on unmount). The app does not use StrictMode today (`main.tsx` renders `<App />` directly) but the effects are safe under it. (3) The implementation was written before the test run, so the "fails for the stated reason" step was not observed separately. (4) The jsdom `Range` stubs from Task 3 were removed from `test/setup.ts`: all 167 web tests pass without them (no errors in the output). Restore them if a later task's test fails on `getClientRects`.
+
 ---
 
 ### Task 7: Use the editor in the layer panel and migrate the tests
