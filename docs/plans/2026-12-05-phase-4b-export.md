@@ -336,6 +336,8 @@ git commit -m "feat(core): shared shape plan, HSL to hex, and a skipBackground r
 
 ### Task 2: Export size helpers and browser canvas limits
 
+> **As built:** the plan's code compiled and passed unchanged; no deviations. Core is now 290 tests (278 + 12: 1 format, 11 size); web stays 311.
+
 **Files:**
 - Create: `packages/core/src/export/format.ts`, `format.test.ts`, `size.ts`, `size.test.ts`
 - Modify: `packages/core/src/index.ts`, `packages/core/src/index.test.ts`

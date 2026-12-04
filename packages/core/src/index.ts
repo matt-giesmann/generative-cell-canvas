@@ -27,3 +27,8 @@ export {
 export { PRESET_VERSION, PRESET_LIMITS, parsePreset, serializePreset } from "./preset/schema";
 export type { Preset, PresetGridKind, PresetLayer, PresetSlider, ParsePresetResult } from "./preset/schema";
 export { SHIPPED_PRESETS } from "./presets/shipped";
+export {
+  EXPORT_WIDTH_PRESETS, MIN_EXPORT_WIDTH, MAX_EXPORT_WIDTH, MAX_EXPORT_SIDE, MAX_EXPORT_AREA, SAFE_EXPORT_AREA,
+  exportSize, parseExportWidth, describeExportRisk,
+} from "./export/size";
+export type { ExportSize, ExportRisk, RiskLevel, ParsedExportWidth } from "./export/size";
