@@ -81,7 +81,8 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 2b. (DONE 2026-12-03, branch phase-2b-hex-grid; see "Phase 2b decisions (hex grid)" and "Phase 2b findings") Hex grid: hex cells behind the `Grid` interface, `q`/`s` variables, grid-dependent built-in variables, shapes that fit hex cells, web grid picker.
 3a. (DONE 2026-12-03, branch phase-3a-ui-shell; see "Phase 3 decisions (UI)" and "Phase 3a findings") UI shell: Tailwind layout, resizable split pane, layer tabs, registry-built per-property formula inputs, grid, seed, background and slider controls, Scene JSON panel, presets menu. Formulas are plain text inputs.
 3b. (DONE 2026-12-04, branch phase-3b-formula-editors; see "Phase 3 decisions (editors)" and "Phase 3b findings") Editors: CodeMirror 6 formula editors with highlighting, inline error markers, autocomplete and hover help from the registry, slider value display, ARIA fix for error tabs.
-4. (NEXT) Presets and export: preset manager, JSON import/export, test presets, PNG at any size, SVG with cap.
+4a. (DONE 2026-12-04, branch phase-4a-speed-and-presets; see "Phase 4a decisions" and "Phase 4a findings") Typing-latency fix (debounce plus an Updating hint), versioned zod preset schema in core, shipped presets with fingerprint tests, localStorage saved presets and autosaved draft, JSON import/export.
+4b. (NEXT) Export: PNG at any pixel size and SVG with the cell cap.
 5. CLI/MCP: render, validate and list commands over core.
 6. Later: animation with `t`, WebGL/GLSL, multi-layer UI, audio, cursor variables, double-buffered state, video capture, live chat-to-browser link.
 
@@ -266,11 +267,11 @@ Decided with the user on 2026-12-03.
 - **Known limits:**
   - Formulas are plain inputs: no syntax highlighting, inline markers or autocomplete (addressed in 3b).
   - No undo/redo.
-  - No persistence: a page reload loses the scene (Phase 4).
+  - No persistence: a page reload loses the scene (Phase 4). (Done in 4a: autosaved draft, saved presets and JSON import/export.)
   - Sliders and grid are not part of the Scene JSON. The Phase 4 preset format must cover grid kind, orientation, size, seed, sliders and a version field.
   - Evaluation runs synchronously on every keystroke, about 15 ms at 100x100 with two layers; no debounce yet.
   - The canvas is drawn at up to 600 px wide; no export (Phase 4).
-  - The Preset select resets to "(load a preset)" after each load, so it does not show which preset is current.
+  - The Preset select resets to "(load a preset)" after each load, so it does not show which preset is current. (Unchanged in 4a; loading a preset now restores grid, seed and sliders too.)
   - The split pane re-clamps on window `resize` (the width the user chose is remembered and restored when the window widens), but container-only size changes are not observed.
   - The layout is not responsive on narrow screens, and uses `h-screen` rather than a dynamic viewport unit (`dvh`), so mobile browser toolbars can clip it.
   - In a narrow control pane some formula text and labels clip or wrap awkwardly (cosmetic).
@@ -303,11 +304,62 @@ Made while building 3b (2026-12-04).
   - The formula language has no comparison or step operators (use `smoothstep`).
   - Bracket auto-closing is not enabled.
   - The completion popup and hover tooltips are verified only in a real browser, not by automated tests (jsdom cannot measure them).
-  - At 100 x 100 hex cells every edit re-renders about 10,000 cells and typing is visibly laggy (about 150 ms per keystroke in a headless browser). Typing in a plain number field is just as slow, so the cost is evaluation and rendering, not the editor. The "about 15 ms" estimate in the 3a findings does not hold for this configuration; debounce or move evaluation off the main thread.
+  - At 100 x 100 hex cells every edit re-renders about 10,000 cells and typing is visibly laggy (about 150 ms per keystroke in a headless browser). Typing in a plain number field is just as slow, so the cost is evaluation and rendering, not the editor. The "about 15 ms" estimate in the 3a findings does not hold for this configuration; debounce or move evaluation off the main thread. (Addressed in 4a: recompute is debounced for grids above 2,500 cells, with an "Updating..." hint; measured numbers in "Phase 4a findings".)
   - Adding the error dot to a layer tab can make the tab row wrap and shift the layout down.
   - Renaming a slider does not rewrite formulas that use the old name; they show an "Unknown variable" error until edited.
   - The browser logs a Canvas2D `willReadFrequently` warning.
-  - 3a final-review follow-ups still open: `parseDim` emits both "limited" and "rounded" warnings; `useFrame` passes dummy `selected`/`nextId` to `computeFrame`; the Scene JSON draft goes stale after UI edits; `parseSceneJson` should build `formulas` with `Object.create(null)` (`__proto__`); `renderScene` has no error boundary.
+  - 3a final-review follow-ups still open: `parseDim` emits both "limited" and "rounded" warnings (Done in 4a.); `useFrame` passes dummy `selected`/`nextId` to `computeFrame` (Done in 4a.); the Scene JSON draft goes stale after UI edits (Done in 4a: amber "changed since you started editing" hint.); `parseSceneJson` should build `formulas` with `Object.create(null)` (`__proto__`) (Done in 4a.); `renderScene` has no error boundary (Done in 4a: `RenderBoundary`.).
+
+## Phase 4a decisions (speed and presets)
+
+Split decided with the user on 2026-12-05: 4a is typing speed plus the preset format, storage and JSON import/export; 4b is PNG at any size and SVG.
+
+- **Debounce.** A trailing debounce of 120 ms (`FRAME_DELAY_MS`) with a max-wait of 300 ms (`MAX_WAIT_MS`) in `useFrameState(state, delayMs = 0, maxWaitMs)` returning `{ result, pending }`; `useFrame(state)` is the zero-delay convenience. It applies only above `IMMEDIATE_CELLS = 2500` cells (50 x 50), because evaluation cost is linear in cells and below that an edit costs less than the wait would add. It covers every image-affecting field (formulas, seed, background, sliders, grid), not just the formula editor. While an edit is pending the previous frame (or previous error) stays on screen. The max-wait runs from the first pending edit of a burst, so a held key or slider drag recomputes at most every 300 ms (plus the compute time itself).
+- **Test delay.** `App` takes a `frameDelayMs` prop defaulting to 0; only `main.tsx` passes `FRAME_DELAY_MS`, so existing tests stay synchronous.
+- **Pending hint.** `StatusBar` always renders one `aria-live="polite"` paragraph ("Updating..." while pending, no `role="status"` because the warnings line owns it); `<main>` gets `aria-busy`.
+- **Preset schema** (core, zod, `parsePreset` / `serializePreset` / `migratePreset`): `{ version: 1, name?, grid: { kind, cols, rows }, seed, background: { hue, saturation, lightness }, layers: [{ shape, formulas }], sliders: [{ name, value, min, max, step }] }`. Strict objects, errors are human-readable with a field path, never thrown. Limits: dimensions via `checkDimensions` (`MAX_CELLS` 2,000,000) and a work limit `PRESET_LIMITS.cellLayers = 4,000,000` cell-layers, at most 32 layers and 32 sliders, formulas up to 2000 characters, name up to 80, slider names via `checkSliders`, no duplicate slider names, `min < max`, `step > 0`, `value` in range. `formulas` is checked by hand so a `__proto__` key is not silently dropped. Missing, non-integer or newer versions are rejected with a clear message; older versions would run through a `MIGRATIONS` table (empty today).
+- **Mapping from the editor state.** `toPreset` / `presetToLoad` are pure; cols and rows go through `parseDim` (the saved value is the clamped one on screen), layers and sliders drop ids and blank entries, a later duplicate slider wins, and `toPreset` ends with `parsePreset`, so everything stored or exported is valid. `loadPreset` is a reducer action that also bumps `loadCount` (the key of `ScenePanel`, which resets its JSON draft and hint).
+- **Store and autosave.** `PresetStore` (key `gcc.presets.v1`, one blob `{ version: 1, presets }`) over an injectable `StorageLike`; entries are validated on read, invalid ones are skipped with a notice and left in storage; names are unique case-insensitively; at most 100 saved presets. The draft (`gcc.draft.v1`, one serialized preset) is written 500 ms after the last change, at most 2000 ms after the first unsaved change of a burst, on `pagehide`, on `visibilitychange` to hidden, and on unmount; only a real change marks it dirty, so mounting or restoring never rewrites the draft.
+- **Undo instead of confirm.** Delete and replace-on-save show an Undo button (one level, `restore(preset, index)` for delete); no `window.confirm`. Focus moves to the next Load after a delete, the name field when the list is empty, and the restored Load after Undo.
+- **No dirty indicator.** The working scene is always autosaved and Save/Export act on it, so there is no unsaved state to show.
+- **Import never half-applies.** Text is parsed and validated first; only a fully valid preset is dispatched. Import replaces the working scene and fills the name field; it does not add to the saved list.
+- **Web cap versus core limit.** The web editor clamps grids to 100 x 100; core accepts up to `MAX_CELLS` for the CLI/MCP.
+- **Shipped presets.** The three existing presets moved to core as full presets (seed 1) and a fourth, "Noise field (with sliders)", exercises sliders. Core has inline fingerprint tests (a hash of each preset's cell records, shape and bg) so a change in rendering fails a test. Loading one now restores grid, seed and sliders. Scene JSON keeps its meaning (background and layers only).
+
+## Phase 4a findings (carry into 4b and 5)
+
+- **Installed versions:** zod ^4.6.7 (resolved 4.6.7, core only); no other new dependencies. Tests at the end: 264 core, 304 web (233 and 181 before 4a).
+- **Bundle:** web page JS 1,340.77 kB (400.20 kB gzip), up from 1,236.82 kB (370.32 kB gzip) at the end of 3b (zod is the difference). Vite still warns about chunks over 500 kB; mathjs dominates. Code-splitting is a candidate.
+- **Typing latency, measured in a real browser (Playwright, 2026-12-04) at 100 x 100 hex, one layer pair, long tasks via `PerformanceObserver`.** Before (3b): about 150 to 380 ms per keystroke, a recompute on every key. After:
+  - Burst typing (no delay between keys; `page.keyboard.type` delay 0) in a formula field and Background hue: one recompute, one long task of 264 to 269 ms (plus a 56 ms task from the first key), one redraw, "Updating..." visible in the interval. Seed with 40 ms between keys: one 319 ms task, one redraw.
+  - Typing 9 digits into Background hue with 40 ms between keys (611 ms in all): two long tasks (81 and 312 ms), one redraw.
+  - Typing `+0.123456789` into a formula with 40 ms between keys: the tool's keystrokes arrive about 120 ms apart (the page is blocked while it recomputes), which is as long as the debounce, so intermediate recomputes happen: 3 redraws and 4 to 5 long tasks of 98 to 312 ms for 12 keys, instead of 12 redraws. It is better than before, not a single recompute.
+  - A recompute still blocks the main thread for about 220 to 320 ms at this size; the debounce removes most of them but not that cost. Moving evaluation off the main thread (worker) remains the real fix.
+  - A 20 x 20 grid still redraws on every key and never shows the hint.
+  - Slider drag, 2 seconds, input events every 25 ms on a 100 x 100 grid (Playwright `page.mouse.move` took 1000 ms per call in this environment, so the drag was simulated by dispatching `input` events on the range): redraws at about 0.48, 1.21, 1.90 and 2.43 s, i.e. about every 0.5 to 0.7 s rather than the planned 0.3 s, because each compute takes about 300 ms and the max-wait counts from the start of the burst, not from the end of the previous compute. The image updated during the drag (not only after release) and the final image was identical to the image from setting the final value directly.
+  - While "Updating..." showed, the canvas still showed the previous image; a broken formula on the big grid showed its error only after the pause and fixing it cleared it.
+- **Deviations from the plan** (details in each task's "As built" note in the plan):
+  - Schema: added the `cellLayers` work limit (4,000,000) and a single message for a huge non-integer `grid.cols`.
+  - Fingerprints also hash each cell's coordinates and the background, map `-0.000000` to `0.000000`, and have meta-tests proving a change in a formula, hue or grid kind is detected.
+  - `EditorState.loadCount` (not in the plan) keys `ScenePanel`; Task 9's "modified" hint compares a draft `{ text, base }` with the current scene text.
+  - `PresetStore.remove` returns `index` and a `restore` method exists; unreadable blobs are backed up to `gcc.presets.v1.unreadable`, or `.2` to `.5` when that slot holds a different blob (last slot reused, first never overwritten); an unreadable draft is copied to `gcc.draft.v1.unreadable` (one slot).
+  - Autosave: also flushes on unmount and `visibilitychange`, has the 2000 ms max-wait, dirties only on a real change, keeps dirty after a failed write; a restored valid draft is never re-serialised.
+  - `ExportImport` has its own message state and live region; the object URL is revoked after 1000 ms; `safeFileName` prefixes Windows reserved device names with `preset-`.
+  - The React error boundary (`RenderBoundary`) did catch the throw from `renderScene` in an effect, so the planned `try/catch` fallback was not needed.
+- **Browser verification (Playwright, 2026-12-04)** passed every checklist item: shipped presets render with the right grid, seed and sliders (the fourth redraws when a slider moves); save, load, replace with case change ("Replaced the saved preset"), Undo, delete and Undo, reload keeps the list; keyboard-only Tab, Enter and Space reach and activate Save, Load and Delete, with focus moving as designed; draft restore of grid, seed, formula and a new slider after a 1.2 s wait and reload; a corrupt draft loads the default scene with a notice naming `gcc.draft.v1.unreadable`; export downloads `Export-Test.gcc.json` with `"version": 1`; import of that file fills the scene and name; not-JSON, version 2, no version, slider `sin`, slider `a b`, 5000 x 5000 and an unknown shape each show a readable alert with the field path and change nothing, and pasted text stays in the box; Apply JSON changes only background and layers and the amber stale-draft hint appears after a scene edit. Canvas bitmap equals rendered size at full width (a narrow pane shrinks the canvas with CSS and keeps the aspect, as documented for 3a).
+- **Known limits:**
+  - The debounce threshold is by cell count only; a heavy formula on a small grid is still computed synchronously.
+  - A recompute at 100 x 100 still blocks the main thread for about 0.25 to 0.3 s, and on a long edit that recompute can run several times if keystrokes are more than about 120 ms apart; a slider drag updates about every 0.5 to 0.7 s there.
+  - The web editor clamps grids to 100 x 100 while presets may hold up to 2,000,000 cells (and a 4,000,000 cell-layer work limit); an imported larger preset is shown clamped.
+  - A saved draft over 100 columns is not restored (the draft is validated and shown through the same clamp); a restored draft is not re-serialised, so it stays as stored until the user edits.
+  - Multiple tabs: last writer wins on the draft (saved presets refresh from `storage` events, the draft does not).
+  - Saved presets are per browser and per origin, at most 100, subject to the `localStorage` quota.
+  - The autosave is trailing (500 ms) with a 2000 ms max-wait, so a crash can lose up to about 2 s of edits.
+  - There is no dirty indicator; import replaces the working scene (no merge); renaming a slider still does not rewrite formulas.
+  - Fingerprints round values to 6 decimals and could in theory differ across platforms or JS engines.
+  - The first Canvas draw after a long pause is not measured; the Canvas2D `willReadFrequently` warning only appears when pixels are read back.
+  - The Preset select still resets to "(load a preset)" and a stale "Loaded ..." message can remain in the panel after a later failed import.
+  - For 4b: `PRESET_VERSION` stays 1 until the format changes, the SVG writer must reuse `resolveGeometry`/`polygonVertices`/`hsla`, and the PNG export should use the preset's grid aspect.
 
 ## Doc inconsistencies resolved
 
