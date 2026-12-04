@@ -627,6 +627,8 @@ git commit -m "feat(core): export size helpers and browser canvas limits"
 
 ### Task 3: The SVG writer, matching the canvas renderer
 
+> **As built:** the plan's code compiled and passed unchanged; no deviations. The golden hex colours (`#269dd9`, `#52e052`, `#121212`) and the hexagon vertices were recomputed independently and are correct. Core is now 311 tests (290 + 21); web stays 311.
+
 **Files:**
 - Create: `packages/core/src/render/svg.ts`, `packages/core/src/render/svg.test.ts`
 - Modify: `packages/core/src/index.ts`, `packages/core/src/index.test.ts`

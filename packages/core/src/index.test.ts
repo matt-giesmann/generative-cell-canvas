@@ -22,7 +22,7 @@ describe("core public API", () => {
 
   it("exports the scene API", () => {
     for (const name of [
-      "evaluateScene", "renderScene", "resolveGeometry", "polygonVertices", "hsla",
+      "evaluateScene", "renderScene", "renderSceneToSvg", "resolveGeometry", "polygonVertices", "hsla",
       "listProperties", "getProperty", "listShapes", "getShape",
     ] as const) {
       expect(typeof core[name]).toBe("function");
@@ -71,6 +71,7 @@ describe("core public API", () => {
       "parsePreset",
       "polygonVertices",
       "renderScene",
+      "renderSceneToSvg",
       "resolveGeometry",
       "serializePreset",
     ]);
