@@ -24,3 +24,5 @@ export type { ShapeDef } from "./registry/shapes";
 export {
   BUILTIN_VARIABLES, HEX_VARIABLES, CONSTANT_VALUES, VARIABLE_DOCS, CONSTANT_DOCS, FUNCTION_DOCS,
 } from "./formula/names";
+export { PRESET_VERSION, PRESET_LIMITS, parsePreset, serializePreset } from "./preset/schema";
+export type { Preset, PresetGridKind, PresetLayer, PresetSlider, ParsePresetResult } from "./preset/schema";

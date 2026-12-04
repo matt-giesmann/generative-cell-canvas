@@ -1,0 +1,218 @@
+import { z } from "zod";
+import { checkDimensions } from "../grid/dims";
+import { checkSliders, PipelineError, PROPERTY_DEFAULTS } from "../pipeline";
+import { getShape, listShapes } from "../registry/shapes";
+import type { Background } from "../scene";
+
+/** The only preset version this build writes and reads without migrating. */
+export const PRESET_VERSION = 1 as const;
+
+/** Upper bounds that keep a hand-edited or generated file from being absurd. */
+export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, formulaLength: 2000 });
+
+export type PresetGridKind = "square" | "hex-flat" | "hex-pointy";
+const GRID_KINDS = ["square", "hex-flat", "hex-pointy"] as const;
+
+export interface PresetLayer {
+  shape: string;
+  /** Property name to formula text. Missing or blank means the property default. */
+  formulas: Record<string, string>;
+}
+
+export interface PresetSlider {
+  name: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+}
+
+/** A complete, shareable scene: everything needed to reproduce an image. */
+export interface Preset {
+  version: typeof PRESET_VERSION;
+  name?: string;
+  grid: { kind: PresetGridKind; cols: number; rows: number };
+  seed: number;
+  background: Background;
+  layers: PresetLayer[];
+  sliders: PresetSlider[];
+}
+
+export type ParsePresetResult = { ok: true; preset: Preset } | { ok: false; errors: string[] };
+
+const num = z.number("must be a number");
+const dim = z.number("must be a number").int("must be a whole number").min(1, "must be at least 1");
+
+const gridSchema = z
+  .strictObject({
+    kind: z.enum(GRID_KINDS, 'must be "square", "hex-flat" or "hex-pointy"'),
+    cols: dim,
+    rows: dim,
+  })
+  .superRefine((g, ctx) => {
+    if (g.cols < 1 || g.rows < 1) return; // already reported by the field checks
+    try {
+      checkDimensions(g.cols, g.rows);
+    } catch (err) {
+      if (!(err instanceof RangeError)) throw err;
+      ctx.addIssue({ code: "custom", path: ["cols"], message: err.message });
+    }
+  });
+
+/**
+ * Checked by hand rather than with z.record: a record drops a `__proto__` key without a word, and every key
+ * here must be a known property name anyway.
+ */
+const formulasSchema = z.unknown().optional().transform((value, ctx): Record<string, string> => {
+  if (value === undefined) return {};
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    ctx.addIssue({ code: "custom", message: "must be an object of property name to formula text" });
+    return z.NEVER;
+  }
+  const out: Record<string, string> = {};
+  for (const [name, text] of Object.entries(value)) {
+    if (!Object.hasOwn(PROPERTY_DEFAULTS, name)) {
+      ctx.addIssue({ code: "custom", path: [name], message: `unknown property '${name}'` });
+    } else if (typeof text !== "string") {
+      ctx.addIssue({ code: "custom", path: [name], message: "must be text" });
+    } else if (text.length > PRESET_LIMITS.formulaLength) {
+      ctx.addIssue({ code: "custom", path: [name], message: `is too long (the limit is ${PRESET_LIMITS.formulaLength} characters)` });
+    } else {
+      out[name] = text;
+    }
+  }
+  return out;
+});
+
+const layerSchema = z.strictObject({
+  shape: z.string("must be text").refine((s) => getShape(s) !== undefined, {
+    error: (issue) => `unknown shape '${String(issue.input)}' (known: ${listShapes().map((s) => s.name).join(", ")})`,
+  }),
+  formulas: formulasSchema,
+});
+
+const sliderSchema = z
+  .strictObject({ name: z.string("must be text"), value: num, min: num, max: num, step: num })
+  .superRefine((s, ctx) => {
+    try {
+      checkSliders({ [s.name]: s.value }); // the pipeline's own rules: identifier regex and reserved names
+    } catch (err) {
+      if (!(err instanceof PipelineError)) throw err;
+      ctx.addIssue({ code: "custom", path: ["name"], message: err.message });
+    }
+    if (!(s.min < s.max)) ctx.addIssue({ code: "custom", path: ["max"], message: "must be greater than min" });
+    if (!(s.step > 0)) ctx.addIssue({ code: "custom", path: ["step"], message: "must be greater than 0" });
+    if (s.value < s.min || s.value > s.max) ctx.addIssue({ code: "custom", path: ["value"], message: "must be between min and max" });
+  });
+
+const presetSchema = z
+  .strictObject({
+    version: z.literal(PRESET_VERSION),
+    name: z
+      .string("must be text")
+      .trim()
+      .min(1, "must not be empty")
+      .max(PRESET_LIMITS.nameLength, `is too long (the limit is ${PRESET_LIMITS.nameLength} characters)`)
+      .optional(),
+    grid: gridSchema,
+    seed: num,
+    background: z.strictObject({ hue: num, saturation: num, lightness: num }),
+    layers: z.array(layerSchema, "must be a list").max(PRESET_LIMITS.layers, `must have at most ${PRESET_LIMITS.layers} layers`),
+    sliders: z.array(sliderSchema, "must be a list").max(PRESET_LIMITS.sliders, `must have at most ${PRESET_LIMITS.sliders} sliders`),
+  })
+  .superRefine((p, ctx) => {
+    const seen = new Set<string>();
+    p.sliders.forEach((s, i) => {
+      if (seen.has(s.name)) ctx.addIssue({ code: "custom", path: ["sliders", i, "name"], message: `duplicate slider name '${s.name}'` });
+      seen.add(s.name);
+    });
+  });
+
+// Compile-time check that what the schema produces is the public Preset type.
+const outputIsPreset = (p: z.output<typeof presetSchema>): Preset => p;
+void outputIsPreset;
+
+export type Migration = (data: Record<string, unknown>) => Record<string, unknown>;
+
+/** Upgrade steps, keyed by the version they upgrade FROM (the step for version N produces version N + 1). Empty while only version 1 exists. */
+export const MIGRATIONS: Readonly<Record<number, Migration>> = {};
+
+/**
+ * Check the version of a raw preset and run the upgrade steps up to `target`.
+ * Rejects a missing, malformed or newer version with a message that says what to do.
+ */
+export function migratePreset(
+  input: unknown,
+  migrations: Readonly<Record<number, Migration>> = MIGRATIONS,
+  target: number = PRESET_VERSION,
+): { ok: true; data: Record<string, unknown> } | { ok: false; errors: string[] } {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, errors: ["Preset must be a JSON object"] };
+  }
+  let data = input as Record<string, unknown>;
+  let version = data.version;
+  if (version === undefined) return { ok: false, errors: ["Missing 'version' (this app writes version 1)"] };
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+    return { ok: false, errors: ["'version' must be a whole number from 1"] };
+  }
+  if (version > target) {
+    return {
+      ok: false,
+      errors: [`This preset has version ${version}, but this app only understands versions up to ${target}. Update the app to open it.`],
+    };
+  }
+  while (version < target) {
+    const step = migrations[version];
+    if (!step) return { ok: false, errors: [`Cannot upgrade a version ${version} preset: no migration to version ${version + 1}`] };
+    version += 1;
+    data = { ...step(data), version };
+  }
+  return { ok: true, data };
+}
+
+function formatPath(path: readonly PropertyKey[]): string {
+  let out = "";
+  for (const segment of path) {
+    if (typeof segment === "number") out += `[${segment}]`;
+    else out += out === "" ? String(segment) : `.${String(segment)}`;
+  }
+  return out;
+}
+
+const MAX_REPORTED = 20;
+
+/**
+ * Validate unknown data (usually `JSON.parse` output) as a preset. Never throws: problems come back as
+ * readable messages that start with the path of the field, for example `sliders[1].name: Invalid slider name 'a b'`.
+ */
+export function parsePreset(input: unknown): ParsePresetResult {
+  const migrated = migratePreset(input);
+  if (!migrated.ok) return migrated;
+  const parsed = presetSchema.safeParse(migrated.data);
+  if (parsed.success) return { ok: true, preset: parsed.data };
+  const lines = parsed.error.issues.map((issue) => {
+    const path = formatPath(issue.path);
+    return path === "" ? issue.message : `${path}: ${issue.message}`;
+  });
+  const errors = lines.slice(0, MAX_REPORTED);
+  if (lines.length > MAX_REPORTED) errors.push(`...and ${lines.length - MAX_REPORTED} more problems`);
+  return { ok: false, errors };
+}
+
+/** The preset as pretty JSON with a fixed key order and a trailing newline: stable for diffs and files. */
+export function serializePreset(preset: Preset): string {
+  const ordered = {
+    version: preset.version,
+    ...(preset.name !== undefined ? { name: preset.name } : {}),
+    grid: { kind: preset.grid.kind, cols: preset.grid.cols, rows: preset.grid.rows },
+    seed: preset.seed,
+    background: {
+      hue: preset.background.hue,
+      saturation: preset.background.saturation,
+      lightness: preset.background.lightness,
+    },
+    layers: preset.layers.map((l) => ({ shape: l.shape, formulas: { ...l.formulas } })),
+    sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
+  };
+  return `${JSON.stringify(ordered, null, 2)}\n`;
+}

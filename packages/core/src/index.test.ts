@@ -41,6 +41,8 @@ describe("core public API", () => {
       "FormulaError",
       "HEX_VARIABLES",
       "MAX_CELLS",
+      "PRESET_LIMITS",
+      "PRESET_VERSION",
       "PROPERTY_DEFAULTS",
       "PipelineError",
       "VARIABLE_DOCS",
@@ -56,9 +58,11 @@ describe("core public API", () => {
       "hsla",
       "listProperties",
       "listShapes",
+      "parsePreset",
       "polygonVertices",
       "renderScene",
       "resolveGeometry",
+      "serializePreset",
     ]);
   });
 
