@@ -4,6 +4,14 @@ import type { Action, EditorState } from "../state/editorState";
 
 const box = "rounded border border-neutral-700 bg-neutral-900 px-2 py-1";
 
+/** A slider value with as many decimals as its step, so 0.30000000000000004 shows as 0.30. */
+export function formatSliderValue(value: number, step: number): string {
+  const s = String(step);
+  const exp = /e-(\d+)$/.exec(s);
+  const decimals = Math.min(6, exp ? Number(exp[1]) : (s.split(".")[1]?.length ?? 0));
+  return value.toFixed(decimals);
+}
+
 export function SlidersPanel({ state, dispatch }: { state: EditorState; dispatch: Dispatch<Action> }) {
   const names = state.sliders.map((s) => s.name);
   const duplicates = names.some((n, i) => names.indexOf(n) !== i);
@@ -28,7 +36,7 @@ export function SlidersPanel({ state, dispatch }: { state: EditorState; dispatch
               const n = Number(e.target.value);
               if (Number.isFinite(n)) dispatch({ type: "updateSlider", id: s.id, patch: { value: n } });
             }} />
-          <output htmlFor={`slider-${s.id}-value`} className="w-12 tabular-nums">{s.value}</output>
+          <output htmlFor={`slider-${s.id}-value`} className="w-14 tabular-nums">{formatSliderValue(s.value, s.step)}</output>
           <button type="button" aria-label={`Remove slider ${s.name}`}
             className="rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800"
             onClick={() => dispatch({ type: "removeSlider", id: s.id })}>

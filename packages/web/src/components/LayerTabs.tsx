@@ -42,7 +42,6 @@ export function LayerTabs({
               role="tab"
               aria-selected={i === selected}
               aria-controls="layer-panel"
-              aria-invalid={errorLayerIndex === i ? true : undefined}
               tabIndex={i === selected ? 0 : -1}
               onKeyDown={(e) => onKeyDown(e, i)}
               className={`rounded border px-2 py-1 text-sm ${
@@ -54,6 +53,7 @@ export function LayerTabs({
               {errorLayerIndex === i && (
                 <span aria-hidden="true" data-testid="layer-error-marker" className="ml-1.5 inline-block h-2 w-2 rounded-full bg-red-500" />
               )}
+              {errorLayerIndex === i && <span className="sr-only"> (has an error)</span>}
             </button>
           ))}
         </div>

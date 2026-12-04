@@ -212,10 +212,12 @@ describe("tab keyboard model and accessibility", () => {
     const field = screen.getByLabelText("strokeWidth");
     setFormulaText(field, "nope");
     await user.click(tabEls()[0]);
-    expect(tabEls()[1].getAttribute("aria-invalid")).toBe("true");
+    expect(tabEls()[1].getAttribute("aria-invalid")).toBeNull();
+    expect(tabEls()[1].textContent).toMatch(/has an error/);
     expect(tabEls()[0].getAttribute("aria-invalid")).toBeNull();
+    expect(tabEls()[0].textContent).not.toMatch(/has an error/);
     expect(screen.getByRole("alert").textContent).toMatch(/layer 2, strokeWidth/);
-    expect(tabs()).toEqual(["Layer 1: polygon", "Layer 2: polygon"]);
+    expect(tabs()).toEqual(["Layer 1: polygon", "Layer 2: polygon (has an error)"]);
     expect(screen.getByLabelText("strokeWidth").getAttribute("aria-invalid")).toBeNull();
   });
 

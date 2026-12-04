@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App";
+import { formatSliderValue } from "./SlidersPanel";
 import { contextOf } from "../test/fakeCanvas";
 import { formulaText, setFormulaText } from "../test/editors";
 
@@ -221,7 +222,7 @@ describe("slider validation and groups", () => {
     await user.clear(max);
     await user.type(max, "0.2");
     expect((screen.getByLabelText("k1 value") as HTMLInputElement).value).toBe("0.2");
-    expect(screen.getByRole("group", { name: "Slider k1" }).querySelector("output")!.textContent).toBe("0.2");
+    expect(screen.getByRole("group", { name: "Slider k1" }).querySelector("output")!.textContent).toBe("0.20");
   });
 
   it("handles two sliders independently and removes one without touching the other", async () => {
@@ -276,5 +277,14 @@ describe("slider validation and groups", () => {
     const high = snapshot();
     expect(low.length).toBeGreaterThan(2);
     expect(high).not.toBe(low);
+  });
+});
+
+describe("formatSliderValue", () => {
+  it("shows as many decimals as the step has", () => {
+    expect(formatSliderValue(0.30000000000000004, 0.01)).toBe("0.30");
+    expect(formatSliderValue(3, 1)).toBe("3");
+    expect(formatSliderValue(0.5, 0.25)).toBe("0.50");
+    expect(formatSliderValue(0.5, 1e-7)).toBe("0.500000");
   });
 });
