@@ -45,6 +45,7 @@ describe("core public API", () => {
       "PRESET_VERSION",
       "PROPERTY_DEFAULTS",
       "PipelineError",
+      "SHIPPED_PRESETS",
       "VARIABLE_DOCS",
       "compileFormula",
       "createFunctions",
