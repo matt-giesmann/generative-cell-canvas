@@ -285,7 +285,7 @@ Made while building 3b (2026-12-04).
 - **Error ranges flow through `computeFrame`.** The error carries the message and the `start`/`end` offsets of the failing formula; the editor draws them with `@codemirror/lint` `setDiagnostics` (a zero-width error at the end of the text underlines the last character).
 - **Single-line behaviour.** Enter inserts nothing, pasted newlines become spaces, Tab moves focus on (it does not indent).
 - **Hover and completion read the live context lazily** (a `FormulaContext` state field updated by a `contextChanged` effect when the grid kind or slider names change), so renaming a slider or switching to a hex grid changes colours and the completion list without recreating the editors.
-- **One `EditorView` per property**, kept alive across renders and keyed by `layer-<id>-<property>`; the value is synced both ways. Outside changes (presets, Apply JSON, layer switch) replace the document with `addToHistory: false` and are not echoed back as edits.
+- **One `EditorView` per property**, kept alive across renders and keyed by `layer-<id>-<property>`; the value is synced both ways. Outside changes (presets, Apply JSON) replace the document with `addToHistory: false` and are not echoed back as edits.
 
 ## Phase 3b findings (carry into 4)
 

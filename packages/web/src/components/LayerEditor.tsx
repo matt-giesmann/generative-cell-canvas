@@ -1,6 +1,7 @@
 import type { Dispatch } from "react";
 import { getShape, listProperties, listShapes, type PropertyDef } from "@gcc/core";
 import type { Action, EditorState } from "../state/editorState";
+import type { FormulaDetail } from "../evaluate";
 import { FormulaEditor } from "./FormulaEditor";
 
 const GROUPS = [
@@ -12,7 +13,7 @@ const GROUPS = [
 interface Props {
   state: EditorState;
   dispatch: Dispatch<Action>;
-  error: { layerIndex?: number; property?: string; formula?: { message: string; start: number; end: number } } | null;
+  error: { layerIndex?: number; property?: string; formula?: FormulaDetail } | null;
 }
 
 /** Split properties into the display groups; anything not named in GROUPS lands in "Other". Empty groups are dropped. */

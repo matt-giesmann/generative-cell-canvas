@@ -81,7 +81,7 @@ export function FormulaEditor(props: Props) {
     const view = new EditorView({
       parent: host.current as HTMLElement,
       state: EditorState.create({
-        doc: p.value.replace(/\n/g, " "),
+        doc: p.value.replace(/\r?\n/g, " "),
         extensions: [
           singleLine,
           history(),
