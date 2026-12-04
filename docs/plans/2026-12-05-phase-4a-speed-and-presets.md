@@ -2590,6 +2590,8 @@ git add packages/web/src
 git commit -m "feat(web): export presets as .gcc.json and import from a file or pasted JSON"
 ```
 
+**As built:** implemented as written; no code changes to the plan's code were needed. `ExportImport` is mounted at the end of `PresetsPanel`, after the store notices (which stay outside the live region); it has its own message state and live region, so the panel's Undo, focus handling, `loadCount` and notices are untouched (import calls `onImported`, which sets the name and clears the panel's undo). Red step observed first (both test files failed on the missing `../files` module). Browser check: export downloaded `Browser-export.gcc.json` with valid content; import via file and paste applied; not-JSON, version 2, bad slider name and 5000 x 5000 imports each showed a readable alert and left the seed unchanged; canvas bitmap 600x600 equals rendered 600x600. Totals after this task: 264 core, 267 web.
+
 ---
 
 ### Task 8: Autosave the working scene and restore it on load
