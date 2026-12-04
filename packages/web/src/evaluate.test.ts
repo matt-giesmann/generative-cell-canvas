@@ -158,3 +158,33 @@ describe("computeFrame", () => {
     expect(r.ok && r.frame.scene.layers).toEqual([]);
   });
 });
+
+describe("computeFrame formula details", () => {
+  it("returns the bare message and the character range of a formula error", () => {
+    const state = reducer(initialState(), { type: "setFormula", index: 0, property: "size", text: "1 + nope" });
+    const r = computeFrame(state);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.layerIndex).toBe(0);
+      expect(r.property).toBe("size");
+      expect(r.formula).toEqual({ message: "Unknown variable 'nope'", start: 4, end: 8 });
+    }
+  });
+
+  it("reports a syntax error with a range inside the text", () => {
+    const state = reducer(initialState(), { type: "setFormula", index: 0, property: "size", text: "1 +" });
+    const r = computeFrame(state);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.formula?.message.length).toBeGreaterThan(0);
+      expect(r.formula!.start).toBeGreaterThanOrEqual(0);
+      expect(r.formula!.end).toBeGreaterThanOrEqual(r.formula!.start);
+    }
+  });
+
+  it("has no formula detail for errors that are not formula errors", () => {
+    const r = computeFrame({ ...initialState(), colsText: "" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.formula).toBeUndefined();
+  });
+});

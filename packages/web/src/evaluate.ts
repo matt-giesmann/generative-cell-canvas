@@ -18,9 +18,11 @@ export interface Frame {
   warnings: string[];
 }
 
+export interface FormulaDetail { message: string; start: number; end: number }
+
 export type FrameResult =
   | { ok: true; frame: Frame }
-  | { ok: false; error: string; layerIndex?: number; property?: string };
+  | { ok: false; error: string; layerIndex?: number; property?: string; formula?: FormulaDetail };
 
 /** Parses a dimension input. Returns null for empty or non-numeric text, otherwise the value clamped to 1..100. */
 export function parseDim(raw: string): { value: number; clamped: boolean; rounded: boolean } | null {
@@ -42,13 +44,13 @@ export function canvasSize(grid: Pick<Grid, "width" | "height">): { width: numbe
 }
 
 /** Turn any error from core into a message and, when known, the layer and property it came from. */
-export function describeError(err: unknown): { error: string; layerIndex?: number; property?: string } {
+export function describeError(err: unknown): { error: string; layerIndex?: number; property?: string; formula?: FormulaDetail } {
   if (err instanceof FormulaError) {
     const where = err.start === err.end ? `at char ${err.start}` : `chars ${err.start}-${err.end}`;
     const place = [err.layerIndex !== undefined ? `layer ${err.layerIndex + 1}` : null, err.property ?? null]
       .filter(Boolean)
       .join(", ");
-    return { error: `${place ? `${place}: ` : ""}${err.message} (${where})`, layerIndex: err.layerIndex, property: err.property };
+    return { error: `${place ? `${place}: ` : ""}${err.message} (${where})`, layerIndex: err.layerIndex, property: err.property, formula: { message: err.message, start: err.start, end: err.end } };
   }
   if (err instanceof PipelineError) {
     const property = err.kind === "property" || err.kind === "formulas" ? err.propertyName : undefined;
