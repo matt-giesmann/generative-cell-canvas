@@ -5,6 +5,7 @@ import { useFrameState } from "./useFrame";
 import { useAutosave } from "./useAutosave";
 import { createPresetStore, type PresetStore } from "./storage/presetStore";
 import { CanvasView } from "./components/CanvasView";
+import { RenderBoundary } from "./components/RenderBoundary";
 import { StatusBar } from "./components/StatusBar";
 import { GridPanel } from "./components/GridPanel";
 import { BackgroundPanel } from "./components/BackgroundPanel";
@@ -37,7 +38,7 @@ export function App({ frameDelayMs = 0, store: injected }: AppProps) {
     <SplitPane
       left={
         <main className="flex flex-col gap-2" aria-busy={pending}>
-          <CanvasView frame={frame} />
+          <RenderBoundary resetKey={frame}><CanvasView frame={frame} /></RenderBoundary>
           <StatusBar error={result.ok ? null : result.error} warnings={result.ok ? result.frame.warnings : []} pending={pending} />
         </main>
       }

@@ -17,6 +17,10 @@ describe("parseDim", () => {
   it("rounds fractions and reports it", () => {
     expect(parseDim("20.5")).toMatchObject({ value: 21, rounded: true, clamped: false });
   });
+  it("reports only the clamp, not also the rounding, when both apply", () => {
+    expect(parseDim("200.5")).toEqual({ value: 100, clamped: true, rounded: false });
+    expect(parseDim("0.4")).toEqual({ value: 1, clamped: true, rounded: false });
+  });
   it("rejects empty and non-numeric text", () => {
     expect(parseDim("")).toBeNull();
     expect(parseDim("abc")).toBeNull();
@@ -42,6 +46,10 @@ describe("canvasSize", () => {
 });
 
 describe("computeFrame", () => {
+  it("shows a single warning for 200.5 columns", () => {
+    const r = computeFrame({ ...base(), colsText: "200.5" });
+    expect(r.ok && r.frame.warnings).toEqual(["columns limited to 100"]);
+  });
   it("evaluates the default scene on a 600x600 canvas without warnings", () => {
     const r = computeFrame(base());
     expect(r.ok).toBe(true);

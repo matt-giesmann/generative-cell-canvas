@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { reducer, initialState, toSceneSpec, toSliderValues, parseSceneJson, type EditorState } from "./editorState";
 import { SHIPPED_PRESETS, type Preset } from "@gcc/core";
+import { computeFrame } from "../evaluate";
 import { toPreset } from "./toPreset";
 
 const start = (): EditorState => initialState();
@@ -348,5 +349,27 @@ describe("parseSceneJson", () => {
     const parsed = parseSceneJson(text);
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) expect(parsed.error).toMatch(message);
+  });
+});
+
+describe("parseSceneJson with a __proto__ formula key", () => {
+  const text = '{"layers":[{"shape":"circle","formulas":{"__proto__":"1","size":"0.5"}}]}';
+
+  it("keeps the key as a real entry instead of silently dropping it", () => {
+    const r = parseSceneJson(text);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      const formulas = r.scene.layers[0].formulas!;
+      expect(Object.keys(formulas)).toEqual(["__proto__", "size"]);
+      expect(Object.getPrototypeOf(formulas)).toBeNull();
+    }
+  });
+
+  it("reaches core, which rejects it as an unknown property", () => {
+    const r = parseSceneJson(text);
+    if (!r.ok) throw new Error("should parse");
+    const frame = computeFrame(reducer(start(), { type: "loadScene", scene: r.scene }));
+    expect(frame.ok).toBe(false);
+    expect(!frame.ok && frame.error).toMatch(/Unknown property '__proto__'/);
   });
 });

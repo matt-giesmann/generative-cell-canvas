@@ -263,7 +263,8 @@ export function parseSceneJson(text: string): ParseResult {
       return { ok: false, error: `Layer ${i + 1} must be an object` };
     }
     if (typeof layer.shape !== "string") return { ok: false, error: `Layer ${i + 1}: shape must be text` };
-    const formulas: Record<string, string> = {};
+    // No prototype, so a "__proto__" key is a real entry that core can reject, not a silently ignored assignment.
+    const formulas: Record<string, string> = Object.create(null);
     if (layer.formulas !== undefined) {
       if (layer.formulas === null || typeof layer.formulas !== "object" || Array.isArray(layer.formulas)) {
         return { ok: false, error: `Layer ${i + 1}: formulas must be an object of property name to text` };

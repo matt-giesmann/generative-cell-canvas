@@ -177,6 +177,33 @@ describe("scene panel keeps grid and sliders", () => {
     expect(JSON.parse((screen.getByLabelText("Scene JSON") as HTMLTextAreaElement).value).layers).toHaveLength(3);
   });
 
+  it("warns when the scene changed after the JSON draft was started, and not before", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Scene JSON"), { target: { value: "{}" } });
+    expect(screen.queryByText(/changed since you started editing/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add layer" }));
+    expect(screen.getByText(/changed since you started editing/).textContent).toMatch(/Apply JSON will replace/);
+    await user.click(screen.getByRole("button", { name: "Revert JSON" }));
+    expect(screen.queryByText(/changed since you started editing/)).toBeNull();
+  });
+
+  it("warns when the background is edited after the draft was started", () => {
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Scene JSON"), { target: { value: "{}" } });
+    fireEvent.change(screen.getByLabelText("Background hue"), { target: { value: "123" } });
+    expect(screen.getByText(/changed since you started editing/)).toBeTruthy();
+  });
+
+  it("drops the draft and the hint when a preset is loaded over it", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Scene JSON"), { target: { value: "{}" } });
+    await user.selectOptions(screen.getByLabelText("Preset"), "Honeycomb (flat-top hex grid)");
+    expect(screen.queryByText(/changed since you started editing/)).toBeNull();
+    expect((screen.getByLabelText("Scene JSON") as HTMLTextAreaElement).value).not.toBe("{}");
+  });
+
   it("resets the preset select after loading", async () => {
     const user = userEvent.setup();
     render(<App />);

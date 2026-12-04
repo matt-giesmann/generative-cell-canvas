@@ -33,7 +33,7 @@ export function parseDim(raw: string): { value: number; clamped: boolean; rounde
   const n = Math.round(Number(raw));
   if (!Number.isFinite(n)) return null;
   const value = Math.min(MAX_DIM, Math.max(MIN_DIM, n));
-  return { value, clamped: value !== n, rounded: n !== Number(raw) };
+  return { value, clamped: value !== n, rounded: value === n && n !== Number(raw) };
 }
 
 /** Canvas bitmap size for a grid: SIZE wide with the grid's aspect, shrunk if the height would exceed the cap. */

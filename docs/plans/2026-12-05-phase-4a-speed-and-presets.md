@@ -3037,6 +3037,8 @@ git add packages/web/src
 git commit -m "fix(web): parseDim warning, __proto__ formula key, stale scene JSON hint, render error boundary"
 ```
 
+**As built:** steps 1, 2 and 4 as written. React's error boundary DID catch the throw from `renderScene` inside `CanvasView`'s effect (the alert test passed with the plain boundary, and recovery on a new frame works), so the `try/catch` fallback was not needed. Step 3 was reconciled with Task 4's `loadCount`: `ScenePanel` is keyed by `loadCount`, so loading a scene or preset already discards the draft and its hint. The plan's "warns after a preset is loaded over a draft" test was therefore replaced by "drops the draft and the hint when a preset is loaded over it". The stale hint (draft `{ text, base }` compared with the current scene text) covers edits made after typing: adding a layer and a background change are tested. Totals after this task: 264 core, 304 web.
+
 ---
 
 ### Task 10: Browser verification and Phase 4a wrap-up
