@@ -1873,6 +1873,8 @@ git add packages/web/src
 git commit -m "feat(web): localStorage preset store and draft with validation on read"
 ```
 
+**As built:** implemented as written; no code changes were needed. Red step observed first: the isolation test failed (`expected '1' to be null`) and the store test file failed on the missing `presetStore` module. The 100-preset MAX_SAVED test takes about 320 ms. Totals after this task: 264 core, 224 web.
+
 ---
 
 ### Task 6: Presets panel (shipped and saved presets)
