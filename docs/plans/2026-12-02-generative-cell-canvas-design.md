@@ -328,7 +328,7 @@ Split decided with the user on 2026-12-05: 4a is typing speed plus the preset fo
 
 ## Phase 4a findings (carry into 4b and 5)
 
-- **Installed versions:** zod ^4.6.7 (resolved 4.6.7, core only); no other new dependencies. Tests at the end: 264 core, 304 web (233 and 181 before 4a).
+- **Installed versions:** zod ^4.6.7 (resolved 4.6.7, core only); no other new dependencies. Tests at the end: 264 core, 311 web (233 and 181 before 4a).
 - **Bundle:** web page JS 1,340.77 kB (400.20 kB gzip), up from 1,236.82 kB (370.32 kB gzip) at the end of 3b (zod is the difference). Vite still warns about chunks over 500 kB; mathjs dominates. Code-splitting is a candidate.
 - **Typing latency, measured in a real browser (Playwright, 2026-12-04) at 100 x 100 hex, one layer pair, long tasks via `PerformanceObserver`.** Before (3b): about 150 to 380 ms per keystroke, a recompute on every key. After:
   - Burst typing (no delay between keys; `page.keyboard.type` delay 0) in a formula field and Background hue: one recompute, one long task of 264 to 269 ms (plus a 56 ms task from the first key), one redraw, "Updating..." visible in the interval. Seed with 40 ms between keys: one 319 ms task, one redraw.
