@@ -2800,6 +2800,8 @@ git add packages/web/src
 git commit -m "feat(web): autosave the working scene and restore it on load"
 ```
 
+**As built:** deviations from the plan code. (1) `useAutosave` also flushes on unmount (the plan only cancelled), so a change made less than 500 ms before leaving is kept. To keep the debounce, the timer effect depends on `[input, delayMs]` and only cancels its timer; a separate mount-only effect owns the `pagehide` listener and the unmount flush. Both go through one `write` that uses a `dirty` ref (set by each change, cleared when written), so a flush never rewrites a draft that is already saved, and the latest input is read from a ref. Writes are wrapped in try/catch (the store's `saveDraft` already swallows storage errors). The plan's "cancels on unmount" test became "flushes a pending write on unmount, then stops listening". (2) New tests: a burst of 20 edits does one `setItem`; no rewrite on unmount when nothing changed; a failing storage never throws; a restored draft shows no Undo and no alert; the corrupt-draft notice appears exactly once and is not an alert; restore with `frameDelayMs={120}`; unmount flush restores in `App`. The startup notice reuses the panel's existing `startupNotice` prop (plain info message in the live region, no Undo). Totals after this task: 264 core, 282 web.
+
 ---
 
 ### Task 9: Review follow-ups from 3b
