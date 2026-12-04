@@ -17,15 +17,17 @@ interface Props {
   state: EditorState;
   dispatch: Dispatch<Action>;
   store: PresetStore;
+  /** The preset name typed in the panel; shared with the Export image panel for file names. */
+  name: string;
+  onNameChange: (name: string) => void;
   /** A one-time notice from startup (for example a draft that could not be restored). */
   startupNotice?: string | null;
   /** Why the working scene is not being autosaved (a plain note, not an alert). */
   autosaveNote?: string | null;
 }
 
-export function PresetsPanel({ state, dispatch, store, startupNotice = null, autosaveNote = null }: Props) {
+export function PresetsPanel({ state, dispatch, store, name, onNameChange: setName, startupNotice = null, autosaveNote = null }: Props) {
   const [listing, setListing] = useState(() => store.list());
-  const [name, setName] = useState("");
   const [message, setMessage] = useState<Message | null>(startupNotice ? { tone: "info", lines: [startupNotice] } : null);
   const [undo, setUndo] = useState<Undo | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);

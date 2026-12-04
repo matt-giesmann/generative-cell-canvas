@@ -1318,6 +1318,8 @@ git commit -m "feat(core): SVG size estimate and risk levels"
 
 ### Task 5: Web file helpers, fake canvas `toBlob`, and the shared preset name
 
+> **As built:** the plan's code compiled and passed unchanged; no deviations. `safeFileName` keeps the Phase 4a reserved-name handling and `downloadBlob` keeps the 1000 ms revoke (`downloadText` now delegates to it). No test file for `PresetsPanel` renders it directly, so none needed the new props. Web is now 317 tests (311 + 6: 2 safeFileName, 1 downloadBlob, 3 fake canvas); core stays 325.
+
 **Files:**
 - Modify: `packages/web/src/files.ts`, `files.test.ts`, `test/fakeCanvas.ts`, `test/setup.ts`, `App.tsx`, `components/PresetsPanel.tsx`
 - Create: `packages/web/src/test/fakeCanvas.test.ts`

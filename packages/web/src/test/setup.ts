@@ -1,11 +1,12 @@
 import { afterEach } from "vitest";
 import { cleanup } from "@testing-library/react";
-import { installFakeCanvas } from "./fakeCanvas";
+import { installFakeCanvas, resetCanvasBehavior } from "./fakeCanvas";
 
 installFakeCanvas();
 afterEach(() => {
   cleanup();
   window.localStorage.clear(); // no test may see another test's saved presets or draft
+  resetCanvasBehavior();
 });
 
 // CodeMirror measures text with Range geometry that jsdom does not implement (needed once whole-app tests mount the editors).

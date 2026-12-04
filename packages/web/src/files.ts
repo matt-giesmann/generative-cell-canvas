@@ -1,5 +1,8 @@
-/** `<name>.gcc.json` with anything unsafe for a file name replaced by "-"; "preset" when nothing usable is left. */
-export function safeFileName(name: string | undefined): string {
+/**
+ * `<name><extension>` (default `.gcc.json`) with anything unsafe for a file name replaced by "-"; `fallback`
+ * (default "preset") when nothing usable is left, and as a prefix for names Windows reserves.
+ */
+export function safeFileName(name: string | undefined, extension = ".gcc.json", fallback = "preset"): string {
   const base = (name ?? "")
     .trim()
     .replace(/[^A-Za-z0-9._-]+/g, "-")
@@ -8,12 +11,12 @@ export function safeFileName(name: string | undefined): string {
     .replace(/[-.]+$/g, "");
   // Windows refuses CON.anything, NUL.anything, COM1.anything and so on, whatever the extension.
   const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base);
-  return `${base === "" ? "preset" : reserved ? `preset-${base}` : base}.gcc.json`;
+  return `${base === "" ? fallback : reserved ? `${fallback}-${base}` : base}${extension}`;
 }
 
-/** Offer `text` as a file download through a temporary link. */
-export function downloadText(filename: string, text: string, mime = "application/json"): void {
-  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+/** Offer `blob` as a file download through a temporary link. */
+export function downloadBlob(filename: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
@@ -22,6 +25,11 @@ export function downloadText(filename: string, text: string, mime = "application
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000); // give the browser time to start the download
+}
+
+/** Offer `text` as a file download through a temporary link. */
+export function downloadText(filename: string, text: string, mime = "application/json"): void {
+  downloadBlob(filename, new Blob([text], { type: mime }));
 }
 
 /** The text of a file or blob (FileReader, so it works in every browser and in jsdom). */

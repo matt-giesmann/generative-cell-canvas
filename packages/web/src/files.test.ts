@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { downloadText, readFileText, safeFileName } from "./files";
+import { downloadBlob, downloadText, readFileText, safeFileName } from "./files";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -47,6 +47,47 @@ describe("downloadText", () => {
     await new Promise((r) => setTimeout(r, 1000));
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test");
     expect(document.querySelector("a[download]")).toBeNull(); // the link is removed again
+  });
+});
+
+describe("safeFileName with an extension and fallback", () => {
+  it("builds image names", () => {
+    expect(safeFileName("My scene!", ".png", "image")).toBe("My-scene.png");
+    expect(safeFileName("  ../x  ", ".svg", "image")).toBe("x.svg");
+    expect(safeFileName("", ".png", "image")).toBe("image.png");
+    expect(safeFileName(undefined, ".svg", "image")).toBe("image.svg");
+    expect(safeFileName("???", ".png", "image")).toBe("image.png");
+    expect(safeFileName("CON", ".png", "image")).toBe("image-CON.png");
+  });
+  it("keeps the JSON defaults", () => {
+    expect(safeFileName("a")).toBe("a.gcc.json");
+    expect(safeFileName("")).toBe("preset.gcc.json");
+    expect(safeFileName("nul")).toBe("preset-nul.gcc.json");
+  });
+});
+
+describe("downloadBlob", () => {
+  it("downloads the blob itself under the file name and revokes the URL after 1000 ms", () => {
+    vi.useFakeTimers();
+    try {
+      const created: Blob[] = [];
+      URL.createObjectURL = vi.fn((b: Blob) => { created.push(b); return "blob:img"; });
+      URL.revokeObjectURL = vi.fn();
+      const clicks: { download: string; href: string }[] = [];
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+        clicks.push({ download: this.download, href: this.href });
+      });
+      const blob = new Blob(["x"], { type: "image/png" });
+      downloadBlob("a.png", blob);
+      expect(clicks).toEqual([{ download: "a.png", href: "blob:img" }]);
+      expect(created[0]).toBe(blob);
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:img");
+      expect(document.querySelector("a[download]")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
