@@ -1318,7 +1318,7 @@ git commit -m "feat(core): SVG size estimate and risk levels"
 
 ### Task 5: Web file helpers, fake canvas `toBlob`, and the shared preset name
 
-> **As built:** the plan's code compiled and passed unchanged; no deviations. `safeFileName` keeps the Phase 4a reserved-name handling and `downloadBlob` keeps the 1000 ms revoke (`downloadText` now delegates to it). No test file for `PresetsPanel` renders it directly, so none needed the new props. Web is now 317 tests (311 + 6: 2 safeFileName, 1 downloadBlob, 3 fake canvas); core stays 325.
+> **As built:** the plan's code compiled and passed unchanged; no deviations. `safeFileName` as written here only matched exact reserved base names (as in Phase 4a); the review fix 36a28e0 added NFKD normalisation (accents dropped) and dotted reserved names (CON.x, COM1.v2), and `downloadBlob` keeps the 1000 ms revoke (`downloadText` now delegates to it). No test file for `PresetsPanel` renders it directly, so none needed the new props. Web is now 317 tests (311 + 6: 2 safeFileName, 1 downloadBlob, 3 fake canvas); core stays 325.
 
 **Files:**
 - Modify: `packages/web/src/files.ts`, `files.test.ts`, `test/fakeCanvas.ts`, `test/setup.ts`, `App.tsx`, `components/PresetsPanel.tsx`
@@ -1421,7 +1421,7 @@ Expected: FAIL (`downloadBlob`, `canvasBehavior` do not exist; the extension arg
 
 - [ ] **Step 3: Implement `files.ts`**
 
-Replace `safeFileName` and `downloadText` in `packages/web/src/files.ts` with:
+Replace `safeFileName` and `downloadText` in `packages/web/src/files.ts` with: (superseded in the review fix 36a28e0: the code below is the final version, with NFKD normalisation and dotted reserved names; the original used an exact-match regex and no normalisation)
 
 ```ts
 /**
@@ -1430,13 +1430,15 @@ Replace `safeFileName` and `downloadText` in `packages/web/src/files.ts` with:
  */
 export function safeFileName(name: string | undefined, extension = ".gcc.json", fallback = "preset"): string {
   const base = (name ?? "")
+    .normalize("NFKD")
+    .replace(/p{M}+/gu, "")
     .trim()
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "")
     .slice(0, 60)
     .replace(/[-.]+$/g, "");
-  // Windows refuses CON.anything, NUL.anything, COM1.anything and so on, whatever the extension.
-  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base);
+  // Windows treats a name as the device when the part before the FIRST dot is reserved: CON, NUL.x, COM1.v2.
+  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(..*)?$/i.test(base);
   return `${base === "" ? fallback : reserved ? `${fallback}-${base}` : base}${extension}`;
 }
 

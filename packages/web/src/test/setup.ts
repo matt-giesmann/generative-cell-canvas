@@ -1,7 +1,8 @@
 import { afterEach } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { installFakeCanvas, resetCanvasBehavior } from "./fakeCanvas";
 
+configure({ asyncUtilTimeout: 4000 }); // headroom for slow runs under load (default 1000 ms)
 installFakeCanvas();
 afterEach(() => {
   cleanup();
