@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { createHexGrid } from "@gcc/core";
+import { makePreset } from "./testing";
+import { buildFrame, createPresetGrid, DEFAULT_MAX_CELL_LAYERS, describeEvalError } from "./frame";
+
+describe("createPresetGrid", () => {
+  it("maps the three grid kinds", () => {
+    expect(createPresetGrid({ kind: "square", cols: 3, rows: 2 }).kind).toBe("square");
+    const flat = createPresetGrid({ kind: "hex-flat", cols: 4, rows: 3 });
+    const pointy = createPresetGrid({ kind: "hex-pointy", cols: 4, rows: 3 });
+    expect(flat.kind).toBe("hex");
+    expect(flat.width).toBe(createHexGrid(4, 3, "flat").width);
+    expect(pointy.width).toBe(createHexGrid(4, 3, "pointy").width);
+    expect(pointy.width).not.toBe(flat.width);
+  });
+});
+
+describe("buildFrame", () => {
+  it("evaluates a preset", () => {
+    const result = buildFrame(makePreset({ grid: { kind: "square", cols: 3, rows: 2 } }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.frame.grid.cols).toBe(3);
+    expect(result.frame.scene.layers[0].records).toHaveLength(6);
+    expect(result.frame.warnings).toEqual([]);
+  });
+
+  it("uses the seed override instead of the preset seed, and the preset seed otherwise", () => {
+    const noise = makePreset({
+      grid: { kind: "square", cols: 4, rows: 4 },
+      layers: [{ shape: "circle", formulas: { size: "0.3 + 0.6 * noise(u * 5, v * 5)" } }],
+    });
+    const sizes = (seed?: number) => {
+      const r = buildFrame(noise, seed === undefined ? {} : { seed });
+      if (!r.ok) throw new Error(r.errors.join("; "));
+      return r.frame.scene.layers[0].records.map((c) => c.values.size);
+    };
+    expect(sizes(1)).toEqual(sizes());
+    expect(sizes(2)).not.toEqual(sizes());
+    expect(sizes(0)).not.toEqual(sizes(1));
+  });
+
+  it("rejects a seed that is not a finite number", () => {
+    for (const seed of [NaN, Infinity]) {
+      const r = buildFrame(makePreset(), { seed });
+      expect(r).toEqual({ ok: false, kind: "invalid", errors: ["seed must be a finite number"] });
+    }
+  });
+
+  it("passes slider values to the formulas", () => {
+    const preset = makePreset({
+      layers: [{ shape: "circle", formulas: { size: "k" } }],
+      sliders: [{ name: "k", value: 0.25, min: 0, max: 1, step: 0.05 }],
+    });
+    const r = buildFrame(preset);
+    expect(r.ok && r.frame.scene.layers[0].records[0].values.size).toBe(0.25);
+  });
+
+  it("refuses more work than maxCellLayers before evaluating anything", () => {
+    const preset = makePreset({ grid: { kind: "square", cols: 10, rows: 10 }, layers: [makePreset().layers[0], makePreset().layers[0]] });
+    const r = buildFrame(preset, { maxCellLayers: 199 });
+    expect(r).toEqual({
+      ok: false,
+      kind: "limit",
+      errors: ["Too much work: 100 cells x 2 layers = 200 cell-layers; the limit is 199"],
+    });
+    expect(buildFrame(preset, { maxCellLayers: 200 }).ok).toBe(true);
+    expect(DEFAULT_MAX_CELL_LAYERS).toBe(1_000_000);
+  });
+
+  it("reports a formula error with its layer and property", () => {
+    const r = buildFrame(makePreset({ layers: [makePreset().layers[0], { shape: "circle", formulas: { size: "nope(" } }] }));
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.kind).toBe("evaluate");
+    expect(r.errors).toHaveLength(1);
+    expect(r.errors[0]).toMatch(/^layer 2, size: .*\(at char \d+\)$/);
+  });
+
+  it("reports an unknown variable, and q on a square grid", () => {
+    const unknown = buildFrame(makePreset({ layers: [{ shape: "circle", formulas: { size: "foo + 1" } }] }));
+    expect(!unknown.ok && unknown.errors[0]).toContain("Unknown variable 'foo'");
+    const q = buildFrame(makePreset({ layers: [{ shape: "circle", formulas: { fillHue: "q" } }] }));
+    expect(!q.ok && q.errors[0]).toContain("Unknown variable 'q'");
+    const hex = buildFrame(makePreset({ grid: { kind: "hex-flat", cols: 2, rows: 2 }, layers: [{ shape: "circle", formulas: { fillHue: "q" } }] }));
+    expect(hex.ok).toBe(true);
+  });
+
+  it("collects a warning when a formula gives non-finite numbers", () => {
+    const r = buildFrame(makePreset({ grid: { kind: "square", cols: 2, rows: 2 }, layers: [{ shape: "circle", formulas: { size: "1 / 0" } }] }));
+    expect(r.ok && r.frame.warnings).toEqual(["layer 1 size: 4 of 4 cells were not finite numbers; the default is used there"]);
+  });
+});
+
+describe("describeEvalError", () => {
+  it("falls back to the message for other errors", () => {
+    expect(describeEvalError(new Error("boom"))).toBe("boom");
+    expect(describeEvalError("text")).toBe("text");
+  });
+});
