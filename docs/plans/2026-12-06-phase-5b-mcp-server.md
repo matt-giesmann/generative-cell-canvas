@@ -625,6 +625,8 @@ export function parseConfig(argv: string[], env: Record<string, string | undefin
 
 - [ ] **Step 6: Commit** (`git add packages/mcp`): `feat(mcp): limits, config parsing and stderr logger`.
 
+**As built (Task 2).** Implemented exactly as written. The test failed first with `Cannot find module './config'`; then 9 config tests passed (mcp total 14).
+
 ---
 
 ### Task 3: Results, error mapping and preset sources
