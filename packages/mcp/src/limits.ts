@@ -19,5 +19,9 @@ export const MCP_MAX_SVG_CELL_LAYERS = 10_000;
 export const MCP_MAX_SVG_CHARS = 1_000_000;
 /** Preset text accepted from an agent, and the largest file `save_preset` writes. */
 export const MCP_MAX_PRESET_CHARS = 1_000_000;
+/** list_saved_presets reports at most this many files (sorted by name) and says when there are more. */
+export const MCP_MAX_LISTED_FILES = 200;
+/** list_saved_presets opens a file to read its name and grid only up to this size; bigger ones are listed without details. */
+export const MCP_MAX_LIST_INSPECT_BYTES = 100_000;
 /** The folder-safe file name stem is cut to this many characters (see safeName.ts). */
 export const MAX_FILE_NAME_CHARS = 60;

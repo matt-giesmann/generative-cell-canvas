@@ -2309,6 +2309,8 @@ export async function handleLoad(args: LoadArgs, deps: SaveDeps): Promise<ToolRe
 
 - [ ] **Step 7: Commit** (`git add packages/mcp`): `feat(mcp): the list_saved_presets and load_preset handlers`.
 
+**As built (Task 8).** `saved.ts` and the `limits.ts` constants implemented exactly as written; no product code was corrected. Tests: the plan's 16 plus one for Windows name tricks on load (`dots.gcc.json.`, `dots..`, `dots. .`, `aux`, `COM1`, `lpt1.gcc.json`, `dots.gcc.json::$DATA`, `dots:evil`, `C:dots`, a NUL character are all refused; `  dots  ` is trimmed and loads). Test strengthened: the hostile-names test also asserts the message says "not a plain preset file name", because the plan's version passes even with the name rule removed (the `dirname(resolve(target)) !== dir` defence in depth refuses `../secret` with an "Internal error" result). That is two independent layers, and the strengthened test keeps the first one honest. Mutation checks (all restored): (1) removing the `safePresetFileName` condition: the original hostile-names test still passed (masked by the dirname check; with BOTH removed it failed on `../secret`), the strengthened test fails; (2) removing the `isFile` check failed the folder test; (3) removing both size checks failed the huge-file test; (4) removing the `LISTABLE` filter failed the listing test; (5) removing the `MCP_MAX_LISTED_FILES` cut failed the truncation test (201 entries). Symlink assertions are skipped on this machine (EPERM). mcp tests: 82 + 17 = 99.
+
 ---
 
 ### Task 9: Server assembly and the process entry
