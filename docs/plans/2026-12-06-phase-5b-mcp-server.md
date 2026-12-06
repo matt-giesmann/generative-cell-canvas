@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A local MCP (Model Context Protocol) server, over stdio, that lets a chat agent (Claude Code first) work with Generative Cell Canvas presets: `validate_preset`, `render_preset` (returns the PNG as an MCP image content block, optionally the SVG as text; takes preset JSON or a shipped preset name; width, transparent and seed options), `list_shipped_presets`, `get_formula_reference` (functions, variables, constants, properties, shapes), and `save_preset` (writes a preset file into one configured folder). All logic that is not MCP plumbing already exists in `@gcc/node`; the new package is a thin shell: input schemas, limits that suit a chat tool, result shaping, path-safe saving, and process wiring. The live link to the open browser tab is OUT of scope (it becomes Phase 5c; see the closing section).
+**Goal:** A local MCP (Model Context Protocol) server, over stdio, that lets a chat agent (Claude Code first) work with Generative Cell Canvas presets: `validate_preset`, `render_preset` (returns the PNG as an MCP image content block, optionally the SVG as text; takes preset JSON or a shipped preset name; width, transparent and seed options), `list_shipped_presets`, `get_formula_reference` (functions, variables, constants, properties, shapes), `save_preset` (writes a preset file into one configured folder), and `list_saved_presets` and `load_preset` (find and read back what was saved there, so an agent can continue work from an earlier session). All logic that is not MCP plumbing already exists in `@gcc/node`; the new package is a thin shell: input schemas, limits that suit a chat tool, result shaping, path-safe saving, and process wiring. The live link to the open browser tab is OUT of scope (it becomes Phase 5c; see the closing section).
 
 **Architecture:** One new package, `packages/mcp` (`@gcc/mcp`, bin `gcc-canvas-mcp`), bundled by Vite SSR into ONE ESM file, `packages/mcp/dist/mcp.js`, exactly like the CLI: `@gcc/core`, `@gcc/node` (raw `.ts`), mathjs and zod are bundled from source; the native `@napi-rs/canvas` and the MCP SDK packages stay external and are resolved from `packages/mcp/node_modules` at run time. Tool handlers are plain functions (`handleRender(args)` returns a `ToolResult`), unit-tested without any MCP machinery; `server.ts` only registers them with zod schemas; `mcp.ts` is the process entry (config, stdout discipline). Integration tests spawn the built bundle and talk to it with the official SDK client over stdio.
 
@@ -17,7 +17,7 @@
 - Repo: `C:\Users\mgiesman\Documents\Projects\generative-cell-canvas`. Needs Node 22.12+. `nvm use` does NOT work in this shell. Put this at the start of EVERY Bash call: `export PATH="/c/Users/mgiesman/AppData/Local/nvm/v22.22.3:/c/Users/mgiesman/AppData/Roaming/npm:$PATH"`. Bash cwd resets between calls, so also prefix every command with `cd /c/Users/mgiesman/Documents/Projects/generative-cell-canvas &&`, and run pnpm with `< /dev/null`. The first pnpm run in a session is slow; wait for it. There is no python in the shell; use `node` (for example `node -e`) for any scripting. Do not use bash heredocs to write files; use the Write and Edit tools. Git Bash does not convert `/c/...` paths for Node: pass Windows paths (`C:\Users\...`) or relative paths to anything that is a Node program.
 - **Registry.** `.npmrc` points at `https://registry.npmjs.org/` (public). Task 1 Step 1 checks that the three new packages resolve. If a command fails with a network error, STOP and tell the controller; do not edit registry settings and do not read or print `.npmrc` files. When running `npm view` or `npm pack` outside the repo, pass `--registry=https://registry.npmjs.org/` (a different working directory may use another registry and time out).
 - Commands: `pnpm test` (all), `pnpm --filter @gcc/mcp test`, one file: `pnpm --filter @gcc/mcp exec vitest run src/path/file.test.ts` (same with `@gcc/node`, `@gcc/cli`, `@gcc/core`, `@gcc/web`), `pnpm typecheck`, `pnpm --filter @gcc/mcp build` (writes `packages/mcp/dist/mcp.js`; `dist` is git-ignored). Baseline before this plan: **325 core, 64 node, 377 web, 76 cli tests**. Every existing test must keep passing and **no file in `packages/core`, `packages/node`, `packages/cli` or `packages/web` is edited by this plan** (a final check: `git diff master --stat` shows only `packages/mcp`, `pnpm-lock.yaml`, `docs`, and the root `package.json` script). Tests have a 30 s timeout (the new package copies the config).
-- Commit after each task with the message given and the trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Check `git status --short` before committing. No scratch, probe or temp files in the repo, ever (implementers and reviewers: delete them and run `git status --short` to prove it). Test temp files go to `os.tmpdir()` (`mkdtemp`) and are removed in `afterEach`; manual verification files go to `C:\Users\mgiesman\scratch-gcc-mcp` (outside the repo, deleted in Task 10).
+- Commit after each task with the message given and the trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Check `git status --short` before committing. No scratch, probe or temp files in the repo, ever (implementers and reviewers: delete them and run `git status --short` to prove it). Test temp files go to `os.tmpdir()` (`mkdtemp`) and are removed in `afterEach`; manual verification files go to `C:\Users\mgiesman\scratch-gcc-mcp` (outside the repo, deleted in Task 11).
 - TDD: write the test, see it fail for the stated reason, implement, see it pass. Where a test could pass without testing anything (path safety, stdout purity, caps, overwrite), the task has a **mutation check**: break the product code on purpose, see the test fail, restore (`git checkout -- <file>`), see it pass. Write the outcome in the commit message body or an "As built" note.
 - If you deviate from the plan, update that task's section in this file in the same commit (add an "As built" note).
 - **Nothing in this plan's code has been run.** It was written against HEAD `5f78319` and the SDK docs and type declarations (see "Verified while writing" below). Where a call or option could not be confirmed from those, the step says so and says what to do if it is wrong (usually: read the `.d.mts` in `node_modules/@modelcontextprotocol/server/dist` and adapt; record an "As built" note).
@@ -44,12 +44,12 @@ New package `packages/mcp` (`@gcc/mcp`, bin `gcc-canvas-mcp`):
 - `src/source.ts` (+ test): the shared "preset JSON or shipped name" input: `presetSourceShape`, `pickSource`, `resolvePresetSource`.
 - `src/guide.ts` (+ test): `PRESET_SKELETON`, `buildFormulaGuide()` (text for tool descriptions, generated from the library so it cannot drift).
 - `src/safeName.ts` (+ test): `safePresetFileName`.
-- `src/tools/validate.ts`, `render.ts`, `list.ts`, `reference.ts`, `save.ts` (each with a `.test.ts`): handlers, no MCP imports.
-- `src/server.ts`: `createServer(config)`: registers the five tools (schemas, annotations, instructions).
+- `src/tools/validate.ts`, `render.ts`, `list.ts`, `reference.ts`, `save.ts`, `saved.ts` (`handleListSaved`, `handleLoad`) (each with a `.test.ts`): handlers, no MCP imports.
+- `src/server.ts`: `createServer(config)`: registers the seven tools (schemas, annotations, instructions).
 - `src/testing/buildMcp.ts` (Vitest `globalSetup`: builds `dist/mcp.js`), `src/testing/helpers.ts` (`MCP_PATH`, `connect()`, `makeTempDir`, raw JSON-RPC helper).
 - `src/mcp.spawn.test.ts`: integration tests over stdio against the built bundle.
 
-Root: `package.json` gets one script (`gcc-mcp`). Docs: `packages/mcp/README.md` and the design doc (Task 11).
+Root: `package.json` gets one script (`gcc-mcp`). Docs: `packages/mcp/README.md` and the design doc (Task 12).
 
 ## Design decisions made in this plan
 
@@ -59,7 +59,7 @@ Root: `package.json` gets one script (`gcc-mcp`). Docs: `packages/mcp/README.md`
 - **Bundling: one Vite SSR bundle, `dist/mcp.js`, with the SDK and `@napi-rs/canvas` external.** `@gcc/core` and `@gcc/node` export raw `.ts`, so they MUST be bundled (a plain `node` cannot load them); the Vite SSR config from the CLI does it with no new tool. The SDK, by contrast, is a normal published ESM package with its own dependency tree (ajv, jose, eventsource, cross-spawn ...) that works unmodified under Node, so bundling it only makes the file larger and risks CJS/ESM shims for no gain; it is a runtime `dependency` and resolved from `packages/mcp/node_modules`, like the native canvas. zod is bundled inside our file (core needs it there); the SDK's own zod is a separate copy, which is fine because the SDK reads schemas through the Standard Schema interface (`~standard`), not `instanceof`. Task 1 proves all of this with real runs (bundle imports, schemas with descriptions in `tools/list`, tool call, PNG from the bundle). Fallback if Rolldown cannot leave the SDK external: remove `external` for it and bundle the SDK too (`noExternal: true` already allows that), record it. Alternative considered and rejected: running `.ts` through `tsx` or `--experimental-strip-types` (same reasons as in 5a: extension-less relative imports in core, a new dependency, slower startup).
 - **Configuration of the save folder: `--preset-dir <absolute folder>` argument, or the `GCC_PRESET_DIR` environment variable; the argument wins.** Hosts pass both easily (`claude mcp add ... -e GCC_PRESET_DIR=...` or `args` in `.mcp.json`). The path must be absolute (a relative path would depend on the host's working directory, which differs between hosts); a relative value is a startup error (exit 2, message on stderr). The folder is created on first save if missing. **Unset means saving is refused**, not defaulted to the working directory or the home folder: `save_preset` stays registered (so the tool list is stable and the agent gets an actionable message) and returns an `isError` result that says how to enable it. The tool description also says whether saving is on, because it is built from the config. No other configuration exists (YAGNI): limits are constants in `limits.ts`.
 - **Save safety (all enforced in one function and tested with hostile inputs):** the file name is never a path: it is passed through `safePresetFileName` (letters, digits, `.`, `_`, `-` only; at most 60 characters; Windows reserved device names prefixed; extension forced to `.gcc.json`, any `.json`/`.gcc.json` the caller typed is stripped first), so `../../x`, `a\b`, `C:\x`, `nul` and non-ASCII names cannot leave the folder; a defensive check asserts `dirname(resolve(target)) === presetDir` anyway; **no overwrite unless `overwrite: true`** (the default write uses the `wx` flag, so a file appearing between a check and the write is also not replaced); an overwrite goes through a temp file in the same folder and `rename`, so a crash leaves the old file intact and a symlink in the target place is replaced, never followed; a target that exists and is not a regular file (directory, symlink) is refused; the preset must pass `validatePreset` (formulas compile) and the serialised text must be at most 1,000,000 characters (a normal preset is a few KB; the schema's worst case is under 1 MB). Saving the same preset twice never creates a second copy unless asked: the second call returns the "already exists" error naming the file. The reported path is the full path so the user can find it.
-- **Render limits for a chat tool (in-band base64), all lower than the CLI's and all provisional until Task 10 measures them:**
+- **Render limits for a chat tool (in-band base64), all lower than the CLI's and all provisional until Task 11 measures them:**
 
   | limit | MCP value | CLI / library value | why |
   |---|---|---|---|
@@ -73,12 +73,13 @@ Root: `package.json` gets one script (`gcc-mcp`). Docs: `packages/mcp/README.md`
   | max preset text in | 1,000,000 characters | 5,000,000 | an agent writes presets by hand; they are small |
 
   Core's own risk checks still run inside the library (`describeExportRisk` blocks above 16,384 px / 134 MP, `describeSvgRisk` blocks above about 200 MB) and their messages pass through unchanged; the MCP limits are stricter and come first. A request over a limit is a tool result with `isError: true` and one plain sentence that names the limit and what to change, never a protocol error. Rendering is synchronous CPU work and blocks the server's event loop while it runs (about 2.5 s at the cap): acceptable for one local client; a worker thread is a recorded follow-up, not 5b.
-- **Tool surface (five tools, no resources, no prompts).** Names are snake_case verbs on a preset with no server prefix (Claude Code shows them as `mcp__gcc-canvas__render_preset`, so a prefix would only repeat itself). Input: the shared `preset` (a JSON object OR a string of JSON text, because agents do both) and `shipped` (a slug or full name) pair, exactly one required (`source.ts`). Outputs always carry BOTH a human text block and `structuredContent` with an `outputSchema`, so a host that reads one or the other gets the same facts. `validate_preset` reports an invalid preset as a normal result with `valid: false` and the error list (that is its job; the call itself did not fail); a request that cannot be understood (neither or both of `preset` and `shipped`, unknown shipped name, text too large) is `isError`. `render_preset` returns an image block, then a text summary, then (only when `svg: true`) the SVG markup as a third text block. If the SVG part is refused but the PNG worked, the PNG is returned with `svgIncluded: false` and a warning (partial success beats wasting a render); if the PNG is refused the call is `isError`. `list_shipped_presets` returns slug, name, grid, layers, sliders per preset and, with `include_json: true`, the full preset JSON (the best format example an agent can get). `get_formula_reference` takes an optional `topic` (`functions | variables | constants | properties | shapes | all`, default `all`). `save_preset` is described above. **Resources and prompts: not in 5b.** A resource such as `gcc://formula-reference` would duplicate `get_formula_reference`, hosts surface resources for users to attach by hand rather than for the model to discover, and Claude Code's tool-first behaviour means a tool is what actually gets used; prompts would encode a workflow nobody has asked for. The `instructions` string of the server gives the workflow (reference, validate, render, save) in five lines instead. Revisit when 5c exists.
+- **Reading back what was saved: `list_saved_presets` and `load_preset` (added at the user's request, 2026-12-06).** Without them an agent could write presets but never find or reopen them in a later session. They use the same configured folder and the same rules as `save_preset`, with one deliberate difference. `list_saved_presets` (no arguments) lists `*.json` and `*.gcc.json` files directly inside the folder (not recursive), sorted by name, at most 200, reporting file name, preset name, grid, layer and slider counts and size; a file that does not parse is listed as invalid with its first problem rather than failing the call; files over 100,000 bytes are listed without being opened; folders, links, temp files (leading dot) and names with unsafe characters are ignored; a folder that does not exist yet is "nothing saved yet", not an error; an unset folder is an `isError` result saying how to configure it. `load_preset` (`fileName`) reads one file and returns the normalised preset JSON as text plus `structuredContent` (`fileName`, `path`, `name`, `bytes`, `json`), validated through the library (schema and formulas) and capped at 1,000,000 characters. **Name rule: `save_preset` sanitises a name (it creates a file and reports the final name); `load_preset` refuses any name that is not already a plain safe name** (it selects an existing file, and loading a different file than the one named would be worse than an error): the name, minus an optional `.gcc.json` or `.json`, must equal what `safePresetFileName` would produce, so `../x`, absolute paths, drive letters, `name:stream`, device names, over-long names and anything with a separator are refused, and the error says what save would have made of it. Candidates are `<stem>.gcc.json` then `<stem>.json`, both built by joining the stem to the configured folder, checked to be directly inside it, `lstat`ed and required to be regular files. Consequence, documented: files put into the folder by hand under other names are neither listed nor loadable.
+- **Tool surface (seven tools, no resources, no prompts).** Names are snake_case verbs on a preset with no server prefix (Claude Code shows them as `mcp__gcc-canvas__render_preset`, so a prefix would only repeat itself). Input: the shared `preset` (a JSON object OR a string of JSON text, because agents do both) and `shipped` (a slug or full name) pair, exactly one required (`source.ts`). Outputs always carry BOTH a human text block and `structuredContent` with an `outputSchema`, so a host that reads one or the other gets the same facts. `validate_preset` reports an invalid preset as a normal result with `valid: false` and the error list (that is its job; the call itself did not fail); a request that cannot be understood (neither or both of `preset` and `shipped`, unknown shipped name, text too large) is `isError`. `render_preset` returns an image block, then a text summary, then (only when `svg: true`) the SVG markup as a third text block. If the SVG part is refused but the PNG worked, the PNG is returned with `svgIncluded: false` and a warning (partial success beats wasting a render); if the PNG is refused the call is `isError`. `list_shipped_presets` returns slug, name, grid, layers, sliders per preset and, with `include_json: true`, the full preset JSON (the best format example an agent can get). `get_formula_reference` takes an optional `topic` (`functions | variables | constants | properties | shapes | all`, default `all`). `save_preset`, `list_saved_presets` and `load_preset` are described above (the last two are read-only tools; `save_preset` carries `destructiveHint: true` because `overwrite` exists). **Resources and prompts: not in 5b.** A resource such as `gcc://formula-reference` would duplicate `get_formula_reference`, hosts surface resources for users to attach by hand rather than for the model to discover, and Claude Code's tool-first behaviour means a tool is what actually gets used; prompts would encode a workflow nobody has asked for. The `instructions` string of the server gives the workflow (reference, validate, render, save, and listing and loading earlier work) in a few lines instead. Revisit when 5c exists.
 - **Tool descriptions teach the formula language.** `render_preset` and `validate_preset` descriptions embed a short guide built at start-up by `buildFormulaGuide()` from `describeFunctions/Variables/Constants/Properties`: variables and functions with their one-line descriptions, `fillHue` etc. property names, the rule that **there are no comparison or logical operators** (no `<`, `>`, `==`, `&&`, `?:`; build conditions from `min`, `max`, `clamp`, `smoothstep`, `floor`, `mod`, `abs`), that anything that is not in the lists is rejected, and that a layer's `mask` shows the shape when above 0.5. It also embeds `PRESET_SKELETON`, a tiny valid preset that a test parses and validates, so the example in the description can never rot. Generating the guide from the library is the point: a hand-written list would drift the day a function is added.
 - **stdout discipline.** In stdio MCP, stdout carries ONLY protocol messages; one stray byte breaks the host's parser. Rules: (1) nothing in `packages/mcp/src` calls `console.log`, `console.info` or `process.stdout.write` (a test greps the sources; `@gcc/node` already has no console use); (2) diagnostics go through `log()` in `src/log.ts` (writes to `process.stderr`); (3) the entry file, before anything else, rebinds `console.log`, `console.info` and `console.debug` to `console.error` as a net for dependencies; (4) `uncaughtException` and `unhandledRejection` are logged to stderr and exit 1; (5) an integration test spawns the real bundle, does a raw JSON-RPC session and asserts that every line on stdout parses as JSON-RPC, and a mutation check proves the test can fail. `--help` and `--version` print to stdout and exit (not serving), which is allowed because no host calls them.
 - **Error mapping.** `Failure.kind` becomes a heading plus the library's own sentences (`invalid` "Invalid input", `io` "Could not read or write a file", `limit` "Over a limit", `evaluate` "A formula could not be evaluated", `encode` "Could not create the image"), one bullet per error when there are several, and a one-line hint where it helps an agent recover (for `evaluate`: fix the formula, see `get_formula_reference`; for a bad preset: see `list_shipped_presets` with `include_json`). Every handler body is wrapped so an unexpected exception becomes an `isError` result `Internal error: ...` (logged to stderr with the stack) instead of an opaque protocol error. Protocol errors remain only for things the SDK owns (unknown tool name, malformed JSON-RPC).
-- **Door left open for 5c (the browser bridge), without building any of it.** Handlers take plain arguments and a small `deps` object, so a bridge is one more optional dependency; tool registration is one `registerXTool` call per tool in `server.ts`, so 5c adds tools next to them; `source.ts` is the single place a preset is resolved, so 5c adds a third source (the preset currently open in the browser) there and every tool that takes a preset gets it; the five tool names are stateless verbs on a preset, and 5c's tools would be about the live session (for example `get_browser_preset`, `show_in_browser`) rather than overloads of these; the server is built by a factory (`createServer(config)`), which is also what `serveStdio` wants and where a WebSocket listener's lifecycle would hook in; and `list_shipped_presets`, `get_formula_reference` and the limits would be unchanged.
-- **Decisions the user made (2026-12-06) that this plan implements as stated:** 5b = (1) `validate_preset` and `render_preset` (PNG as an image content block, optional SVG as text, preset JSON or shipped name, width/transparent/seed options), (2) list shipped presets and the formula reference (functions, variables, constants, properties, shapes), (3) save a preset to a configured folder on disk; the websocket bridge to the open browser tab is a separate Phase 5c.
+- **Door left open for 5c (the browser bridge), without building any of it.** Handlers take plain arguments and a small `deps` object, so a bridge is one more optional dependency; tool registration is one `registerXTool` call per tool in `server.ts`, so 5c adds tools next to them; `source.ts` is the single place a preset is resolved, so 5c adds a third source (the preset currently open in the browser) there and every tool that takes a preset gets it; the seven tool names are stateless verbs on a preset, and 5c's tools would be about the live session (for example `get_browser_preset`, `show_in_browser`) rather than overloads of these; the server is built by a factory (`createServer(config)`), which is also what `serveStdio` wants and where a WebSocket listener's lifecycle would hook in; and `list_shipped_presets`, `get_formula_reference` and the limits would be unchanged.
+- **Decisions the user made (2026-12-06) that this plan implements as stated:** 5b = (1) `validate_preset` and `render_preset` (PNG as an image content block, optional SVG as text, preset JSON or shipped name, width/transparent/seed options), (2) list shipped presets and the formula reference (functions, variables, constants, properties, shapes), (3) save a preset to a configured folder on disk; and, added later the same day, `list_saved_presets` and `load_preset` (list and read back saved presets from that folder, same safety rules, size-capped); the websocket bridge to the open browser tab is a separate Phase 5c.
 
 ---
 
@@ -307,7 +308,7 @@ export function rawSession(opts: { args?: string[]; env?: Record<string, string>
 }
 ```
 
-`packages/mcp/src/server.ts` (TEMPORARY: replaced in Task 8):
+`packages/mcp/src/server.ts` (TEMPORARY: replaced in Task 9):
 
 ```ts
 import { findShippedPreset, renderPresetToPng } from "@gcc/node";
@@ -340,7 +341,7 @@ export function createServer(): McpServer {
 }
 ```
 
-`packages/mcp/src/mcp.ts` (TEMPORARY: replaced in Task 8):
+`packages/mcp/src/mcp.ts` (TEMPORARY: replaced in Task 9):
 
 ```ts
 #!/usr/bin/env node
@@ -451,7 +452,7 @@ git commit -m "feat(mcp): add the @gcc/mcp package with an MCP SDK gate test"
 ```ts
 /**
  * Limits that suit a chat tool. The image travels inside one JSON-RPC message as base64, and a person is waiting,
- * so everything here is lower than the CLI's. Measured and confirmed in the real-run task (Task 10).
+ * so everything here is lower than the CLI's. Measured and confirmed in the real-run task (Task 11).
  */
 
 /** Width when the caller gives none. */
@@ -874,7 +875,7 @@ export function resolvePresetSource(args: PresetSourceArgs): ResolvedSource {
 }
 ```
 
-- [ ] **Step 4: Run.** Expected: pass. Typecheck clean. If `z.record(z.string(), z.unknown())` is rejected by the types (zod 4 needs two arguments, which this is), keep it; if `.optional().describe()` order matters for the JSON schema, the Task 9 test on `tools/list` descriptions decides.
+- [ ] **Step 4: Run.** Expected: pass. Typecheck clean. If `z.record(z.string(), z.unknown())` is rejected by the types (zod 4 needs two arguments, which this is), keep it; if `.optional().describe()` order matters for the JSON schema, the Task 10 test on `tools/list` descriptions decides.
 
 - [ ] **Step 5: Commit** (`git add packages/mcp`): `feat(mcp): result helpers, failure mapping and the shared preset source`.
 
@@ -1499,7 +1500,7 @@ describe("handleRender", () => {
       expect(texts(r)[0]).toContain("2,000,000");
       expect(texts(r)[0]).toMatch(/width/);
     } else {
-      // Not over the limit on this machine: then the image must be under it. (Task 10 measures the real worst case and, if needed, pins a preset that crosses it.)
+      // Not over the limit on this machine: then the image must be under it. (Task 11 measures the real worst case and, if needed, pins a preset that crosses it.)
       expect(Buffer.from((r.content[0] as ImageBlock).data, "base64").byteLength).toBeLessThanOrEqual(2_000_000);
     }
   });
@@ -1629,7 +1630,7 @@ export async function handleRender(args: RenderArgs): Promise<ToolResult> {
 }
 ```
 
-- [ ] **Step 4: Run.** Expected: pass (the PNG tests take a few seconds). Likely adjustments: (a) `1 / 0` in the non-finite test: if mathjs rejects it or the library does not warn, use a formula that produces `NaN` (for example `sqrt(0 - 1)`) and read `packages/node/src/frame.ts` for the exact warning; fix the TEST. (b) `Number.NaN` width: `Number.isInteger(NaN)` is false, so it is refused; the message prints `got NaN`. (c) The `seed: 1.5` case relies on `checkSeed`. (d) the "byte limit" test cannot be forced reliably here; it is deliberately tolerant and Task 10 measures; if Task 10 finds a preset that crosses 2,000,000 bytes at 1600 px, replace the branchy test with that preset and a hard `isError` expectation (test first).
+- [ ] **Step 4: Run.** Expected: pass (the PNG tests take a few seconds). Likely adjustments: (a) `1 / 0` in the non-finite test: if mathjs rejects it or the library does not warn, use a formula that produces `NaN` (for example `sqrt(0 - 1)`) and read `packages/node/src/frame.ts` for the exact warning; fix the TEST. (b) `Number.NaN` width: `Number.isInteger(NaN)` is false, so it is refused; the message prints `got NaN`. (c) The `seed: 1.5` case relies on `checkSeed`. (d) the "byte limit" test cannot be forced reliably here; it is deliberately tolerant and Task 11 measures; if Task 11 finds a preset that crosses 2,000,000 bytes at 1600 px, replace the branchy test with that preset and a hard `isError` expectation (test first).
 
 - [ ] **Step 5: Mutation checks** (record results in the commit body): (1) in `render.ts` change `width > MCP_MAX_WIDTH` to `width > MCP_MAX_WIDTH * 100`: the width test must fail; restore. (2) Remove the pixel check block: the tall-grid test must fail; restore. (3) Remove the `maxCellLayers: MCP_MAX_CELL_LAYERS` option: the "too much work" test must fail (the library default is 2,500,000, so a 250,001 cell-layer grid would render for several seconds and the test sees no error); restore. Use `git checkout -- packages/mcp/src/tools/render.ts` only if the file is committed; since it is new and uncommitted, edit back by hand and re-run the file's tests.
 
@@ -1909,7 +1910,394 @@ export async function handleSave(args: SaveArgs, deps: SaveDeps): Promise<ToolRe
 
 ---
 
-### Task 8: Server assembly and the process entry
+### Task 8: The `list_saved_presets` and `load_preset` handlers
+
+**Files:**
+- Modify: `packages/mcp/src/limits.ts` (two constants)
+- Create: `packages/mcp/src/tools/saved.ts`, `saved.test.ts`
+
+Both tools work on the configured preset folder only (the one `save_preset` writes into), so an agent can find, read back and edit what it saved earlier, also in a later session. Rules shared with `save_preset`: an unset folder means an `isError` result that says how to configure it; the caller never supplies a path, only a file name; nothing outside the folder is ever read; only regular files (never links or folders); size-capped. One deliberate difference: `save_preset` SANITISES a file name (it is creating a file, so it may choose the final name and reports it), while `load_preset` REFUSES a name that is not already a plain safe name (it is selecting an existing file, and quietly loading a different file than the one asked for would be worse than an error). Consequence: files that were put into the folder by hand with other names (spaces, accents, more than 60 characters, leading dot) are neither listed nor loadable; rename them.
+
+- [ ] **Step 1: Add the constants** to `packages/mcp/src/limits.ts`:
+
+```ts
+/** list_saved_presets reports at most this many files (sorted by name) and says when there are more. */
+export const MCP_MAX_LISTED_FILES = 200;
+/** list_saved_presets opens a file to read its name and grid only up to this size; bigger ones are listed without details. */
+export const MCP_MAX_LIST_INSPECT_BYTES = 100_000;
+```
+
+- [ ] **Step 2: Write the failing tests** `packages/mcp/src/tools/saved.test.ts`:
+
+```ts
+import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { serializePreset } from "@gcc/core";
+import { parsePresetText } from "@gcc/node";
+import { makePreset } from "@gcc/node/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MCP_MAX_LISTED_FILES, MCP_MAX_LIST_INSPECT_BYTES, MCP_MAX_PRESET_CHARS } from "../limits";
+import { makeTempDir } from "../testing/helpers";
+import { handleSave } from "./save";
+import { handleListSaved, handleLoad } from "./saved";
+
+const text = (r: { content: Array<{ type: string; text?: string }> }) => r.content.map((c) => c.text ?? "").join("\n");
+type Entry = { fileName: string; bytes: number; valid?: boolean; name?: string; grid?: { kind: string; cols: number; rows: number }; layers?: number; sliders?: number; error?: string; note?: string };
+const entries = (r: { structuredContent?: Record<string, unknown> }) => (r.structuredContent as { presets: Entry[] }).presets;
+
+describe("saved presets", () => {
+  let root: string;
+  let dir: string;
+  beforeEach(async () => {
+    root = await makeTempDir();
+    dir = join(root, "presets");
+    await mkdir(dir);
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+  const put = (name: string, preset = makePreset({ name: name.replace(/\.(gcc\.)?json$/i, "") })) => writeFile(join(dir, name), serializePreset(preset));
+
+  describe("handleListSaved", () => {
+    it("is an error with instructions when no folder is configured", async () => {
+      const r = await handleListSaved({}, { presetDir: undefined });
+      expect(r.isError).toBe(true);
+      expect(text(r)).toContain("--preset-dir");
+      expect(text(r)).toContain("GCC_PRESET_DIR");
+    });
+
+    it("says nothing is saved yet when the folder does not exist (not an error)", async () => {
+      const r = await handleListSaved({}, { presetDir: join(root, "nope") });
+      expect(r.isError).toBeUndefined();
+      expect(entries(r)).toEqual([]);
+      expect(text(r)).toContain("does not exist yet");
+    });
+
+    it("lists .gcc.json and .json presets sorted by name with name, grid, layers, sliders and size", async () => {
+      const hexy = makePreset({ name: "Hexy", grid: { kind: "hex-flat", cols: 4, rows: 3 } });
+      await put("b-hex.gcc.json", hexy);
+      await put("a-dots.gcc.json", makePreset({ name: "Dots" }));
+      await put("plain.json", makePreset({ name: "Plain" }));
+      const r = await handleListSaved({}, { presetDir: dir });
+      expect(r.isError).toBeUndefined();
+      const list = entries(r);
+      expect(list.map((e) => e.fileName)).toEqual(["a-dots.gcc.json", "b-hex.gcc.json", "plain.json"]);
+      expect(list[1]).toMatchObject({ valid: true, name: "Hexy", grid: { kind: "hex-flat", cols: 4, rows: 3 }, layers: 1, sliders: 0 });
+      expect(list[1].bytes).toBe(Buffer.byteLength(serializePreset(hexy)));
+      expect(text(r)).toContain("b-hex.gcc.json");
+      expect(text(r)).toContain("Hexy");
+    });
+
+    it("is not recursive and ignores folders, other extensions, temp files, unsafe names and links", async () => {
+      await put("good.gcc.json");
+      await mkdir(join(dir, "sub"));
+      await writeFile(join(dir, "sub", "inner.gcc.json"), serializePreset(makePreset()));
+      await mkdir(join(dir, "folder.gcc.json"));
+      await writeFile(join(dir, "notes.txt"), "x");
+      await writeFile(join(dir, ".good.gcc.json.1a2b3c4d.tmp"), "x");
+      await writeFile(join(dir, ".hidden.json"), serializePreset(makePreset()));
+      await writeFile(join(dir, "has space.json"), serializePreset(makePreset()));
+      try {
+        await symlink(join(dir, "good.gcc.json"), join(dir, "link.gcc.json"));
+      } catch {
+        // symlinks not permitted here: the rest of the test still runs
+      }
+      const r = await handleListSaved({}, { presetDir: dir });
+      expect(entries(r).map((e) => e.fileName)).toEqual(["good.gcc.json"]);
+    });
+
+    it("lists an invalid file as invalid, with the first problem, and does not fail", async () => {
+      await writeFile(join(dir, "broken.gcc.json"), "{ not json");
+      await writeFile(join(dir, "schema.gcc.json"), JSON.stringify({ version: 1, grid: { kind: "square", cols: 0, rows: 1 } }));
+      const list = entries(await handleListSaved({}, { presetDir: dir }));
+      expect(list.find((e) => e.fileName === "broken.gcc.json")).toMatchObject({ valid: false });
+      expect(list.find((e) => e.fileName === "broken.gcc.json")!.error).toContain("not valid JSON");
+      expect(list.find((e) => e.fileName === "schema.gcc.json")!.error).toContain("grid.cols");
+    });
+
+    it("does not open big files, and says so", async () => {
+      await writeFile(join(dir, "big.gcc.json"), " ".repeat(MCP_MAX_LIST_INSPECT_BYTES + 1));
+      const [e] = entries(await handleListSaved({}, { presetDir: dir }));
+      expect(e).toMatchObject({ fileName: "big.gcc.json", bytes: MCP_MAX_LIST_INSPECT_BYTES + 1 });
+      expect(e.valid).toBeUndefined();
+      expect(e.note).toContain("load_preset");
+    });
+
+    it("stops at the listing limit and says there are more", async () => {
+      for (let i = 0; i < MCP_MAX_LISTED_FILES + 1; i++) await writeFile(join(dir, `p${String(i).padStart(4, "0")}.gcc.json`), serializePreset(makePreset()));
+      const r = await handleListSaved({}, { presetDir: dir });
+      expect(entries(r)).toHaveLength(MCP_MAX_LISTED_FILES);
+      expect((r.structuredContent as { truncated: boolean }).truncated).toBe(true);
+      expect(text(r)).toContain("more");
+    });
+  });
+
+  describe("handleLoad", () => {
+    it("is an error with instructions when no folder is configured", async () => {
+      const r = await handleLoad({ fileName: "x" }, { presetDir: undefined });
+      expect(r.isError).toBe(true);
+      expect(text(r)).toContain("--preset-dir");
+    });
+
+    it("loads by the listed name or by the name without extension, returning the JSON as text and structured content", async () => {
+      const preset = makePreset({ name: "Dots" });
+      await put("dots.gcc.json", preset);
+      for (const fileName of ["dots.gcc.json", "dots", "dots.GCC.JSON"]) {
+        const r = await handleLoad({ fileName }, { presetDir: dir });
+        expect(r.isError, fileName).toBeUndefined();
+        const s = r.structuredContent as { fileName: string; name: string; json: string; path: string; bytes: number };
+        expect(s).toMatchObject({ fileName: "dots.gcc.json", name: "Dots", path: join(dir, "dots.gcc.json") });
+        expect(s.json).toBe(serializePreset(preset));
+        expect(text(r)).toContain(s.json);
+        expect(parsePresetText(s.json).ok).toBe(true);
+      }
+    });
+
+    it("loads a plain .json file", async () => {
+      await put("plain.json");
+      expect((await handleLoad({ fileName: "plain.json" }, { presetDir: dir })).structuredContent).toMatchObject({ fileName: "plain.json" });
+    });
+
+    it("never reads outside the folder: hostile names are refused, and a real file outside is not returned", async () => {
+      await writeFile(join(root, "secret.gcc.json"), serializePreset(makePreset({ name: "SECRET" })));
+      await writeFile(join(root, "secret.json"), serializePreset(makePreset({ name: "SECRET" })));
+      const hostile = [
+        "../secret", "../secret.gcc.json", "..\\secret.gcc.json", "../../secret", "a/../../secret",
+        join(root, "secret.gcc.json"), join(root, "secret"), "/etc/passwd", "C:\\Windows\\win.ini", "\\\\server\\share\\x",
+        "..", ".", "", "   ", "secret.gcc.json:stream", "sub/inner", "con", "nul.txt", "x".repeat(300),
+      ];
+      for (const fileName of hostile) {
+        const r = await handleLoad({ fileName }, { presetDir: dir });
+        expect(r.isError, JSON.stringify(fileName)).toBe(true);
+        expect(JSON.stringify(r), JSON.stringify(fileName)).not.toContain("SECRET");
+      }
+    });
+
+    it("says what to do when the file is not there", async () => {
+      const r = await handleLoad({ fileName: "missing" }, { presetDir: dir });
+      expect(r.isError).toBe(true);
+      expect(text(r)).toContain("list_saved_presets");
+      expect((await handleLoad({ fileName: "missing" }, { presetDir: join(root, "no-such-folder") })).isError).toBe(true);
+    });
+
+    it("refuses a folder and a link as not regular files", async () => {
+      await mkdir(join(dir, "folder.gcc.json"));
+      const folder = await handleLoad({ fileName: "folder" }, { presetDir: dir });
+      expect(folder.isError).toBe(true);
+      expect(text(folder)).toContain("not a regular file");
+      await put("target.gcc.json");
+      try {
+        await symlink(join(dir, "target.gcc.json"), join(dir, "link.gcc.json"));
+      } catch {
+        return; // symlinks not permitted here
+      }
+      const link = await handleLoad({ fileName: "link" }, { presetDir: dir });
+      expect(link.isError).toBe(true);
+      expect(text(link)).toContain("not a regular file");
+    });
+
+    it("reports an invalid file or one with a bad formula as an error with the reasons", async () => {
+      await writeFile(join(dir, "broken.gcc.json"), "{ not json");
+      const broken = await handleLoad({ fileName: "broken" }, { presetDir: dir });
+      expect(broken.isError).toBe(true);
+      expect(text(broken)).toContain("not valid JSON");
+      await put("formula.gcc.json", makePreset({ layers: [{ shape: "circle", formulas: { size: "nope(" } }] }));
+      const formula = await handleLoad({ fileName: "formula" }, { presetDir: dir });
+      expect(formula.isError).toBe(true);
+      expect(text(formula)).toContain("layer 1, size");
+    });
+
+    it("refuses a file over the size limit without returning it", async () => {
+      await writeFile(join(dir, "huge.gcc.json"), serializePreset(makePreset()) + " ".repeat(MCP_MAX_PRESET_CHARS));
+      const r = await handleLoad({ fileName: "huge" }, { presetDir: dir });
+      expect(r.isError).toBe(true);
+      expect(text(r)).toContain("1,000,000");
+    });
+
+    it("round-trips what save_preset wrote (same name rules)", async () => {
+      const preset = makePreset({ name: "Round trip" });
+      const saved = await handleSave({ preset: JSON.parse(serializePreset(preset)) as Record<string, unknown> }, { presetDir: dir });
+      const { fileName } = saved.structuredContent as { fileName: string };
+      expect(entries(await handleListSaved({}, { presetDir: dir })).map((e) => e.fileName)).toEqual([fileName]);
+      expect((await handleLoad({ fileName }, { presetDir: dir })).structuredContent).toMatchObject({ json: serializePreset(preset) });
+    });
+  });
+});
+```
+
+- [ ] **Step 3: Run to see it fail** (`./saved` missing).
+
+- [ ] **Step 4: Implement** `packages/mcp/src/tools/saved.ts`:
+
+```ts
+import { lstat, readdir, readFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { serializePreset } from "@gcc/core";
+import { describeFsError, failure, parsePresetText, validatePreset } from "@gcc/node";
+import { MCP_MAX_LIST_INSPECT_BYTES, MCP_MAX_LISTED_FILES, MCP_MAX_PRESET_CHARS } from "../limits";
+import { errorResult, failureResult, textResult, type ToolResult } from "../results";
+import { safePresetFileName } from "../safeName";
+import type { SaveDeps } from "./save";
+
+export const NO_FOLDER_MESSAGE =
+  "No preset folder is configured on this server, so there is nothing to list or load. The person running the server enables it by starting it with --preset-dir <absolute folder> or by setting the GCC_PRESET_DIR environment variable, then restarting the server.";
+
+/** The names save_preset produces (and a plain .json): no leading dot (temp files) or dash, only safe characters. */
+const LISTABLE = /^[A-Za-z0-9_][A-Za-z0-9._-]*\.json$/i;
+
+const n = (value: number) => value.toLocaleString("en-US");
+const internal = (err: unknown) => errorResult(`Internal error: ${err instanceof Error ? err.message : String(err)}`);
+
+interface Entry {
+  fileName: string;
+  bytes: number;
+  valid?: boolean;
+  name?: string | null;
+  grid?: { kind: string; cols: number; rows: number };
+  layers?: number;
+  sliders?: number;
+  error?: string;
+  note?: string;
+}
+
+/** list_saved_presets: the presets in the configured folder (not recursive), sorted by file name. */
+export async function handleListSaved(_args: Record<string, never>, deps: SaveDeps): Promise<ToolResult> {
+  try {
+    if (deps.presetDir === undefined) return errorResult(NO_FOLDER_MESSAGE);
+    const dir = resolve(deps.presetDir);
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        return textResult(`The preset folder ${dir} does not exist yet: nothing has been saved.`, { folder: dir, presets: [], truncated: false });
+      }
+      return failureResult(failure("io", `cannot read the preset folder '${dir}': ${describeFsError(err)}`));
+    }
+    const candidates = names.filter((f) => LISTABLE.test(f)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const presets: Entry[] = [];
+    let truncated = false;
+    for (const fileName of candidates) {
+      let info;
+      try {
+        info = await lstat(join(dir, fileName));
+      } catch {
+        continue; // removed while listing
+      }
+      if (!info.isFile()) continue; // folders and links are not presets
+      if (presets.length >= MCP_MAX_LISTED_FILES) {
+        truncated = true;
+        break;
+      }
+      if (info.size > MCP_MAX_LIST_INSPECT_BYTES) {
+        presets.push({ fileName, bytes: info.size, note: `larger than ${n(MCP_MAX_LIST_INSPECT_BYTES)} bytes, so not opened here; use load_preset to read it` });
+        continue;
+      }
+      let content: string;
+      try {
+        content = await readFile(join(dir, fileName), "utf8");
+      } catch (err) {
+        presets.push({ fileName, bytes: info.size, valid: false, error: `cannot read: ${describeFsError(err)}` });
+        continue;
+      }
+      const parsed = parsePresetText(content);
+      if (!parsed.ok) {
+        presets.push({ fileName, bytes: info.size, valid: false, error: parsed.errors[0] });
+        continue;
+      }
+      const p = parsed.preset;
+      presets.push({
+        fileName, bytes: info.size, valid: true, name: p.name ?? null,
+        grid: { kind: p.grid.kind, cols: p.grid.cols, rows: p.grid.rows }, layers: p.layers.length, sliders: p.sliders.length,
+      });
+    }
+    const lines = presets.map((e) =>
+      e.valid === true
+        ? `- ${e.fileName}: ${e.name ? `"${e.name}" ` : ""}(${e.grid!.kind} grid ${e.grid!.cols} x ${e.grid!.rows}, ${e.layers} layer${e.layers === 1 ? "" : "s"}, ${e.sliders} slider${e.sliders === 1 ? "" : "s"}, ${n(e.bytes)} bytes)`
+        : e.valid === false
+          ? `- ${e.fileName}: not a valid preset (${e.error})`
+          : `- ${e.fileName}: ${n(e.bytes)} bytes, ${e.note}`
+    );
+    const head = presets.length === 0 ? `No presets in ${dir}.` : `${presets.length} saved preset${presets.length === 1 ? "" : "s"} in ${dir}. Use a file name with load_preset.`;
+    const tail = truncated ? `\nThere are more files than the ${MCP_MAX_LISTED_FILES} listed here.` : "";
+    return textResult(`${head}${lines.length ? `\n${lines.join("\n")}` : ""}${tail}`, { folder: dir, presets, truncated });
+  } catch (err) {
+    return internal(err);
+  }
+}
+
+export interface LoadArgs {
+  fileName: string;
+}
+
+/**
+ * load_preset: read one saved preset by file name. The name must already be a plain safe name (what
+ * list_saved_presets shows, with or without the extension): anything that save_preset would have to change to make
+ * it safe is REFUSED rather than quietly turned into a different file, so a hostile name can never select a file.
+ */
+export async function handleLoad(args: LoadArgs, deps: SaveDeps): Promise<ToolResult> {
+  try {
+    if (deps.presetDir === undefined) return errorResult(NO_FOLDER_MESSAGE);
+    const dir = resolve(deps.presetDir);
+    const given = (args.fileName ?? "").trim();
+    const m = /^(.*?)(\.gcc\.json|\.json)?$/is.exec(given)!;
+    const stem = m[1];
+    const ext = m[2]?.toLowerCase();
+    if (stem === "" || safePresetFileName(stem) !== `${stem}.gcc.json`) {
+      const fixed = given === "" ? "" : ` (save_preset would turn it into '${safePresetFileName(given)}')`;
+      return errorResult(`'${given}' is not a plain preset file name${fixed}. Use a name from list_saved_presets; no folders or special characters.`);
+    }
+    const candidates = ext === ".gcc.json" ? [`${stem}.gcc.json`] : ext === ".json" ? [`${stem}.json`] : [`${stem}.gcc.json`, `${stem}.json`];
+    for (const fileName of candidates) {
+      const target = join(dir, fileName);
+      if (dirname(resolve(target)) !== dir) return errorResult("Internal error: the file name resolved outside the preset folder; nothing was read."); // defence in depth
+      let info;
+      try {
+        info = await lstat(target);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ENOTDIR") continue;
+        return failureResult(failure("io", `cannot read '${fileName}': ${describeFsError(err)}`));
+      }
+      if (!info.isFile()) return errorResult(`'${fileName}' is not a regular file (a folder or a link), so it was not read.`);
+      if (info.size > MCP_MAX_PRESET_CHARS * 4) {
+        return failureResult(failure("limit", `'${fileName}' is ${n(info.size)} bytes; the limit here is ${n(MCP_MAX_PRESET_CHARS)} characters`));
+      }
+      let content: string;
+      try {
+        content = await readFile(target, "utf8");
+      } catch (err) {
+        return failureResult(failure("io", `cannot read '${fileName}': ${describeFsError(err)}`));
+      }
+      if (content.length > MCP_MAX_PRESET_CHARS) {
+        return failureResult(failure("limit", `'${fileName}' is ${n(content.length)} characters; the limit here is ${n(MCP_MAX_PRESET_CHARS)}`));
+      }
+      const parsed = parsePresetText(content);
+      if (!parsed.ok) return failureResult(failure(parsed.kind, ...parsed.errors.map((e) => `${fileName}: ${e}`)));
+      const checked = validatePreset(parsed.preset);
+      if (!checked.ok) return failureResult(failure(checked.kind, ...checked.errors.map((e) => `${fileName}: ${e}`)));
+      const json = serializePreset(parsed.preset);
+      const name = parsed.preset.name ?? null;
+      return textResult(`Loaded '${fileName}'${name ? ` ("${name}")` : ""}. The preset JSON:\n${json}`, {
+        fileName, path: target, name, bytes: info.size, json,
+      });
+    }
+    return errorResult(`No saved preset named '${given}' in the preset folder. Use list_saved_presets to see what is there.`);
+  } catch (err) {
+    return internal(err);
+  }
+}
+```
+
+- [ ] **Step 5: Run.** Expected: pass. If the `con`, `nul.txt` or 300-character names are not refused, the cause is `safePresetFileName` (Task 4): fix the product, not the test. The regex `m` always matches (the `s` flag lets `.` match newlines), hence the `!`.
+
+- [ ] **Step 6: Mutation checks** (record each): (1) in `handleLoad` delete the `safePresetFileName(stem) !== ...` condition (keep `stem === ""`): the hostile-names test must fail (the file outside the folder is read for `../secret`); restore. (2) Delete the `info.isFile()` check: the folder case fails (it asserts `not a regular file`, so the mutation is caught even on Windows without symlink rights); restore. (3) Delete the `info.size > MCP_MAX_PRESET_CHARS * 4` and `content.length` checks: the huge-file test must fail; restore. (4) In `handleListSaved` remove the `LISTABLE` filter: the listing test (temp files, hidden, unsafe names) must fail; restore. (5) Remove the `MCP_MAX_LISTED_FILES` cut: the truncation test must fail; restore.
+
+- [ ] **Step 7: Commit** (`git add packages/mcp`): `feat(mcp): the list_saved_presets and load_preset handlers`.
+
+---
+
+### Task 9: Server assembly and the process entry
 
 **Files:**
 - Modify (replace the gate versions): `packages/mcp/src/server.ts`, `src/mcp.ts`
@@ -1959,9 +2347,9 @@ describe("package hygiene", () => {
 });
 ```
 
-The exceptions are named in the tests (`mcp.ts`: rebinds `console.log`, has the crash handlers; `main.ts`: prints help and version, never while serving). The rule while serving is enforced for real by the spawn test in Task 9.
+The exceptions are named in the tests (`mcp.ts`: rebinds `console.log`, has the crash handlers; `main.ts`: prints help and version, never while serving). The rule while serving is enforced for real by the spawn test in Task 10.
 
-- [ ] **Step 2: Run to see the first test pass and the second pass trivially; this task's real tests are in Task 9 (they need the build).** Then implement.
+- [ ] **Step 2: Run to see the first test pass and the second pass trivially; this task's real tests are in Task 10 (they need the build).** Then implement.
 
 `packages/mcp/src/server.ts` (replaces the gate version):
 
@@ -1970,7 +2358,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { buildFormulaGuide } from "./guide";
 import type { Config } from "./config";
-import { MCP_DEFAULT_WIDTH, MCP_MAX_WIDTH } from "./limits";
+import { MCP_DEFAULT_WIDTH, MCP_MAX_LISTED_FILES, MCP_MAX_PRESET_CHARS, MCP_MAX_WIDTH } from "./limits";
 import { log } from "./log";
 import { errorResult, type ToolResult } from "./results";
 import { presetSourceShape } from "./source";
@@ -1978,6 +2366,7 @@ import { handleListShipped } from "./tools/list";
 import { handleReference, REFERENCE_TOPICS } from "./tools/reference";
 import { handleRender } from "./tools/render";
 import { handleSave } from "./tools/save";
+import { handleListSaved, handleLoad } from "./tools/saved";
 import { handleValidate } from "./tools/validate";
 import { MAX_SEED, MIN_SEED } from "@gcc/node";
 import { VERSION } from "./version";
@@ -1985,6 +2374,7 @@ import { VERSION } from "./version";
 const INSTRUCTIONS = [
   "Generative Cell Canvas draws a grid of cells (square or hexagonal) where every cell's shape, size, colour and rotation come from short math formulas.",
   "Workflow: get_formula_reference (what formulas may use) or list_shipped_presets with include_json (complete examples), write or adapt a preset, validate_preset, render_preset to look at the result, adjust, then save_preset to keep it.",
+  "Earlier work: list_saved_presets shows what is in the preset folder and load_preset returns one saved preset's JSON to continue from (both need the preset folder to be configured).",
   "A preset is JSON; render_preset and validate_preset take it as 'preset' (object or JSON text) or a shipped preset as 'shipped'.",
 ].join(" ");
 
@@ -2128,6 +2518,56 @@ export function createServer(config: Config): McpServer {
     guarded("save_preset", (args: Parameters<typeof handleSave>[0]) => handleSave(args, { presetDir: config.presetDir }))
   );
 
+  const folderNote = config.presetDir
+    ? `The preset folder is ${config.presetDir}.`
+    : "No preset folder is configured on this server, so this tool returns an error explaining how the person running the server can enable it (--preset-dir or GCC_PRESET_DIR).";
+
+  server.registerTool(
+    "list_saved_presets",
+    {
+      title: "List saved presets",
+      description: `List the presets saved in the preset folder (the ones save_preset wrote): file name, preset name, grid, number of layers and sliders, size. Not recursive, at most ${MCP_MAX_LISTED_FILES} files, sorted by name. Files that are not valid presets are listed as such. Use a listed file name with load_preset. ${folderNote}`,
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        folder: z.string(),
+        presets: z.array(
+          z.object({
+            fileName: z.string(),
+            bytes: z.number(),
+            valid: z.boolean().optional(),
+            name: z.string().nullable().optional(),
+            grid: z.object({ kind: z.string(), cols: z.number(), rows: z.number() }).optional(),
+            layers: z.number().optional(),
+            sliders: z.number().optional(),
+            error: z.string().optional(),
+            note: z.string().optional(),
+          })
+        ),
+        truncated: z.boolean(),
+      }),
+      annotations: { title: "List saved presets", ...readOnly },
+    },
+    guarded("list_saved_presets", (args: Record<string, never>) => handleListSaved(args, { presetDir: config.presetDir }))
+  );
+
+  server.registerTool(
+    "load_preset",
+    {
+      title: "Load a saved preset",
+      description: `Read one saved preset from the preset folder by file name (as shown by list_saved_presets, with or without .gcc.json) and return its JSON, validated, so you can edit it and pass it to render_preset, validate_preset or save_preset. Only plain file names are accepted: anything with a folder, drive letter or special characters is refused. Files over ${MCP_MAX_PRESET_CHARS.toLocaleString("en-US")} characters are refused. ${folderNote}`,
+      inputSchema: z.object({ fileName: z.string().min(1).max(200).describe("File name from list_saved_presets, for example 'dots-v2.gcc.json' or 'dots-v2'. No folders.") }),
+      outputSchema: z.object({
+        fileName: z.string(),
+        path: z.string(),
+        name: z.string().nullable(),
+        bytes: z.number(),
+        json: z.string(),
+      }),
+      annotations: { title: "Load a saved preset", ...readOnly },
+    },
+    guarded("load_preset", (args: Parameters<typeof handleLoad>[0]) => handleLoad(args, { presetDir: config.presetDir }))
+  );
+
   return server;
 }
 ```
@@ -2193,11 +2633,11 @@ if (code !== null) process.exitCode = code;
 
 - [ ] **Step 4: Typed-output check.** If tsc rejects a `registerTool` call because of `outputSchema` typing, the `forSdk` cast is already on the handler return; if it rejects the `inputSchema` (for example `z.object(presetSourceShape)` mixing optional unions), simplify only the TYPES (never the runtime schema) and record it.
 
-- [ ] **Step 5: Commit** (`git add packages/mcp`): `feat(mcp): register the five tools and the stdio entry`. (The gate tests are red until Task 9; commit anyway only if `pnpm --filter @gcc/mcp exec vitest run src/server.test.ts` and the handler tests are green, and say so in the message body. Prefer doing Task 9 Step 1 first so the commit is green: replace the gate spawn tests with the real ones in the same commit.)
+- [ ] **Step 5: Commit** (`git add packages/mcp`): `feat(mcp): register the seven tools and the stdio entry`. (The gate tests are red until Task 10; commit anyway only if `pnpm --filter @gcc/mcp exec vitest run src/server.test.ts` and the handler tests are green, and say so in the message body. Prefer doing Task 10 Step 1 first so the commit is green: replace the gate spawn tests with the real ones in the same commit.)
 
 ---
 
-### Task 9: Integration tests over stdio against the built bundle
+### Task 10: Integration tests over stdio against the built bundle
 
 **Files:**
 - Modify: `packages/mcp/src/mcp.spawn.test.ts` (replace the gate tests)
@@ -2209,7 +2649,7 @@ These spawn `node packages/mcp/dist/mcp.js` and talk to it with the SDK client, 
 ```ts
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { exportSize, renderSceneToSvg, serializePreset } from "@gcc/core";
 import { findShippedPreset, listShippedPresets, parsePresetText, readPngHeader } from "@gcc/node";
@@ -2287,10 +2727,16 @@ describe("standard output carries only protocol messages", () => {
 });
 
 describe("tools over stdio", () => {
-  it("lists exactly the five tools, each with a description, schema descriptions and annotations", async () => {
+  it("lists exactly the seven tools, each with a description, schema descriptions and annotations", async () => {
     running = await connect();
     const { tools } = await running.client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["get_formula_reference", "list_shipped_presets", "render_preset", "save_preset", "validate_preset"]);
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "get_formula_reference", "list_saved_presets", "list_shipped_presets", "load_preset", "render_preset", "save_preset", "validate_preset",
+    ]);
+    for (const name of ["list_saved_presets", "load_preset"]) {
+      expect(tools.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
+    }
+    expect(tools.find((t) => t.name === "save_preset")!.annotations).toMatchObject({ destructiveHint: true });
     for (const t of tools) {
       expect(t.description?.length, t.name).toBeGreaterThan(40);
       expect(t.annotations, t.name).toBeDefined();
@@ -2431,6 +2877,54 @@ describe("save_preset over stdio", () => {
   });
 });
 
+describe("list_saved_presets and load_preset over stdio", () => {
+  it("are errors with instructions when no folder is configured", async () => {
+    running = await connect();
+    for (const [name, args] of [["list_saved_presets", {}], ["load_preset", { fileName: "x" }]] as const) {
+      const r = await running.client.callTool({ name, arguments: args });
+      expect(r.isError, name).toBe(true);
+      expect(textOf(r), name).toContain("--preset-dir");
+    }
+    const { tools } = await running.client.listTools();
+    expect(tools.find((t) => t.name === "load_preset")!.description).toContain("No preset folder is configured");
+  });
+
+  it("round-trips: save, list, load, edit and render the loaded JSON", async () => {
+    const dir = join(temp!, "presets");
+    running = await connect({ args: ["--preset-dir", dir] });
+    const preset = makePreset({ name: "Round trip", grid: { kind: "hex-flat", cols: 3, rows: 2 } });
+    await running.client.callTool({ name: "save_preset", arguments: { preset: asObject(preset) } });
+
+    const listed = await running.client.callTool({ name: "list_saved_presets", arguments: {} });
+    expect(listed.isError).toBeFalsy();
+    const entries = (listed.structuredContent as { presets: Array<{ fileName: string; name: string; valid: boolean; grid: { kind: string } }> }).presets;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ fileName: "Round-trip.gcc.json", name: "Round trip", valid: true, grid: { kind: "hex-flat" } });
+
+    const loaded = await running.client.callTool({ name: "load_preset", arguments: { fileName: entries[0].fileName } });
+    expect(loaded.isError).toBeFalsy();
+    const json = (loaded.structuredContent as { json: string }).json;
+    expect(json).toBe(serializePreset(preset));
+    expect(textOf(loaded)).toContain(json);
+
+    const rendered = await running.client.callTool({ name: "render_preset", arguments: { preset: json, width: 64 } });
+    expect(rendered.isError).toBeFalsy();
+    expect(blocks(rendered)[0].type).toBe("image");
+  });
+
+  it("load_preset cannot be made to read outside the folder", async () => {
+    const dir = join(temp!, "presets");
+    await writeFile(join(temp!, "secret.gcc.json"), serializePreset(makePreset({ name: "SECRET" })));
+    running = await connect({ args: ["--preset-dir", dir] });
+    await running.client.callTool({ name: "save_preset", arguments: { shipped: "noise-field" } }); // creates the folder
+    for (const fileName of ["../secret", "..\\secret.gcc.json", join(temp!, "secret.gcc.json"), "a/../../secret"]) {
+      const r = await running.client.callTool({ name: "load_preset", arguments: { fileName } });
+      expect(r.isError, fileName).toBe(true);
+      expect(JSON.stringify(r), fileName).not.toContain("SECRET");
+    }
+  });
+});
+
 describe("the server process", () => {
   it("works from another working directory and ends when the host closes the connection", async () => {
     running = await connect({ cwd: resolve(temp!) });
@@ -2442,7 +2936,7 @@ describe("the server process", () => {
 
 - [ ] **Step 2: Run.** `pnpm --filter @gcc/mcp test < /dev/null`. Expected: everything passes (unit tests of Tasks 2 to 8, plus these). This is verification of product code that already exists; failures are real defects (fix with a failing in-process test first where possible, commit as `fix(mcp): ...`, note it). Things to expect and settle: (a) for the SDK's own input validation text (`width: 5000`) the message wording is the SDK's: if `/width/i` does not match, print the text and fix the TEST pattern. (b) the raw session's `protocolVersion`: if the server answers the `initialize` with an error because `2025-11-25` is not accepted by `serveStdio`, print the response, use the version it names, and record it. (c) `expect(await s.end()).toBe(0)` assumes a clean exit when stdin closes; if the process stays alive (a handle keeps it open), find the handle (the docs say to release keep-alives in `server.server.onclose`) and fix the product, not the test. (d) The `list_shipped_presets` `json` strings and `serializePreset` output must be `parsePresetText`-able: they are the shipped, already-valid presets.
 
-- [ ] **Step 3: Mutation checks** (record each result): (1) add `console.log("oops")` to the top of `handleListShipped` in `list.ts`, rebuild is automatic in the global setup: the stdout-purity test must STILL pass because `mcp.ts` rebinds `console.log` to stderr; then also add `process.stdout.write("oops\n")` there and see the purity test fail (and the hygiene test in `server.test.ts` fail); remove both. This proves both layers of the defence work and that the test can fail. (2) In `server.ts` change the `save_preset` registration to pass `presetDir: undefined`: the save tests must fail; restore. (3) In `render.ts` remove the `maxCellLayers` option: the "over-limit work" spawn test must fail (600 x 600 would render in about 5 s and succeed); restore.
+- [ ] **Step 3: Mutation checks** (record each result): (0) in `server.ts` pass `presetDir: undefined` to the `load_preset` registration: the round-trip test must fail; restore. (1) add `console.log("oops")` to the top of `handleListShipped` in `list.ts`, rebuild is automatic in the global setup: the stdout-purity test must STILL pass because `mcp.ts` rebinds `console.log` to stderr; then also add `process.stdout.write("oops\n")` there and see the purity test fail (and the hygiene test in `server.test.ts` fail); remove both. This proves both layers of the defence work and that the test can fail. (2) In `server.ts` change the `save_preset` registration to pass `presetDir: undefined`: the save tests must fail; restore. (3) In `render.ts` remove the `maxCellLayers` option: the "over-limit work" spawn test must fail (600 x 600 would render in about 5 s and succeed); restore.
 
 - [ ] **Step 4: Whole-repo run.** `pnpm test < /dev/null` and `pnpm typecheck < /dev/null`. Expected: core 325, node 64, web 377, cli 76 unchanged; record the mcp count. (The CLI and MCP global setups build into different `dist` folders, so running them in parallel is safe.)
 
@@ -2450,31 +2944,31 @@ describe("the server process", () => {
 
 ---
 
-### Task 10: Real-server verification on this Windows machine
+### Task 11: Real-server verification on this Windows machine
 
 No new code is expected. If something is wrong, fix it in the relevant module with a failing test first, commit as `fix(mcp): ...`, and add an "As built" note. Use the scratch directory `T=C:\Users\mgiesman\scratch-gcc-mcp` (`/c/Users/mgiesman/scratch-gcc-mcp` in Git Bash; outside the repo). Write files there with the Write tool or `node -e`, never with heredocs; pass Windows paths to Node. Start every command with the PATH export and `cd`. Run every command for real; record exit codes, sizes and timings.
 
 Setup: `pnpm --filter @gcc/mcp build < /dev/null`; record `dist/mcp.js` size. `mkdir -p /c/Users/mgiesman/scratch-gcc-mcp`.
 
-- [ ] **Step 1: A scripted JSON-RPC session, output looked at.** Write `T\session.mjs` with the Write tool: it spawns `node C:\Users\mgiesman\Documents\Projects\generative-cell-canvas\packages\mcp\dist\mcp.js --preset-dir C:\Users\mgiesman\scratch-gcc-mcp\presets`, sends `initialize` (protocolVersion `2025-11-25`), `notifications/initialized`, `tools/list`, and `tools/call` for: `get_formula_reference` (topic `functions`), `list_shipped_presets`, `validate_preset` (a hand-written preset with a typo'd formula), `render_preset` for each of the four shipped presets at 800 px (write each returned image block's base64 to `T\<slug>.png`) and once with `svg: true` (write the third block to `T\<slug>.svg`), `render_preset` with `transparent: true`, `save_preset` twice (second must fail), then closes stdin; it prints for each response the id, `isError`, the text blocks (truncated to 300 characters), the image byte length, and every stdout line's first 60 characters; it asserts every stdout line parses as JSON and prints the process exit code. LOOK at each written PNG with the Read tool: the four must look like the app's canvas at seed 1 (compare with the 5a findings: hexagon rings, flat and pointy honeycombs, noise field with blue and magenta circles). Rasterise one SVG as in the 5a plan Task 12 Step 4 (Skia `loadImage`) and look at it. Record all of it.
+- [ ] **Step 1: A scripted JSON-RPC session, output looked at.** Write `T\session.mjs` with the Write tool: it spawns `node C:\Users\mgiesman\Documents\Projects\generative-cell-canvas\packages\mcp\dist\mcp.js --preset-dir C:\Users\mgiesman\scratch-gcc-mcp\presets`, sends `initialize` (protocolVersion `2025-11-25`), `notifications/initialized`, `tools/list`, and `tools/call` for: `get_formula_reference` (topic `functions`), `list_shipped_presets`, `validate_preset` (a hand-written preset with a typo'd formula), `render_preset` for each of the four shipped presets at 800 px (write each returned image block's base64 to `T\<slug>.png`) and once with `svg: true` (write the third block to `T\<slug>.svg`), `render_preset` with `transparent: true`, `save_preset` twice (second must fail), then closes stdin; it prints for each response the id, `isError`, the text blocks (truncated to 300 characters), the image byte length, and every stdout line's first 60 characters; it asserts every stdout line parses as JSON and prints the process exit code. LOOK at each written PNG with the Read tool: the four must look like the app's canvas at seed 1 (compare with the 5a findings: hexagon rings, flat and pointy honeycombs, noise field with blue and magenta circles). Rasterise one SVG as in the 5a plan Task 13 Step 4 (Skia `loadImage`) and look at it. Record all of it.
 
 - [ ] **Step 2: Limits and timings (confirm or correct the provisional numbers in `limits.ts`).** With a second small script (or the same file with arguments), call `render_preset` and record wall time, the PNG byte size and the server's maximum RSS (run the server with `node --import file:///C:/Users/mgiesman/scratch-gcc-mcp/rss.mjs ...`, where `rss.mjs` is `process.on("exit", () => console.error("maxRSS_MB=" + Math.round(process.resourceUsage().maxRSS / 1024)));`): (a) each shipped preset at `width: 1600` (the cap); (b) a noisy 100 x 100 preset (the one in `render.test.ts`) at 1600 and its PNG size against `MCP_MAX_PNG_BYTES`; (c) a square grid of exactly 250,000 cell-layers (500 x 500, one layer) at width 800: seconds and RSS (expected 2 to 3 s, about 220 MB); (d) 250,001 cell-layers: refused, no render; (e) a 100 x 100 preset with `svg: true`: size of the SVG block; (f) a 100 x 101 preset with `svg: true`: PNG returned, SVG refused with the warning; (g) the cap for the tall grid (1 x 60 at 1600). Also record the size of the JSON-RPC line for the 1600 px noisy render (that is the largest message the host receives). Decide from the data: keep the constants if every case stays under about 3 s and the biggest reply under about 4 MB; otherwise lower them in `limits.ts` (test first: the tests above import the constants, so most adapt automatically; add a pin test that asserts the final numbers) in a separate `fix(mcp)` commit and say so. If (b) crosses 2,000,000 bytes, replace the tolerant "byte limit" test in `render.test.ts` with a hard assertion on that preset.
 
-- [ ] **Step 3: Failure and edge behaviour, one call each, with the text recorded:** `render_preset` with a preset passed as a JSON STRING (not an object); a string that is not JSON; `preset` AND `shipped`; an empty object; a formula using a comparison (`size: "x > 3"`: record the exact message and check it helps); a hex-only variable (`q`) on a square grid; a slider-name typo; `seed: 1.5`; `seed: 3000000000`; `fileName` with `..\\..\\x`, with a Unicode name, with 500 characters; `save_preset` into a folder whose parent is a file; `save_preset` while the destination file is open in another program (if practical); the server started with `--preset-dir relative` (exit 2) and with an unwritable folder (record the first save's error). Kill the server in the middle of a render (`kill`) and confirm no partial file in the preset folder (saves are atomic; renders write no files).
+- [ ] **Step 3: Failure and edge behaviour, one call each, with the text recorded:** `render_preset` with a preset passed as a JSON STRING (not an object); a string that is not JSON; `preset` AND `shipped`; an empty object; a formula using a comparison (`size: "x > 3"`: record the exact message and check it helps); a hex-only variable (`q`) on a square grid; a slider-name typo; `seed: 1.5`; `seed: 3000000000`; `fileName` with `..\\..\\x`, with a Unicode name, with 500 characters; `save_preset` into a folder whose parent is a file; `list_saved_presets` on a folder holding a valid preset, a hand-broken file, a 150 KB file and a subfolder (record the listing text), `load_preset` with `../x`, an absolute path, a name with a space, a name for a file placed by hand with a space in it (refused, with the explanation), and one for a valid saved file (record the reply size); `save_preset` while the destination file is open in another program (if practical); the server started with `--preset-dir relative` (exit 2) and with an unwritable folder (record the first save's error). Kill the server in the middle of a render (`kill`) and confirm no partial file in the preset folder (saves are atomic; renders write no files).
 
 - [ ] **Step 4: Process behaviour.** Start-up time: `time node dist/mcp.js --version` and the time from spawn to the `initialize` response in the session script (expected well under 1 s; the SDK adds start-up cost over the CLI's 0.4 s; record it). Close stdin: the process exits by itself (exit code recorded). Send a malformed line (not JSON) in the raw session: record what the server writes to stdout and stderr (stdout must still contain only protocol messages). Run two `render_preset` calls back to back without waiting: both answered, in order (rendering is synchronous; record that a second request waits).
 
 - [ ] **Step 5: Register it in Claude Code, if feasible.** Check `claude --version` and `claude mcp --help` in the shell. If the `claude` CLI is available, do NOT change the user's persistent configuration. Instead write `T\mcp.json` (Write tool): `{"mcpServers":{"gcc-canvas":{"command":"C:\\Users\\mgiesman\\AppData\\Local\\nvm\\v22.22.3\\node.exe","args":["C:\\Users\\mgiesman\\Documents\\Projects\\generative-cell-canvas\\packages\\mcp\\dist\\mcp.js","--preset-dir","C:\\Users\\mgiesman\\scratch-gcc-mcp\\presets"]}}}` and run a one-shot session that loads only this file: `claude -p "Use the gcc-canvas MCP server: list its tools, then render the shipped preset honeycomb-flat at width 400 and describe the image in one sentence." --mcp-config C:\Users\mgiesman\scratch-gcc-mcp\mcp.json --strict-mcp-config --allowedTools "mcp__gcc-canvas__*"` (the flag names are from memory: check `claude --help` and adapt; if the command would need an interactive permission prompt or an account that is not available, stop and record that). Success is the model's reply naming the tools and describing a honeycomb of hexagons. This step costs model tokens: if the controller or user has not allowed it, skip it and record "not run" with the reason; the scripted session in Step 1 is the required verification. Record also `claude mcp list`-style health output if it can be run without changing configuration.
 
-- [ ] **Step 6: Record and clean up.** Write all numbers, messages and what the images looked like into a list for Task 11's findings. Delete `T` (`rm -rf /c/Users/mgiesman/scratch-gcc-mcp`). `git status --short` must be empty (a fix commit, if any, is already made).
+- [ ] **Step 6: Record and clean up.** Write all numbers, messages and what the images looked like into a list for Task 12's findings. Delete `T` (`rm -rf /c/Users/mgiesman/scratch-gcc-mcp`). `git status --short` must be empty (a fix commit, if any, is already made).
 
 ---
 
-### Task 11: Docs, final review, finish the branch
+### Task 12: Docs, final review, finish the branch
 
 - [ ] **Step 1: Run everything.** `cd /c/Users/mgiesman/Documents/Projects/generative-cell-canvas && pnpm install --frozen-lockfile < /dev/null`, `pnpm test < /dev/null`, `pnpm typecheck < /dev/null`, `pnpm --filter @gcc/web build < /dev/null` (the JS size line must equal 1,354.20 kB because no web file changed; then delete `packages/web/dist`), `pnpm --filter @gcc/cli build < /dev/null` and `pnpm --filter @gcc/mcp build < /dev/null` (record both bundle sizes); `git status --short` empty. Record the final counts: core exactly 325, node exactly 64, web exactly 377, cli exactly 76, plus the new mcp count.
 
-- [ ] **Step 2: Write `packages/mcp/README.md`** with: what it is and the five tools (one line each, with the argument names); install and run in the workspace (`pnpm install`, `pnpm --filter @gcc/mcp build`, `node packages/mcp/dist/mcp.js`, the root script `pnpm gcc-mcp` for plain arguments); **how to register it in Claude Code**:
+- [ ] **Step 2: Write `packages/mcp/README.md`** with: what it is and the seven tools (one line each, with the argument names); install and run in the workspace (`pnpm install`, `pnpm --filter @gcc/mcp build`, `node packages/mcp/dist/mcp.js`, the root script `pnpm gcc-mcp` for plain arguments); **how to register it in Claude Code**:
 
 ```
 claude mcp add gcc-canvas --scope user -e GCC_PRESET_DIR=C:\Users\<you>\gcc-presets -- C:\Users\<you>\AppData\Local\nvm\v22.22.3\node.exe C:\Users\<you>\Documents\Projects\generative-cell-canvas\packages\mcp\dist\mcp.js
@@ -2497,13 +2991,13 @@ and the project-scoped `.mcp.json` equivalent:
 }
 ```
 
-(use the verified forms from Task 10 Step 5; explain why the absolute path to `node.exe` is recommended: the host's `PATH` may not contain the Node 22 that nvm selects, and the server needs Node 22.12+; tell the reader to rebuild after pulling, `claude mcp list` / `/mcp` to check it is connected, and that a changed `dist` needs a reconnect); the configuration table (`--preset-dir`, `GCC_PRESET_DIR`, which wins, absolute only, created on first save, unset means saving refused); the tool reference with the real example calls and replies from Task 10; the limits table (the final numbers from `limits.ts` and why); the save rules (file-name sanitising, no overwrite by default, atomic overwrite, only regular files, size limit) with examples of what `../../x` becomes; the stdout rule (protocol only; logs on stderr) for people debugging with a terminal; the error mapping table (kind to heading and example); how the tests work (global-setup build, unit tests on handlers, spawn tests with the SDK client, mutation checks that were run); known limits (rendering blocks the event loop for up to a few seconds, no cancellation, no progress, Skia output is machine-specific, no resources or prompts, no live browser link yet).
+(use the verified forms from Task 11 Step 5; explain why the absolute path to `node.exe` is recommended: the host's `PATH` may not contain the Node 22 that nvm selects, and the server needs Node 22.12+; tell the reader to rebuild after pulling, `claude mcp list` / `/mcp` to check it is connected, and that a changed `dist` needs a reconnect); the configuration table (`--preset-dir`, `GCC_PRESET_DIR`, which wins, absolute only, created on first save, unset means saving refused); the tool reference with the real example calls and replies from Task 11; the limits table (the final numbers from `limits.ts` and why); the save rules (file-name sanitising, no overwrite by default, atomic overwrite, only regular files, size limit) with examples of what `../../x` becomes; the list and load rules (not recursive, 200 files, load refuses names that are not plain safe names, so hand-placed files with other names are neither listed nor loadable) and the round trip example; the stdout rule (protocol only; logs on stderr) for people debugging with a terminal; the error mapping table (kind to heading and example); how the tests work (global-setup build, unit tests on handlers, spawn tests with the SDK client, mutation checks that were run); known limits (rendering blocks the event loop for up to a few seconds, no cancellation, no progress, Skia output is machine-specific, no resources or prompts, no live browser link yet).
 
 - [ ] **Step 3: Update the design doc** `docs/plans/2026-12-02-generative-cell-canvas-design.md`.
-  - Phases list: change the `5b. (NEXT) ...` line to `5b. (DONE <date>, branch phase-5b-mcp; see "Phase 5b decisions (MCP)" and "Phase 5b findings (carry into 5c)") MCP server (gcc-canvas-mcp, stdio, official SDK v2) over @gcc/node: validate_preset, render_preset (PNG image block, optional SVG text), list_shipped_presets, get_formula_reference, save_preset to a configured folder.` and add `5c. (NEXT) Live link: a WebSocket bridge between the MCP server and the open browser tab (show a preset in the browser, read the current preset back), tools added next to the 5b tools.` Leave line 6 ("Later") as is except remove "live chat-to-browser link" from it (it is 5c now).
+  - Phases list: change the `5b. (NEXT) ...` line to `5b. (DONE <date>, branch phase-5b-mcp; see "Phase 5b decisions (MCP)" and "Phase 5b findings (carry into 5c)") MCP server (gcc-canvas-mcp, stdio, official SDK v2) over @gcc/node: validate_preset, render_preset (PNG image block, optional SVG text), list_shipped_presets, get_formula_reference, save_preset to a configured folder, list_saved_presets and load_preset to read saved presets back.` and add `5c. (NEXT) Live link: a WebSocket bridge between the MCP server and the open browser tab (show a preset in the browser, read the current preset back), tools added next to the 5b tools.` Leave line 6 ("Later") as is except remove "live chat-to-browser link" from it (it is 5c now).
   - "Tech stack": the workspaces line becomes `pnpm workspaces: core, node, cli, mcp, web`; add `MCP server (@gcc/mcp): official MCP TypeScript SDK v2 (@modelcontextprotocol/server), stdio transport, bundled by Vite SSR like the CLI.`
   - Add "Phase 5b decisions (MCP)" with the bullets of this plan's "Design decisions made in this plan" (SDK choice and why v2; stdio only; package, bin and bundling with the SDK external; save-folder configuration; save safety; render limits table; tool surface and why no resources or prompts; guide generated from the library; stdout discipline; error mapping; the 5c door; the user decisions of 2026-12-06).
-  - Add "Phase 5b findings (carry into 5c)": installed versions (`@modelcontextprotocol/server`, `@modelcontextprotocol/client`, `zod`), final test counts for every package, bundle size, everything measured in Task 10 (timings, RSS, PNG and SVG sizes at the limits, start-up time, whether the limits changed), the session transcript highlights (tool list, one example reply per tool, how the images looked, the Claude Code result or "not run" with the reason), the messages table of Task 10 Step 3, deviations from this plan (read each task's "As built" notes: SDK external or bundled, `instructions`, `getDefaultEnvironment`, `callTool` shape, protocol version of the raw session), and the known limits and follow-ups: rendering blocks the event loop (a worker thread would let the server answer while rendering, and allow cancellation); the SVG memory budget in the library (5a follow-up) is only approximated here by a cell-layer limit; `safePresetFileName` duplicates the web's `safeFileName` (move into `@gcc/node`); `describeEvalError` still duplicates the web's `describeError`; no `load_preset` or `list_saved_presets` (an agent cannot read back what it saved except by its own memory of the JSON); no resources or prompts; Skia output is machine-specific; the guide in tool descriptions costs tokens on every session (its length is recorded); for 5c: where the bridge plugs in (`createServer`, `source.ts`, `server.ts` registration list), that tool handlers are SDK-free and take plain arguments, that limits are constants in `limits.ts`, and that stdout must stay clean (a WebSocket server must log to stderr and bind to 127.0.0.1 only).
+  - Add "Phase 5b findings (carry into 5c)": installed versions (`@modelcontextprotocol/server`, `@modelcontextprotocol/client`, `zod`), final test counts for every package, bundle size, everything measured in Task 11 (timings, RSS, PNG and SVG sizes at the limits, start-up time, whether the limits changed), the session transcript highlights (tool list, one example reply per tool, how the images looked, the Claude Code result or "not run" with the reason), the messages table of Task 11 Step 3, deviations from this plan (read each task's "As built" notes: SDK external or bundled, `instructions`, `getDefaultEnvironment`, `callTool` shape, protocol version of the raw session), and the known limits and follow-ups: rendering blocks the event loop (a worker thread would let the server answer while rendering, and allow cancellation); the SVG memory budget in the library (5a follow-up) is only approximated here by a cell-layer limit; `safePresetFileName` duplicates the web's `safeFileName` (move into `@gcc/node`); `describeEvalError` still duplicates the web's `describeError`; `load_preset` refuses names that are not plain safe names, so presets put into the folder by hand under other names (spaces, accents, over 60 characters) are neither listed nor loadable; no way to delete or rename a saved preset from the tools; no resources or prompts; Skia output is machine-specific; the guide in tool descriptions costs tokens on every session (its length is recorded); for 5c: where the bridge plugs in (`createServer`, `source.ts`, `server.ts` registration list), that tool handlers are SDK-free and take plain arguments, that limits are constants in `limits.ts`, and that stdout must stay clean (a WebSocket server must log to stderr and bind to 127.0.0.1 only).
 
 - [ ] **Step 4: Commit**
 
@@ -2513,27 +3007,28 @@ git add packages/mcp/README.md docs
 git commit -m "docs: record Phase 5b decisions and findings, add the MCP README"
 ```
 
-- [ ] **Step 5: Final whole-branch review** (done by the controller, not by the implementer) against this plan and the design doc; reviewers must not leave probe, scratch or temp files and `git status --short` must be clean. Check in particular: no file in `packages/core`, `packages/node`, `packages/cli` or `packages/web` changed (`git diff master --stat`); no `console.log`, `console.info`, `process.stdout` or `process.exit` in `packages/mcp/src` except the two documented places (`mcp.ts` rebinding and crash handlers; `main.ts` help and version); handlers import no SDK module; every limit message names the limit and the remedy; `save_preset` cannot write outside the folder (read `save.ts` and `safeName.ts` once more with hostile inputs in mind: Windows alternate data streams `name:stream`, trailing dots and spaces, device names, very long names, case-insensitive collisions `A.gcc.json` versus `a.gcc.json` which on Windows count as the same file and are caught by `lstat`/`wx`); the exact tool list in the integration test matches `server.ts`; the `forSdk` cast hides no real type problem; the tool descriptions match the code (defaults and limits are interpolated from `limits.ts`, not typed twice); the README's registration commands were really run (Task 10 Step 5) or are labelled as untested; docs match the code. Fix findings with tests first, then finish the branch (merge, PR or keep) per the project workflow.
+- [ ] **Step 5: Final whole-branch review** (done by the controller, not by the implementer) against this plan and the design doc; reviewers must not leave probe, scratch or temp files and `git status --short` must be clean. Check in particular: no file in `packages/core`, `packages/node`, `packages/cli` or `packages/web` changed (`git diff master --stat`); no `console.log`, `console.info`, `process.stdout` or `process.exit` in `packages/mcp/src` except the two documented places (`mcp.ts` rebinding and crash handlers; `main.ts` help and version); handlers import no SDK module; every limit message names the limit and the remedy; `save_preset` cannot write outside the folder (read `save.ts` and `safeName.ts` once more with hostile inputs in mind: Windows alternate data streams `name:stream`, trailing dots and spaces, device names, very long names, case-insensitive collisions `A.gcc.json` versus `a.gcc.json` which on Windows count as the same file and are caught by `lstat`/`wx`); the exact tool list in the integration test matches `server.ts`; the `forSdk` cast hides no real type problem; the tool descriptions match the code (defaults and limits are interpolated from `limits.ts`, not typed twice); the README's registration commands were really run (Task 11 Step 5) or are labelled as untested; docs match the code. Fix findings with tests first, then finish the branch (merge, PR or keep) per the project workflow.
 
 ---
 
 ## Self-review (against the Phase 5b scope)
 
-- **(1) `validate_preset` and `render_preset`; PNG as an image block, optional SVG as text; preset JSON or shipped name; width, transparent, seed:** Task 3 (`source.ts`: object or string JSON or shipped name), Task 5 (`handleValidate`), Task 6 (`handleRender`: image block, text summary, SVG as a third text block when `svg: true`, width/transparent/seed, partial success when only the SVG is refused), Task 8 (schemas and descriptions), Task 9 (over stdio).
-- **(2) List shipped presets and the formula reference (functions, variables, constants, properties, shapes):** Task 5 (`handleListShipped` with optional full JSON, `handleReference` with five topics from `formulaReference()`), Task 8 registration, Task 9 tests.
-- **(3) Save a preset to a configured folder:** Task 2 (`--preset-dir` / `GCC_PRESET_DIR`, absolute only, unset means refused), Task 4 (safe names), Task 7 (`handleSave`: validation, size limit, `wx`, atomic overwrite, regular files only, containment check, hostile-input tests, mutation checks), Task 9 (over stdio, env versus argument).
+- **(1) `validate_preset` and `render_preset`; PNG as an image block, optional SVG as text; preset JSON or shipped name; width, transparent, seed:** Task 3 (`source.ts`: object or string JSON or shipped name), Task 5 (`handleValidate`), Task 6 (`handleRender`: image block, text summary, SVG as a third text block when `svg: true`, width/transparent/seed, partial success when only the SVG is refused), Task 9 (schemas and descriptions), Task 10 (over stdio).
+- **(2) List shipped presets and the formula reference (functions, variables, constants, properties, shapes):** Task 5 (`handleListShipped` with optional full JSON, `handleReference` with five topics from `formulaReference()`), Task 9 registration, Task 10 tests.
+- **(4) Added by the user 2026-12-06: `list_saved_presets` and `load_preset`:** design bullet "Reading back what was saved", Task 2 (the two listing constants are added in Task 8 Step 1, next to the other limits), Task 8 (`handleListSaved`, `handleLoad`: unset folder is an error, not recursive, sorted, 200-file and 100,000-byte inspection caps, regular files only, size cap, load refuses names that are not already plain safe names, hostile-path tests including a real secret file outside the folder, five mutation checks), Task 9 (registration, descriptions that say whether a folder is configured, the instructions string), Task 10 (tool list pinned at seven, round trip over stdio, hostile names over stdio), Task 12 (README and design doc).
+- **(3) Save a preset to a configured folder:** Task 2 (`--preset-dir` / `GCC_PRESET_DIR`, absolute only, unset means refused), Task 4 (safe names), Task 7 (`handleSave`: validation, size limit, `wx`, atomic overwrite, regular files only, containment check, hostile-input tests, mutation checks), Task 10 (over stdio, env versus argument).
 - **SDK choice and zod compatibility:** "Verified while writing" and "Design decisions" (v2 packages because 1.x is the maintenance line; `zod ^4.2.0` versus the repo's 4.6.7; gate in Task 1; fallback files named).
-- **Stdio only, package location, bundling:** decisions; Task 1 (config, shebang from entry, SDK and canvas external, fallbacks), Task 9 (bundle assertions).
-- **Render limits and risk checks, blocked requests as `isError`:** decisions table; Task 2 (`limits.ts`), Task 6 (checks before and after rendering; core's risk checks still run in the library), Task 10 Step 2 (measure and adjust).
-- **stdout discipline:** decision; Task 8 (rebinding, hygiene test), Task 9 (raw-session test plus mutation checks), Task 10 Step 4.
-- **Error mapping and tool descriptions that teach formulas (no comparison operators):** Task 3 (`failureResult`), Task 5 (`buildFormulaGuide` generated from the library, skeleton validated by a test), Task 8 (descriptions), Task 9 (`/no comparison/` asserted in `tools/list`).
-- **Structured content plus text; resources and prompts decided (none, YAGNI):** decisions; handlers return both; output schemas validated by the SDK at run time (Task 9 would fail on a mismatch).
-- **Registering with Claude Code (`claude mcp add`, `.mcp.json`) and real end-to-end verification:** Task 10 (scripted JSON-RPC session with images viewed, limits measured, edge cases, optional one-shot `claude -p` run with a throwaway config), Task 11 Step 2 (README commands).
+- **Stdio only, package location, bundling:** decisions; Task 1 (config, shebang from entry, SDK and canvas external, fallbacks), Task 10 (bundle assertions).
+- **Render limits and risk checks, blocked requests as `isError`:** decisions table; Task 2 (`limits.ts`), Task 6 (checks before and after rendering; core's risk checks still run in the library), Task 11 Step 2 (measure and adjust).
+- **stdout discipline:** decision; Task 9 (rebinding, hygiene test), Task 10 (raw-session test plus mutation checks), Task 11 Step 4.
+- **Error mapping and tool descriptions that teach formulas (no comparison operators):** Task 3 (`failureResult`), Task 5 (`buildFormulaGuide` generated from the library, skeleton validated by a test), Task 9 (descriptions), Task 10 (`/no comparison/` asserted in `tools/list`).
+- **Structured content plus text; resources and prompts decided (none, YAGNI):** decisions; handlers return both; output schemas validated by the SDK at run time (Task 10 would fail on a mismatch).
+- **Registering with Claude Code (`claude mcp add`, `.mcp.json`) and real end-to-end verification:** Task 11 (scripted JSON-RPC session with images viewed, limits measured, edge cases, optional one-shot `claude -p` run with a throwaway config), Task 12 Step 2 (README commands).
 - **Tests:** unit tests per handler (pure functions), spawn integration tests with the SDK client over stdio against the built bundle, a raw JSON-RPC test, mutation checks named for the places a test could pass silently (traversal, overwrite, caps, stdout, save folder wiring); existing counts 325 / 64 / 377 / 76 asserted in Tasks 1, 9 and 11.
-- **Docs and finish:** Task 11 (README, design doc "Phase 5b decisions" and "Phase 5b findings", Phases list 5b done and 5c next, commit, review and finish text for the controller).
-- **Placeholder scan:** every code step has complete code or an exact edit; commands have expected results. Judgment calls left to the implementer are named with the rule: the guide length (shorten to names if over 3500 characters), the limit values (measured in Task 10 with a test-first rule), the SDK option names that were not confirmed from the docs (`instructions`, `getDefaultEnvironment`, `callTool` shape, `z.looseObject`; each has a stated fallback), the `render.test.ts` helper cleanup (spelled out in Task 6), the non-finite test formula, and the SDK's wording in input-validation messages (fix the test pattern, not the product).
-- **Type consistency:** `ToolResult`, `TextBlock`, `ImageBlock` (Task 3) are what every handler returns and what `forSdk` hands to the SDK. `PresetSourceArgs` (Task 3) is extended by `RenderArgs` and `SaveArgs` and used as-is by `handleValidate`; `presetSourceShape` (Task 3) is spread into the `inputSchema` of the three preset-taking tools (Task 8). `Config.presetDir` (Task 2) is `SaveDeps.presetDir` (Task 7). `REFERENCE_TOPICS` (Task 5) is the `z.enum` in Task 8. The structured output keys in each handler (`valid`, `errors`, `warnings`; `name`, `width`, `height`, `bytes`, `seed`, `transparent`, `svgIncluded`, `warnings`; `presets[].slug...json`; `saved`, `name`, `fileName`, `requestedName`, `path`, `bytes`, `overwritten`) equal the `outputSchema` of the same tool in Task 8 (`handleValidate` also returns `name`, `grid`, `layers`, `sliders` only when valid, matching the optional fields). Constants named in tests (`MCP_DEFAULT_WIDTH`, `MCP_MAX_WIDTH`, `MCP_MAX_PIXELS`, `MCP_MAX_PNG_BYTES`, `MCP_MAX_CELL_LAYERS`, `MCP_MAX_SVG_CELL_LAYERS`, `MCP_MAX_SVG_CHARS`, `MCP_MAX_PRESET_CHARS`, `MAX_FILE_NAME_CHARS`) are all defined in `limits.ts` (Task 2).
-- **Known risks to watch while implementing:** the v2 SDK is new and its docs are partly thin (Task 1 is the gate); Rolldown honouring `rollupOptions.external` together with `ssr.noExternal: true` (fallbacks given); two zod copies (ours bundled, the SDK's external) agreeing through the Standard Schema interface (the `tools/list` description test would show a problem); the `serveStdio` start-up handshake with a raw `initialize` (the raw session test records the version it accepts); the process not exiting when stdin closes (a test); Windows file-system behaviour for the atomic overwrite (`rename` over a file another program has open fails with a readable error, covered by the io mapping); memory and time at the limits (measured in Task 10).
+- **Docs and finish:** Task 12 (README, design doc "Phase 5b decisions" and "Phase 5b findings", Phases list 5b done and 5c next, commit, review and finish text for the controller).
+- **Placeholder scan:** every code step has complete code or an exact edit; commands have expected results. Judgment calls left to the implementer are named with the rule: the guide length (shorten to names if over 3500 characters), the limit values (measured in Task 11 with a test-first rule), the SDK option names that were not confirmed from the docs (`instructions`, `getDefaultEnvironment`, `callTool` shape, `z.looseObject`; each has a stated fallback), the `render.test.ts` helper cleanup (spelled out in Task 6), the non-finite test formula, and the SDK's wording in input-validation messages (fix the test pattern, not the product).
+- **Type consistency:** `ToolResult`, `TextBlock`, `ImageBlock` (Task 3) are what every handler returns and what `forSdk` hands to the SDK. `PresetSourceArgs` (Task 3) is extended by `RenderArgs` and `SaveArgs` and used as-is by `handleValidate`; `presetSourceShape` (Task 3) is spread into the `inputSchema` of the three preset-taking tools (Task 9). `Config.presetDir` (Task 2) is `SaveDeps.presetDir` (Task 7), which `handleListSaved` and `handleLoad` (Task 8) take as well; the structured keys of those two (`folder`, `presets[]` with `fileName`, `bytes`, `valid`, `name`, `grid`, `layers`, `sliders`, `error`, `note`, `truncated`; `fileName`, `path`, `name`, `bytes`, `json`) equal their `outputSchema` in Task 9, and `NO_FOLDER_MESSAGE` (Task 8) is the read-side twin of `SAVE_DISABLED_MESSAGE` (Task 7). `REFERENCE_TOPICS` (Task 5) is the `z.enum` in Task 9. The structured output keys in each handler (`valid`, `errors`, `warnings`; `name`, `width`, `height`, `bytes`, `seed`, `transparent`, `svgIncluded`, `warnings`; `presets[].slug...json`; `saved`, `name`, `fileName`, `requestedName`, `path`, `bytes`, `overwritten`) equal the `outputSchema` of the same tool in Task 9 (`handleValidate` also returns `name`, `grid`, `layers`, `sliders` only when valid, matching the optional fields). Constants named in tests (`MCP_DEFAULT_WIDTH`, `MCP_MAX_WIDTH`, `MCP_MAX_PIXELS`, `MCP_MAX_PNG_BYTES`, `MCP_MAX_CELL_LAYERS`, `MCP_MAX_SVG_CELL_LAYERS`, `MCP_MAX_SVG_CHARS`, `MCP_MAX_PRESET_CHARS`, `MAX_FILE_NAME_CHARS`) are all defined in `limits.ts` (Task 2).
+- **Known risks to watch while implementing:** the v2 SDK is new and its docs are partly thin (Task 1 is the gate); Rolldown honouring `rollupOptions.external` together with `ssr.noExternal: true` (fallbacks given); two zod copies (ours bundled, the SDK's external) agreeing through the Standard Schema interface (the `tools/list` description test would show a problem); the `serveStdio` start-up handshake with a raw `initialize` (the raw session test records the version it accepts); the process not exiting when stdin closes (a test); Windows file-system behaviour for the atomic overwrite (`rename` over a file another program has open fails with a readable error, covered by the io mapping); memory and time at the limits (measured in Task 11).
 
 ---
 
@@ -2541,7 +3036,7 @@ git commit -m "docs: record Phase 5b decisions and findings, add the MCP README"
 
 5c is the live link between the chat agent and the open browser tab: a WebSocket bridge so that an agent can show a preset in the running web app and read back what the user is looking at, instead of working only with files and images. Nothing in 5b implements it; 5b only keeps the door open:
 
-- **Where it plugs in.** `createServer(config)` in `server.ts` is the single place a bridge dependency is passed (for example `createServer(config, { bridge })`), and its factory shape is what `serveStdio` wants, so a WebSocket listener's lifetime can follow the server instance. New tools are registered next to the existing five; handlers stay SDK-free functions that take plain arguments plus `deps`, so a bridge-backed tool is tested the same way (fake bridge, no browser).
-- **Naming.** The five 5b tools are stateless verbs on a preset (`validate_preset`, `render_preset`, ...). 5c tools are about the live session and should be named for that (for example `get_browser_preset`, `show_in_browser`) rather than overloading these.
+- **Where it plugs in.** `createServer(config)` in `server.ts` is the single place a bridge dependency is passed (for example `createServer(config, { bridge })`), and its factory shape is what `serveStdio` wants, so a WebSocket listener's lifetime can follow the server instance. New tools are registered next to the existing seven; handlers stay SDK-free functions that take plain arguments plus `deps`, so a bridge-backed tool is tested the same way (fake bridge, no browser).
+- **Naming.** The seven 5b tools are stateless verbs on a preset or on the preset folder (`validate_preset`, `render_preset`, ...). 5c tools are about the live session and should be named for that (for example `get_browser_preset`, `show_in_browser`) rather than overloading these.
 - **One place to resolve a preset.** `source.ts` is where `preset` or `shipped` becomes a `Preset`; 5c adds a third source there (the preset currently open in the browser), and `validate_preset`, `render_preset` and `save_preset` all get it without further change (render would then match what the user sees, using the same library).
 - **Constraints 5c must respect.** Standard output stays protocol-only (the bridge logs to stderr); bind to `127.0.0.1` only and authenticate the page (a random token in the URL the agent opens, checked on the socket) because any local web page could otherwise reach a loopback socket; the web app gains a small client in `packages/web` (the first change to the web package since 4b, with its own tests); the stdio server and the WebSocket listener share one process, so rendering must stop blocking the event loop (the worker-thread follow-up in the 5b findings) before a live link is pleasant.
