@@ -5,9 +5,12 @@ import { parsePresetText } from "@gcc/node";
 import { makePreset } from "@gcc/node/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MCP_MAX_LISTED_FILES, MCP_MAX_LIST_INSPECT_BYTES, MCP_MAX_PRESET_CHARS } from "../limits";
-import { makeTempDir } from "../testing/helpers";
+import { canLink, makeTempDir } from "../testing/helpers";
 import { handleSave } from "./save";
 import { handleListSaved, handleLoad } from "./saved";
+
+const fileLinks = await canLink("file");
+const junctions = await canLink("junction");
 
 const text = (r: { content: Array<{ type: string; text?: string }> }) => r.content.map((c) => c.text ?? "").join("\n");
 type Entry = { fileName: string; bytes: number; valid?: boolean; name?: string; grid?: { kind: string; cols: number; rows: number }; layers?: number; sliders?: number; error?: string; note?: string };
@@ -73,13 +76,42 @@ describe("saved presets", () => {
       await writeFile(join(dir, ".good.gcc.json.1a2b3c4d.tmp"), "x");
       await writeFile(join(dir, ".hidden.json"), serializePreset(makePreset()));
       await writeFile(join(dir, "has space.json"), serializePreset(makePreset()));
-      try {
-        await symlink(join(dir, "good.gcc.json"), join(dir, "link.gcc.json"));
-      } catch {
-        // symlinks not permitted here: the rest of the test still runs
-      }
       const r = await handleListSaved({}, { presetDir: dir });
       expect(entries(r).map((e) => e.fileName)).toEqual(["good.gcc.json"]);
+    });
+
+    it.skipIf(!fileLinks)("does not list a file symlink", async () => {
+      await put("good.gcc.json");
+      await symlink(join(dir, "good.gcc.json"), join(dir, "link.gcc.json"));
+      expect(entries(await handleListSaved({}, { presetDir: dir })).map((e) => e.fileName)).toEqual(["good.gcc.json"]);
+    });
+
+    it.skipIf(!junctions)("does not list a directory junction named like a preset", async () => {
+      await put("good.gcc.json");
+      const other = join(root, "other");
+      await mkdir(other);
+      await writeFile(join(other, "inner.gcc.json"), serializePreset(makePreset()));
+      await symlink(other, join(dir, "jd.gcc.json"), "junction");
+      expect(entries(await handleListSaved({}, { presetDir: dir })).map((e) => e.fileName)).toEqual(["good.gcc.json"]);
+    });
+
+    it("lists exactly what load_preset can load: device names and over-long names are not listed, odd safe names are", async () => {
+      for (const f of ["CON.json", "nul.json", "com1.v2.json"]) await put(f);
+      for (const f of ["a..json", "x.gcc.json.gcc.json", "p".repeat(100) + ".json"]) await put(f, makePreset());
+      const listed = entries(await handleListSaved({}, { presetDir: dir })).map((e) => e.fileName);
+      expect(listed.sort()).toEqual(["a..json", "p".repeat(100) + ".json", "x.gcc.json.gcc.json"].sort());
+      for (const fileName of listed) {
+        const r = await handleLoad({ fileName }, { presetDir: dir });
+        expect(r.isError, fileName).toBeUndefined();
+        expect(r.structuredContent, fileName).toMatchObject({ fileName });
+      }
+    });
+
+    it("does not put the start of a non-JSON file into the listing", async () => {
+      await writeFile(join(dir, "passwd.json"), "root:x:0:0:root:/root:/bin/bash");
+      const r = await handleListSaved({}, { presetDir: dir });
+      expect(JSON.stringify(r)).not.toContain("root:x");
+      expect(entries(r)[0]).toMatchObject({ fileName: "passwd.json", valid: false, error: "not valid JSON" });
     });
 
     it("lists an invalid file as invalid, with the first problem, and does not fail", async () => {
@@ -166,20 +198,65 @@ describe("saved presets", () => {
       expect((await handleLoad({ fileName: "missing" }, { presetDir: join(root, "no-such-folder") })).isError).toBe(true);
     });
 
-    it("refuses a folder and a link as not regular files", async () => {
+    it("refuses a folder as not a regular file, also when named x.gcc.json", async () => {
       await mkdir(join(dir, "folder.gcc.json"));
-      const folder = await handleLoad({ fileName: "folder" }, { presetDir: dir });
-      expect(folder.isError).toBe(true);
-      expect(text(folder)).toContain("not a regular file");
-      await put("target.gcc.json");
-      try {
-        await symlink(join(dir, "target.gcc.json"), join(dir, "link.gcc.json"));
-      } catch {
-        return; // symlinks not permitted here
+      await mkdir(join(dir, "x.gcc.json"));
+      for (const fileName of ["folder", "x.gcc.json", "x"]) {
+        const folder = await handleLoad({ fileName }, { presetDir: dir });
+        expect(folder.isError, fileName).toBe(true);
+        expect(text(folder), fileName).toContain("not a regular file");
       }
+    });
+
+    it.skipIf(!fileLinks)("refuses a file symlink as not a regular file", async () => {
+      await put("target.gcc.json");
+      await symlink(join(dir, "target.gcc.json"), join(dir, "link.gcc.json"));
       const link = await handleLoad({ fileName: "link" }, { presetDir: dir });
       expect(link.isError).toBe(true);
       expect(text(link)).toContain("not a regular file");
+    });
+
+    it.skipIf(!junctions)("refuses a directory junction as not a regular file", async () => {
+      const other = join(root, "other");
+      await mkdir(other);
+      await symlink(other, join(dir, "jd.gcc.json"), "junction");
+      for (const fileName of ["jd", "jd.gcc.json"]) {
+        const r = await handleLoad({ fileName }, { presetDir: dir });
+        expect(r.isError, fileName).toBe(true);
+        expect(text(r), fileName).toContain("not a regular file");
+      }
+    });
+
+    it("loads every name save_preset can create, and the same names list_saved_presets shows", async () => {
+      for (const fileName of ["x.gcc.json.gcc.json", "x.json", "a..json"]) {
+        const saved = await handleSave({ preset: JSON.parse(serializePreset(makePreset({ name: "N" }))) as Record<string, unknown>, fileName }, { presetDir: dir });
+        const made = (saved.structuredContent as { fileName: string }).fileName;
+        expect(made, fileName).toBeTruthy();
+        expect(entries(await handleListSaved({}, { presetDir: dir })).map((e) => e.fileName), fileName).toContain(made);
+        const r = await handleLoad({ fileName: made }, { presetDir: dir });
+        expect(r.isError, made).toBeUndefined();
+        expect(r.structuredContent, made).toMatchObject({ fileName: made });
+      }
+      const odd = await handleSave({ preset: JSON.parse(serializePreset(makePreset())) as Record<string, unknown>, fileName: "日本語" }, { presetDir: dir });
+      const oddName = (odd.structuredContent as { fileName: string }).fileName;
+      expect((await handleLoad({ fileName: oddName }, { presetDir: dir })).isError).toBeUndefined();
+    });
+
+    it("does not load device names or over-long names even if the file is there", async () => {
+      for (const f of ["CON.json", "nul.json", "x".repeat(300) + ".json"]) {
+        await put(f).catch(() => undefined);
+        const r = await handleLoad({ fileName: f }, { presetDir: dir });
+        expect(r.isError, f).toBe(true);
+        expect(text(r), f).toContain("not a plain preset file name");
+      }
+    });
+
+    it("does not put the start of a non-JSON file into the error", async () => {
+      await writeFile(join(dir, "passwd.json"), "root:x:0:0:root:/root:/bin/bash");
+      const r = await handleLoad({ fileName: "passwd" }, { presetDir: dir });
+      expect(r.isError).toBe(true);
+      expect(JSON.stringify(r)).not.toContain("root:x");
+      expect(text(r)).toContain("not valid JSON");
     });
 
     it("reports an invalid file or one with a bad formula as an error with the reasons", async () => {

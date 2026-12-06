@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,26 @@ export const MCP_PATH = fileURLToPath(new URL("../../dist/mcp.js", import.meta.u
 
 export async function makeTempDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), "gcc-mcp-"));
+}
+
+/**
+ * Whether this machine lets the tests create a link of that kind: "file" is a file symlink (needs a privilege on
+ * Windows), "junction" a directory junction (needs none on Windows; a plain directory symlink elsewhere). Used with
+ * `it.skipIf(!ok)` so a skipped link test shows up as skipped instead of passing silently.
+ */
+export async function canLink(kind: "file" | "junction"): Promise<boolean> {
+  const dir = await makeTempDir();
+  try {
+    await mkdir(join(dir, "target"));
+    await writeFile(join(dir, "file.txt"), "x");
+    if (kind === "junction") await symlink(join(dir, "target"), join(dir, "link"), "junction");
+    else await symlink(join(dir, "file.txt"), join(dir, "link"));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 export interface Connected {

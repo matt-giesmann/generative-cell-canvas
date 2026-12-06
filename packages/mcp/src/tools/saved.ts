@@ -4,14 +4,17 @@ import { serializePreset } from "@gcc/core";
 import { describeFsError, failure, parsePresetText, validatePreset } from "@gcc/node";
 import { MCP_MAX_LIST_INSPECT_BYTES, MCP_MAX_LISTED_FILES, MCP_MAX_PRESET_CHARS } from "../limits";
 import { errorResult, failureResult, textResult, type ToolResult } from "../results";
-import { safePresetFileName } from "../safeName";
+import { isPlainPresetFileName } from "../safeName";
 import type { SaveDeps } from "./save";
 
 export const NO_FOLDER_MESSAGE =
   "No preset folder is configured on this server, so there is nothing to list or load. The person running the server enables it by starting it with --preset-dir <absolute folder> or by setting the GCC_PRESET_DIR environment variable, then restarting the server.";
 
-/** The names save_preset produces (and a plain .json): no leading dot (temp files) or dash, only safe characters. */
-const LISTABLE = /^[A-Za-z0-9_][A-Za-z0-9._-]*\.json$/i;
+/**
+ * A JSON.parse message quotes the first characters of the file, which would hand the start of an arbitrary file to
+ * the caller; keep the kind of problem and drop the quoted text.
+ */
+const noFileContent = (message: string) => (/^not valid JSON/.test(message) ? "not valid JSON" : message);
 
 const n = (value: number) => value.toLocaleString("en-US");
 const internal = (err: unknown) => errorResult(`Internal error: ${err instanceof Error ? err.message : String(err)}`);
@@ -60,7 +63,7 @@ export async function handleListSaved(_args: Record<string, never>, deps: SaveDe
       }
       return failureResult(failure("io", `cannot read the preset folder '${dir}': ${describeFsError(err)}`));
     }
-    const candidates = names.filter((f) => LISTABLE.test(f)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const candidates = names.filter(isPlainPresetFileName).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     const presets: Entry[] = [];
     let truncated = false;
     for (const fileName of candidates) {
@@ -88,7 +91,7 @@ export async function handleListSaved(_args: Record<string, never>, deps: SaveDe
       }
       const parsed = parsePresetText(content);
       if (!parsed.ok) {
-        presets.push({ fileName, bytes: info.size, valid: false, error: parsed.errors[0] });
+        presets.push({ fileName, bytes: info.size, valid: false, error: noFileContent(parsed.errors[0]) });
         continue;
       }
       const p = parsed.preset;
@@ -126,14 +129,16 @@ export async function handleLoad(args: LoadArgs, deps: SaveDeps): Promise<ToolRe
     if (deps.presetDir === undefined) return errorResult(NO_FOLDER_MESSAGE);
     const dir = resolve(deps.presetDir);
     const given = (args.fileName ?? "").trim();
-    const m = /^(.*?)(\.gcc\.json|\.json)?$/is.exec(given)!;
-    const stem = m[1];
-    const ext = m[2]?.toLowerCase();
-    if (stem === "" || safePresetFileName(stem) !== `${stem}.gcc.json`) {
-      const fixed = given === "" ? "" : ` (save_preset would turn it into '${safePresetFileName(given)}')`;
-      return errorResult(`'${given}' is not a plain preset file name${fixed}. Use a name from list_saved_presets; no folders or special characters.`);
+    // The typed name must itself be plain (no trailing dot or space); the file name(s) it can stand for must pass
+    // the SAME rule list_saved_presets uses. A name ending in .json is taken exactly (also with the extension in
+    // lower case, so DOTS.GCC.JSON finds dots.gcc.json); otherwise .gcc.json and .json are tried. A name is never
+    // sanitised into a different file.
+    const hasExt = /\.json$/i.test(given);
+    const lowered = given.replace(/(\.gcc)?\.json$/i, (ext) => ext.toLowerCase());
+    const candidates = hasExt ? [...new Set([lowered, given])] : [`${given}.gcc.json`, `${given}.json`];
+    if (given === "" || /[.\s]$/.test(given) || !candidates.every(isPlainPresetFileName)) {
+      return errorResult(`'${given}' is not a plain preset file name. Use a name from list_saved_presets: letters, digits, '.', '_' and '-' only, no folders, no device names such as CON or NUL.`);
     }
-    const candidates = ext === ".gcc.json" ? [`${stem}.gcc.json`] : ext === ".json" ? [`${stem}.json`] : [`${stem}.gcc.json`, `${stem}.json`];
     for (const fileName of candidates) {
       const target = join(dir, fileName);
       if (dirname(resolve(target)) !== dir) return errorResult("Internal error: the file name resolved outside the preset folder; nothing was read."); // defence in depth
@@ -159,7 +164,7 @@ export async function handleLoad(args: LoadArgs, deps: SaveDeps): Promise<ToolRe
         return failureResult(failure("limit", `'${fileName}' is ${n(content.length)} characters; the limit here is ${n(MCP_MAX_PRESET_CHARS)}`));
       }
       const parsed = parsePresetText(content);
-      if (!parsed.ok) return failureResult(failure(parsed.kind, ...parsed.errors.map((e) => `${fileName}: ${e}`)));
+      if (!parsed.ok) return failureResult(failure(parsed.kind, ...parsed.errors.map((e) => `${fileName}: ${noFileContent(e)}`)));
       const checked = validatePreset(parsed.preset);
       if (!checked.ok) return failureResult(failure(checked.kind, ...checked.errors.map((e) => `${fileName}: ${e}`)));
       const json = serializePreset(parsed.preset);
