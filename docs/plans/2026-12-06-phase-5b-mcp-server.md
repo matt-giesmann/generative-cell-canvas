@@ -984,6 +984,8 @@ export function safePresetFileName(name: string | undefined, fallback = "preset"
 
 - [ ] **Step 4: Commit** (`git add packages/mcp`): `feat(mcp): safe preset file names`.
 
+**As built (Task 4).** Implemented exactly as written; the 7 tests failed first (missing module), then passed. Mutation check: allowing `/` and `\` through the character-class replacement made "never lets a path through" and "falls back when nothing usable is left" fail; restored, 7 pass.
+
 ---
 
 ### Task 5: The formula guide, `validate_preset`, `list_shipped_presets`, `get_formula_reference` handlers
