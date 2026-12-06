@@ -118,7 +118,9 @@ async function writeOutput(target: string, shown: string, data: Uint8Array, forc
   try {
     await mkdir(dirname(target), { recursive: true });
   } catch (err) {
-    return failure("io", `cannot write '${shown}': ${describeFsError(err)}`);
+    // mkdir reports EEXIST when a path component is a file (Windows); say what is wrong.
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    return failure("io", `cannot write '${shown}': ${code === "EEXIST" ? describeFsError({ code: "ENOTDIR" }) : describeFsError(err)}`);
   }
   try {
     await writeFile(target, data, { flag: force ? "w" : "wx" });
@@ -204,7 +206,7 @@ async function renderBatch(args: RenderArgs, jobs: Job[], io: Io): Promise<numbe
   }
   const failedCount = jobs.length - rendered;
   await io.stdout.write(
-    `Rendered ${rendered} of ${jobs.length} files${failedCount > 0 ? ` (${failedCount} failed)` : ""} into ${outDir}\n`
+    `Rendered ${rendered} of ${jobs.length} files${failedCount > 0 ? ` (${failedCount} failed)` : ""} into ${dirname(join(outDir, "x"))}\n`
   );
   return failedCount > 0 ? 1 : 0;
 }

@@ -99,6 +99,23 @@ describe("render --out-dir", () => {
     await expect(readdir(out)).rejects.toThrow();
   });
 
+  it("shows the output directory in the summary with the same separators as the ok lines", async () => {
+    await put("in/a.json");
+    const out = join(dir, "dist");
+    const t = createTestIo();
+    expect(await run(["render", join(dir, "in"), "--out-dir", out.replaceAll("\\", "/"), "--width", "64"], t.io)).toBe(0);
+    expect(t.stdoutText()).toContain(`Rendered 1 of 1 files into ${out}
+`);
+  });
+
+  it("says a part of the output path is a file, not just \"already exists\"", async () => {
+    const a = await put("a.json");
+    const blocker = await put("afile.txt", "x");
+    const t = createTestIo();
+    expect(await run(["render", a, "-o", join(blocker, "out.png")], t.io)).toBe(1);
+    expect(t.stderr()).toContain("a part of the path is not a directory");
+  });
+
   it("fails for a directory without preset files", async () => {
     await mkdir(join(dir, "empty"));
     const t = createTestIo();
