@@ -10,7 +10,8 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "dev": "pnpm --filter @gcc/web dev",
-    "gcc": "node packages/cli/dist/cli.js"
+    "gcc": "node packages/cli/dist/cli.js",
+    "gcc-mcp": "node packages/mcp/dist/mcp.js"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

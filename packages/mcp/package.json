@@ -1,0 +1,32 @@
+{
+  "name": "@gcc/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server for Generative Cell Canvas: validate and render presets, list the shipped presets and the formula reference, save presets to a folder.",
+  "type": "module",
+  "bin": {
+    "gcc-canvas-mcp": "dist/mcp.js"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "vite build --config vite.build.config.ts",
+    "dev": "vite build --config vite.build.config.ts --watch",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@gcc/core": "workspace:*",
+    "@gcc/node": "workspace:*",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@napi-rs/canvas": "^1.2.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@types/node": "^22.20.7",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
