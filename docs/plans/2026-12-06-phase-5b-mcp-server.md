@@ -1374,6 +1374,8 @@ export function handleReference(args: ReferenceArgs): ToolResult {
 
 - [ ] **Step 5: Commit** (`git add packages/mcp`): `feat(mcp): formula guide and the validate, list and reference handlers`.
 
+**As built (Task 5).** Implemented as written; the 4 test files failed first (modules missing), then 18 tests passed (guide 4, validate 7, list 2, reference 5); the guide stayed under the 3500-character limit with full signatures (no shortening). Two type-only fixes: in `reference.ts` `topics` is annotated `Array<Exclude<ReferenceTopic, "all">>` (as the plan anticipated), and the `text` helper in `reference.test.ts` takes `{ type: string; text?: string }` blocks (as in the other tests) so `ToolResult` is assignable. No behaviour changes.
+
 ---
 
 ### Task 6: The `render_preset` handler
