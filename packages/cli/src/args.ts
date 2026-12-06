@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { PRESET_LIMITS } from "@gcc/core";
-import { MAX_RENDER_WIDTH, MIN_RENDER_WIDTH } from "@gcc/node";
+import { checkSeed, MAX_RENDER_WIDTH, MAX_SEED, MIN_RENDER_WIDTH, MIN_SEED } from "@gcc/node";
 
 export type CommandName = "render" | "validate" | "list";
 const COMMANDS: readonly CommandName[] = ["render", "validate", "list"];
@@ -52,6 +52,7 @@ function parseSeed(text: string): Parsed<number> {
   const t = text.trim();
   const n = Number(t);
   if (!NUMBER.test(t) || !Number.isFinite(n)) return { ok: false, message: `--seed must be a number (got '${text}')` };
+  if (checkSeed(n)) return { ok: false, message: `--seed must be a whole number from ${MIN_SEED} to ${MAX_SEED} (got ${text})` };
   return { ok: true, value: n };
 }
 
@@ -161,6 +162,17 @@ function parseList(args: string[]): ParsedArgs {
   return { kind: "list", topic, json: values.json === true };
 }
 
+/**
+ * One line from Node's parseArgs message. For `--seed -5` Node gives three lines: "Option '--seed' argument is
+ * ambiguous.", "Did you forget to specify the option argument for '--seed'?" and "To specify an option argument
+ * starting with a dash use '--seed=-XYZ'."; that is replaced by one shorter line with the same advice.
+ */
+function cleanParseMessage(message: string): string {
+  const ambiguous = /^Option '(--?[\w-]+)' argument is ambiguous/.exec(message);
+  if (ambiguous) return `option '${ambiguous[1]}' needs a value; a value that starts with a dash must be written ${ambiguous[1]}=-5`;
+  return message.split(/\r?\n/)[0];
+}
+
 /** Turn the arguments after the program name into a command, or a usage error. Never throws for bad input. */
 export function parseArgv(argv: string[]): ParsedArgs {
   const [first, ...rest] = argv;
@@ -180,7 +192,7 @@ export function parseArgv(argv: string[]): ParsedArgs {
   } catch (err) {
     const code = (err as { code?: unknown } | null)?.code;
     if (typeof code === "string" && code.startsWith("ERR_PARSE_ARGS")) {
-      return usageError((err as Error).message.replace(/\. To specify.*$/s, ""), command);
+      return usageError(cleanParseMessage((err as Error).message), command);
     }
     throw err;
   }

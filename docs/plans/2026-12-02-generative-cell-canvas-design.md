@@ -495,6 +495,10 @@ Split decided with the user on 2026-12-05: 4a is typing speed plus the preset fo
   - Evaluation is single-threaded and synchronous and keeps every cell in memory; streaming or worker evaluation would lift the cell-layer default.
   - No `--slider name=value` override, no animation or multi-frame output, no recursive directory expansion, no config file.
   - `validate` does not report non-finite results (only `render` warns).
+  - Review follow-ups documented, not changed: the SVG size estimate is not width-aware beyond 8192 digits; `validate`'s 2 x 2 dry run can say OK for a preset that `render` rejects for `--max-cell-layers` and does not report export-size risk; a directory batch aborts when two inputs share a file stem; exotic output names (reserved Windows names, trailing dots) are left to the operating system.
+  - `@gcc/node` and `@gcc/core` export raw `.ts`, so a Node consumer outside the workspace needs a bundler or TypeScript loader: 5b must bundle it (like the CLI) or use a loader.
+  - `.npmrc` points at the public npm registry, which rewrote `pnpm-lock.yaml` (no more Artifactory `tarball:` URLs); the big lockfile diff is that.
+  - Fixed after review: `--seed` and `maxCellLayers` are validated (seed is a 32-bit whole number); stdin has the same size limit as files (`MAX_PRESET_CHARS`, formerly `MAX_PRESET_FILE_BYTES`); PNG export size is checked before evaluating; output may not overwrite an input; an output that is a directory is named as such; UTF-16 input is detected.
   - A stray `C:\c\Users\...` tree from the Git Bash path test may remain on the machine.
 
 ## Doc inconsistencies resolved

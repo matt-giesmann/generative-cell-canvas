@@ -38,13 +38,39 @@ async function isDirectory(path: string): Promise<boolean> {
   }
 }
 
-async function pathExists(path: string): Promise<boolean> {
+/** What is at a path: nothing, a file (or anything else that is not a directory) or a directory. */
+async function whatIsAt(path: string): Promise<"nothing" | "file" | "directory"> {
   try {
-    await stat(path);
-    return true;
+    return (await stat(path)).isDirectory() ? "directory" : "file";
+  } catch {
+    return "nothing";
+  }
+}
+
+/** True when both paths are the same file: equal after resolving (case-insensitively on Windows), or the same inode. */
+async function sameFile(a: string, b: string): Promise<boolean> {
+  const fold = (p: string) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+  if (fold(a) === fold(b)) return true;
+  try {
+    const [x, y] = await Promise.all([stat(a), stat(b)]);
+    return x.ino !== 0 && x.ino === y.ino && x.dev === y.dev;
   } catch {
     return false;
   }
+}
+
+/** The input file that `target` would overwrite, if any. */
+async function inputOverwrittenBy(target: string, jobs: Job[]): Promise<Job | undefined> {
+  for (const job of jobs) if (job.source.kind === "file" && (await sameFile(job.source.path, target))) return job;
+  return undefined;
+}
+
+/** The refusal text for an output that exists and may not be replaced, or null when writing is fine. */
+async function existingOutputProblem(target: string, shown: string, force: boolean): Promise<string | null> {
+  const found = await whatIsAt(target);
+  if (found === "directory") return `'${shown}' is a directory; give a file name`;
+  if (found === "file" && !force) return `'${shown}' already exists (use --force to overwrite)`;
+  return null;
 }
 
 /** Turn the inputs into jobs: shipped presets by name, stdin, files, and the `*.json` files of directories. */
@@ -141,9 +167,16 @@ async function renderSingle(args: RenderArgs, jobs: Job[], io: Io): Promise<numb
     return 1;
   }
   const target = toStdout ? "" : resolve(io.cwd, shown);
-  if (!toStdout && !args.force && (await pathExists(target))) {
-    await io.stderr.write(`error: '${shown}' already exists (use --force to overwrite)\n`);
-    return 1;
+  if (!toStdout) {
+    if (await inputOverwrittenBy(target, jobs)) {
+      await io.stderr.write(`error: the output '${shown}' is the input file; choose another output name\n`);
+      return 2;
+    }
+    const problem = await existingOutputProblem(target, shown, args.force);
+    if (problem) {
+      await io.stderr.write(`error: ${problem}\n`);
+      return 1;
+    }
   }
   const result = await renderJob(job, args, io);
   if (!result.ok) {
@@ -181,12 +214,23 @@ async function renderBatch(args: RenderArgs, jobs: Job[], io: Io): Promise<numbe
     seen.set(key, job.label);
   }
 
+  // An output must never replace an input file (checked for all jobs before anything is written).
+  for (const job of jobs) {
+    const shown = join(outDir, fileNameOf(job));
+    const hit = await inputOverwrittenBy(resolve(io.cwd, shown), jobs);
+    if (hit) {
+      await io.stderr.write(`error: the output '${shown}' is the input file '${hit.label}'; choose another output directory\n`);
+      return 2;
+    }
+  }
+
   let rendered = 0;
   for (const job of jobs) {
     const shown = join(outDir, fileNameOf(job));
     const target = resolve(io.cwd, shown);
-    if (!args.force && (await pathExists(target))) {
-      await writeLines(io.stderr, [`FAIL ${job.label}: '${shown}' already exists (use --force to overwrite)`]);
+    const problem = await existingOutputProblem(target, shown, args.force);
+    if (problem) {
+      await writeLines(io.stderr, [`FAIL ${job.label}: ${problem}`]);
       continue;
     }
     const result = await renderJob(job, args, io);

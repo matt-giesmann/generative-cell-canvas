@@ -59,7 +59,19 @@ describe("parseArgv: render", () => {
   it("accepts a negative seed only in the = form", () => {
     expect(parseArgv(["render", "a.json", "-o", "x.png", "--seed=-5"])).toMatchObject({ seed: -5 });
     expect(parseArgv(["render", "a.json", "-o", "x.png", "--seed", "1.5e2"])).toMatchObject({ seed: 150 });
-    expect(usage(["render", "a.json", "-o", "x.png", "--seed", "-5"])).toContain("--seed");
+    expect(usage(["render", "a.json", "-o", "x.png", "--seed", "-5"])).toBe(
+      "option '--seed' needs a value; a value that starts with a dash must be written --seed=-5"
+    );
+  });
+
+  it("accepts only whole seeds in the 32-bit range (noise truncates to 32 bits)", () => {
+    const message = (v: string) => usage(["render", "a.json", "-o", "x.png", `--seed=${v}`]);
+    const range = "--seed must be a whole number from -2147483648 to 2147483647";
+    expect(message("1.5")).toBe(`${range} (got 1.5)`);
+    expect(message("4294967297")).toBe(`${range} (got 4294967297)`);
+    expect(message("-2147483649")).toBe(`${range} (got -2147483649)`);
+    expect(parseArgv(["render", "a.json", "-o", "x.png", "--seed=2147483647"])).toMatchObject({ seed: 2147483647 });
+    expect(parseArgv(["render", "a.json", "-o", "x.png", "--seed=-2147483648"])).toMatchObject({ seed: -2147483648 });
   });
 
   it("rejects bad or conflicting arguments", () => {

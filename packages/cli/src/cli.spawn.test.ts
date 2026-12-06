@@ -11,14 +11,21 @@ import { VERSION } from "./version";
 
 describe("the built bundle", () => {
   it("exits quietly when the reader of standard output closes the pipe early", async () => {
-    const child = spawn(process.execPath, [CLI_PATH, "render", "--preset", "hexagon-rings", "-o", "-", "--format", "svg"], {
+    // A noisy PNG several megabytes long: far more than the pipe buffer holds, so the child is still writing
+    // when the reader goes away (a small image would be handed over in one piece before the reader closes).
+    const child = spawn(process.execPath, [CLI_PATH, "render", "--preset", "noise-field", "-o", "-", "--format", "png", "--width", "4096"], {
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
     const err: Buffer[] = [];
+    let received = 0;
     child.stderr.on("data", (c: Buffer) => err.push(c));
-    child.stdout.once("data", () => child.stdout.destroy()); // like `| head -c 60`
+    child.stdout.once("data", (c: Buffer) => {
+      received = c.length;
+      child.stdout.destroy(); // like `| head -c 60`
+    });
     const code = await new Promise<number>((resolve) => child.on("close", (c) => resolve(c ?? -1)));
+    expect(received).toBeGreaterThan(0);
     expect(Buffer.concat(err).toString()).toBe("");
     expect(code).toBe(0);
   });

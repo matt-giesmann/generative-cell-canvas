@@ -23,7 +23,8 @@ Output (one of):
 Options:
   --width N           image width in pixels, 1 to 100000 (default 1080); for SVG the nominal width
   --transparent       no background (PNG alpha 0 / SVG without a background rectangle)
-  --seed N            use this noise seed instead of the preset's (the file is not changed);
+  --seed N            use this noise seed (a whole number, -2147483648 to 2147483647) instead of the
+                      preset's; the file is not changed;
                       write a negative seed as --seed=-5
   --force             overwrite existing output files (the default is to refuse)
   --max-cell-layers N allow up to N cells x layers (default 2500000, at most 4000000)

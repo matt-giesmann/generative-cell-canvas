@@ -60,6 +60,29 @@ describe("render: single file", () => {
     expect(readPngHeader(await readFile(out))).toMatchObject({ width: 64 });
   });
 
+  it("refuses to overwrite its own input, even with --force", async () => {
+    const file = await presetFile("a.json");
+    const before = await readFile(file, "utf8");
+    const t = createTestIo();
+    expect(await run(["render", file, "-o", file, "--format", "png", "--force"], t.io)).toBe(2);
+    expect(t.stderr()).toBe(`error: the output '${file}' is the input file; choose another output name\n`);
+    expect(await readFile(file, "utf8")).toBe(before);
+    // the same file written differently (relative path, other case on Windows) is still the input
+    const relative = createTestIo({ cwd: dir });
+    expect(await run(["render", "a.json", "-o", "./a.json", "--format", "svg", "--force"], relative.io)).toBe(2);
+    expect(await readFile(file, "utf8")).toBe(before);
+  });
+
+  it("says when the output is a directory", async () => {
+    const file = await presetFile("a.json");
+    const t = createTestIo();
+    expect(await run(["render", file, "-o", dir, "--format", "png"], t.io)).toBe(1);
+    expect(t.stderr()).toBe(`error: '${dir}' is a directory; give a file name\n`);
+    const forced = createTestIo();
+    expect(await run(["render", file, "-o", dir, "--format", "png", "--force"], forced.io)).toBe(1);
+    expect(forced.stderr()).toContain("is a directory");
+  });
+
   it("reads a preset from standard input", async () => {
     const out = join(dir, "stdin.png");
     const t = createTestIo({ stdin: serializePreset(makePreset()) });

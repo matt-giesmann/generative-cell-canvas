@@ -99,6 +99,24 @@ describe("render --out-dir", () => {
     await expect(readdir(out)).rejects.toThrow();
   });
 
+  it("refuses an output that would overwrite an input, before rendering anything", async () => {
+    const png = await put("in/a.png", "not a preset");
+    const a = await put("in/a"); // renders to in/a.png, which is the other input
+    const t = createTestIo();
+    expect(await run(["render", a, png, "--out-dir", join(dir, "in"), "--format", "png", "--force"], t.io)).toBe(2);
+    expect(t.stderr()).toBe(`error: the output '${join(dir, "in", "a.png")}' is the input file '${png}'; choose another output directory\n`);
+    expect(await readFile(png, "utf8")).toBe("not a preset");
+    expect(await names("in")).toEqual(["a", "a.png"]);
+  });
+
+  it("says when an output is a directory", async () => {
+    const a = await put("a.json");
+    await mkdir(join(dir, "dist", "a.png"), { recursive: true });
+    const t = createTestIo();
+    expect(await run(["render", a, "--out-dir", join(dir, "dist")], t.io)).toBe(1);
+    expect(t.stderr()).toContain("is a directory; give a file name");
+  });
+
   it("shows the output directory in the summary with the same separators as the ok lines", async () => {
     await put("in/a.json");
     const out = join(dir, "dist");

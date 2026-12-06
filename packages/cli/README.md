@@ -66,7 +66,7 @@ Rules:
 - Single mode: exactly one input and `-o FILE`. Batch mode: any number of inputs and `--out-dir DIR`. `-o` together with `--out-dir`, or `-o` with several inputs, is a usage error.
 - Batch output names are the input file name without `.gcc.json` or `.json`, or the slug, plus `.png`/`.svg`. Two inputs that would write the same name (compared case-insensitively) are a usage error and nothing is rendered.
 - `--format` is required for `-o -` and for an `-o` without a `.png`/`.svg` extension, and must agree with a known extension.
-- Options: `--width N` (whole pixels, 1 to 100000, default 1080; for SVG the nominal width), `--transparent`, `--seed N` (any finite number), `--force`, `--max-cell-layers N` (default 2,500,000, at most 4,000,000).
+- Options: `--width N` (whole pixels, 1 to 100000, default 1080; for SVG the nominal width), `--transparent`, `--seed N` (a whole number from -2147483648 to 2147483647: the noise function uses a 32-bit integer, so other values would silently give the same image as another seed and are refused), `--force`, `--max-cell-layers N` (default 2,500,000, at most 4,000,000).
 - Output directories are created as needed. Nothing is created when rendering fails.
 - A PNG is refused when stdout is a terminal.
 
@@ -120,7 +120,12 @@ An existing output file is an error (exit 1, "already exists (use --force to ove
 - PNG: a side over 16,384 px or an area over about 134 megapixels is refused (exit 1). Above 4096 x 4096 a `warning:` goes to stderr and the image is still made. These are the web app's own limits and messages.
 - SVG: above 22,500 cells or about 20 MB (estimated) a warning; an estimate over 200 MB is refused. Memory is not bounded by this check: an SVG needs roughly 20 times its size in RAM (a 121 MB SVG took 2.4 GB), see the design doc's Phase 5a findings.
 - `--max-cell-layers N` bounds cells x layers, which is what the evaluation (all cells held in memory) costs. Default 2,500,000, the largest round number that finished under about 60 s and 1.5 GB on the test machine. The preset format itself allows up to 4,000,000. Measured (square grid, circle layer, 1080 px PNG): 10,000 cell-layers 0.7 s / 132 MB; 1,000,000 8.3 s / 608 MB; 2,500,000 20.8 s / 1.3 GB; 3,998,792 32 s / 2.0 GB. Startup is about 0.4 s. A 8192 px PNG (67 megapixels) takes about 2.6 s.
-- A preset file over 5,000,000 characters is refused as too large to be a preset.
+- Preset text over 5,000,000 characters (a file or standard input) is refused as too large to be a preset; a file over 20,000,000 bytes is refused without being read.
+- `render` never overwrites one of its own input files, even with `--force` (exit 2), and says so when an output path is a directory.
+- SVG size estimate: core's estimate is not width-aware beyond 8192 digits of coordinates, so for extreme widths the real file can differ from the estimate that the warning and the 200 MB refusal use.
+- `validate` renders a 2 x 2 dry run with no cell-layer limit, so it can say OK for a preset that `render` refuses for `--max-cell-layers`; it does not check the PNG/SVG export-size limits either (those depend on the width).
+- In a directory batch, two inputs with the same file stem (`a.json` and `a.gcc.json`) abort the whole batch before anything is rendered (exit 2).
+- Output file names that are unusual (reserved Windows names such as `NUL` or `CON`, trailing dots or spaces, very long paths) are passed to the operating system as given and fail or behave as it does; they are not checked.
 
 ## Determinism
 
@@ -130,7 +135,7 @@ The same preset, width, transparency and seed give byte-identical SVG, and byte-
 
 - Backslash paths, forward-slash paths and spaces (quoted) all work, from Git Bash, `cmd.exe` and PowerShell.
 - Git Bash converts most arguments such as `/c/...` to Windows paths, but not all of them. An unconverted `/c/Users/...` reaches Node as `/c/Users/...`, which Node resolves to `C:\c\Users\...`, so the file lands in a stray directory without any error. Use Windows-style (`C:\Users\...`) or relative paths.
-- A UTF-8 byte order mark at the start of a preset (added by some Windows editors) is ignored.
+- A UTF-8 byte order mark at the start of a preset (added by some Windows editors) is ignored. A UTF-16 file (a PowerShell `>` redirect makes one) is detected and reported as such; save it as UTF-8.
 - Negative numbers must be written `--seed=-5` (a separate `-5` looks like an option).
 
 ## Tests
@@ -140,3 +145,7 @@ The same preset, width, transparency and seed give byte-identical SVG, and byte-
 ## Building on it: `@gcc/node`
 
 `@gcc/node` (`packages/node`) is the library the CLI calls and the Phase 5b MCP server will reuse. It has no `process.exit`, no `console` and does not read `process.argv` or the standard streams. Every fallible function returns `{ ok: true, ... }` or `{ ok: false, kind: "invalid" | "io" | "limit" | "evaluate" | "encode", errors: string[] }` and does not throw for expected problems. Main exports: `loadPresetFile`, `parsePresetText`, `validatePresetText`, `renderPresetToPng`, `renderPresetToSvg`, `listShippedPresets`, `findShippedPreset`, `formulaReference`, `readPngHeader`. `@gcc/node/testing` holds test helpers only. The native canvas module is imported lazily inside `renderPresetToPng`, so everything else works without it.
+
+Packaging note for Phase 5b: `@gcc/node` is a private workspace package whose `exports` point at raw `.ts` files (as does `@gcc/core`). It works inside the workspace (Vite bundles it, Vitest transforms it), but a Node program outside the workspace cannot import it without a bundler or a TypeScript loader. The 5b MCP server must bundle it (as the CLI does) or run under such a loader.
+
+Repository note: `.npmrc` sets the public npm registry for this repo, so `pnpm-lock.yaml` was regenerated and its `tarball:` entries that pointed at the InterSystems Artifactory mirror are gone. The large lockfile diff on this branch is that change.
