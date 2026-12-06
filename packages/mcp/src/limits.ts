@@ -8,7 +8,7 @@ export const MCP_DEFAULT_WIDTH = 800;
 /** Hosts downscale images shown to the model to about 1.5k px, so more pixels only cost bytes. */
 export const MCP_MAX_WIDTH = 1600;
 /** Width x height. A tall grid is bounded by this, not by the width. */
-export const MCP_MAX_PIXELS = 2_560_000;
+export const MCP_MAX_PIXELS = 3_000_000;
 /** The encoded PNG (before base64). */
 export const MCP_MAX_PNG_BYTES = 2_000_000;
 /** Cells x layers for a PNG render. The CLI default is 2,500,000. */

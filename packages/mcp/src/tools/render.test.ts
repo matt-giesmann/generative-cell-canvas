@@ -100,7 +100,7 @@ describe("handleRender", () => {
     expect(size.width * size.height).toBeGreaterThan(MCP_MAX_PIXELS); // the premise of the test
     const r = await handleRender({ preset: asObject(preset), width: MCP_MAX_WIDTH });
     expect(r.isError).toBe(true);
-    expect(texts(r)[0]).toContain("2,560,000");
+    expect(texts(r)[0]).toContain("3,000,000");
   });
 
   it("refuses too much work before rendering, naming the limit", async () => {
@@ -112,18 +112,24 @@ describe("handleRender", () => {
   });
 
   it("refuses a PNG over the byte limit with advice (noisy preset)", async () => {
-    // A 100 x 100 grid of tiny noisy cells at the maximum width is the worst case for PNG size; the limit is checked after encoding.
+    // Measured in Task 11: a 100 x 100 grid of noisy circles at the maximum width encodes to about 2.5 MB, over the 2,000,000 byte limit.
     const noisy = makePreset({
       grid: { kind: "square", cols: 100, rows: 100 },
       layers: [{ shape: "circle", formulas: { size: "0.9", fillHue: "noise(x * 7.3, y * 5.1) * 360", fillSat: "1", fillLight: "0.3 + 0.4 * noise(y * 3.7, x * 2.9)", rotation: "noise(x, y) * 6" } }],
     });
     const r = await handleRender({ preset: asObject(noisy), width: MCP_MAX_WIDTH });
-    if (r.isError) {
-      expect(texts(r)[0]).toContain("2,000,000");
-      expect(texts(r)[0]).toMatch(/width/);
-    } else {
-      // Not over the limit on this machine: then the image must be under it. (Task 11 measures the real worst case and, if needed, pins a preset that crosses it.)
-      expect(Buffer.from((r.content[0] as ImageBlock).data, "base64").byteLength).toBeLessThanOrEqual(2_000_000);
+    expect(r.isError).toBe(true);
+    expect(texts(r)[0]).toContain("2,000,000");
+    expect(texts(r)[0]).toMatch(/width/);
+    // The same preset at the default width is under the limit and is returned.
+    const ok = await handleRender({ preset: asObject(noisy) });
+    expect(ok.isError).toBeUndefined();
+  });
+
+  it("renders every shipped preset at the maximum width (the pixel limit must not refuse what we ship)", async () => {
+    for (const slug of ["hexagon-rings", "honeycomb-flat", "honeycomb-pointy", "noise-field"]) {
+      const r = await handleRender({ shipped: slug, width: MCP_MAX_WIDTH });
+      expect(r.isError, slug).toBeUndefined();
     }
   });
 

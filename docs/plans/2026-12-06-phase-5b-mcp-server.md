@@ -65,7 +65,7 @@ Root: `package.json` gets one script (`gcc-mcp`). Docs: `packages/mcp/README.md`
   |---|---|---|---|
   | default width | 800 px | 1080 | smaller payload by default |
   | max width | 1600 px | 100,000 (CLI refuses at 16,384 side) | hosts downscale images they show the model to roughly 1.5k px on the long side, so more pixels cost bytes and time and buy nothing the agent can see |
-  | max pixels (width x height) | 2,560,000 | 134 megapixels | tall grids: width alone does not bound the image |
+  | max pixels (width x height) | 3,000,000 (was 2,560,000; Task 11) | 134 megapixels | tall grids: width alone does not bound the image |
   | max PNG bytes | 2,000,000 (about 2.7 MB of base64) | none | the whole image travels inside one JSON-RPC message; also keeps well under host limits on tool output |
   | max cell-layers (PNG) | 250,000 | 2,500,000 | about 2.5 s and 200 MB per call (5a table: 490,000 cell-layers took 4.5 s); the web itself caps at 10,000 cells |
   | max cell-layers (SVG) | 10,000 | 2,500,000 | SVG needs about 20 times its size in RAM and its text goes into the chat context (about 60 bytes per cell-layer, so 10,000 is about 600 KB) |
