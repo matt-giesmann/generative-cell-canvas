@@ -6,9 +6,10 @@ import { failure, type Failure } from "./result";
 
 /**
  * Default cap on cells x layers for one evaluation. The preset format allows 4,000,000, but every cell becomes
- * an object, and running out of heap is a crash that cannot be caught. Callers may raise or lower it.
+ * an object, and running out of heap is a crash that cannot be caught. Measured on the dev machine (Task 12):
+ * 2,500,000 cell-layers take about 21 s and 1.3 GB RSS; 3,000,000 pass 1.5 GB. Callers may raise or lower it.
  */
-export const DEFAULT_MAX_CELL_LAYERS = 1_000_000;
+export const DEFAULT_MAX_CELL_LAYERS = 2_500_000;
 
 export interface FrameOptions {
   /** Replaces `preset.seed` for this evaluation only. Must be finite. */

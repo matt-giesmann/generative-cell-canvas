@@ -65,7 +65,7 @@ describe("buildFrame", () => {
       errors: ["Too much work: 100 cells x 2 layers = 200 cell-layers; the limit is 199"],
     });
     expect(buildFrame(preset, { maxCellLayers: 200 }).ok).toBe(true);
-    expect(DEFAULT_MAX_CELL_LAYERS).toBe(1_000_000);
+    expect(DEFAULT_MAX_CELL_LAYERS).toBe(2_500_000);
   });
 
   it("reports a formula error with its layer and property", () => {

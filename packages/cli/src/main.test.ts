@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { DEFAULT_MAX_CELL_LAYERS } from "@gcc/node";
 import { describe, expect, it } from "vitest";
 import { run } from "./main";
 import { createTestIo } from "./testing/helpers";
@@ -30,6 +31,7 @@ describe("run: top level", () => {
     for (const word of ["--transparent", "--seed", "--force", "--width", "--max-cell-layers", "--preset", "--format"]) {
       expect(render.stdoutText()).toContain(word);
     }
+    expect(render.stdoutText()).toContain(`(default ${DEFAULT_MAX_CELL_LAYERS},`);
   });
 
   it("prints per-command help", async () => {
