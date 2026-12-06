@@ -883,6 +883,8 @@ export function resolvePresetSource(args: PresetSourceArgs): ResolvedSource {
 
 - [ ] **Step 5: Commit** (`git add packages/mcp`): `feat(mcp): result helpers, failure mapping and the shared preset source`.
 
+**As built (Task 3).** Implemented exactly as written. Tests failed first (modules missing), then all passed (results 7, source 7); typecheck clean; no plan code was corrected.
+
 ---
 
 ### Task 4: Safe file names
