@@ -1,5 +1,6 @@
 import { parseArgv } from "./args";
 import { listCommand } from "./commands/list";
+import { renderCommand } from "./commands/render";
 import { validateCommand } from "./commands/validate";
 import { helpText, usageHint } from "./help";
 import type { Io } from "./io";
@@ -26,9 +27,12 @@ export async function run(argv: string[], io: Io): Promise<number> {
         return await validateCommand(parsed, io);
       case "list":
         return await listCommand(parsed, io);
-      default:
-        await io.stderr.write(`error: the '${parsed.kind}' command is not built yet\n`);
-        return 1;
+      case "render":
+        return await renderCommand(parsed, io);
+      default: {
+        const never: never = parsed;
+        throw new Error(`unhandled command ${JSON.stringify(never)}`);
+      }
     }
   } catch (err) {
     try {
