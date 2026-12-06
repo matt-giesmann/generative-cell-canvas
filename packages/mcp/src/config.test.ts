@@ -25,7 +25,14 @@ describe("parseConfig", () => {
 
   it("treats an empty value as not set", () => {
     expect(parseConfig([], { GCC_PRESET_DIR: "  " })).toEqual({ kind: "run", config: { presetDir: undefined } });
-    expect(parseConfig(["--preset-dir="], { GCC_PRESET_DIR: abs })).toEqual({ kind: "run", config: { presetDir: undefined } });
+    expect(parseConfig(["--preset-dir="], {})).toEqual({ kind: "run", config: { presetDir: undefined } });
+    expect(parseConfig(["--preset-dir", "  "], {})).toEqual({ kind: "run", config: { presetDir: undefined } });
+  });
+
+  it("treats an empty --preset-dir as absent and falls back to GCC_PRESET_DIR", () => {
+    for (const flag of [["--preset-dir="], ["--preset-dir", ""], ["--preset-dir", "  "]]) {
+      expect(parseConfig(flag, { GCC_PRESET_DIR: abs }), flag.join(" ")).toEqual({ kind: "run", config: { presetDir: abs } });
+    }
   });
 
   it("rejects a relative folder, naming where it came from", () => {

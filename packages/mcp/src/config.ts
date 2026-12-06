@@ -18,7 +18,7 @@ Usage: gcc-canvas-mcp [--preset-dir DIR]
 
 Options:
   --preset-dir DIR   Folder (absolute path) that save_preset may write .gcc.json files into.
-                     Also read from the GCC_PRESET_DIR environment variable; the option wins.
+                     Also read from the GCC_PRESET_DIR environment variable; the option wins (an empty value counts as not given).
                      Without either, save_preset refuses to save.
   -h, --help         Show this text and exit.
   -V, --version      Show the version and exit.
@@ -47,7 +47,8 @@ export function parseConfig(argv: string[], env: Record<string, string | undefin
   if (values.help) return { kind: "help" };
   if (values.version) return { kind: "version" };
 
-  const fromArg = values["preset-dir"];
+  // An empty --preset-dir (for example an unset variable in a host's config) counts as absent, so the environment still applies.
+  const fromArg = values["preset-dir"]?.trim() || undefined;
   const source = fromArg !== undefined ? "--preset-dir" : "GCC_PRESET_DIR";
   const raw = (fromArg !== undefined ? fromArg : env.GCC_PRESET_DIR)?.trim();
   if (!raw) return { kind: "run", config: { presetDir: undefined } };
