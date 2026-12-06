@@ -14,11 +14,29 @@ export interface Io {
   stderr: Sink;
 }
 
-function sinkFor(stream: NodeJS.WriteStream): Sink {
+/**
+ * A sink for a process stream. When the reader has gone away (`render -o - | head`) the stream fails with EPIPE:
+ * that is the reader's choice, not an error, so it is swallowed (the stream also emits an 'error' event, which
+ * would otherwise crash the process) and later writes do nothing. Other write errors still reject.
+ */
+export function sinkFor(stream: NodeJS.WriteStream): Sink {
+  let closed = false;
+  // Other write errors are also emitted as events; the write callback reports them, so the event is only observed here.
+  stream.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EPIPE") closed = true;
+  });
   return {
     write: (data) =>
       new Promise<void>((resolve, reject) => {
-        stream.write(data, (err) => (err ? reject(err) : resolve()));
+        if (closed) return resolve();
+        stream.write(data, (err) => {
+          if (!err) return resolve();
+          if ((err as NodeJS.ErrnoException).code === "EPIPE") {
+            closed = true;
+            return resolve();
+          }
+          reject(err);
+        });
       }),
   };
 }
