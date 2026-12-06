@@ -5,7 +5,7 @@ import { serializePreset, SHIPPED_PRESETS } from "@gcc/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makePreset } from "./testing";
 import {
-  describeFsError, loadPresetFile, MAX_PRESET_FILE_BYTES, parsePresetText, readPresetFileText, validatePreset, validatePresetText,
+  describeFsError, loadPresetFile, MAX_PRESET_CHARS, parsePresetText, readPresetFileText, validatePreset, validatePresetText,
 } from "./presetFile";
 
 let dir: string;
@@ -32,6 +32,23 @@ describe("parsePresetText", () => {
     if (r.ok) return;
     expect(r.kind).toBe("invalid");
     expect(r.errors[0]).toMatch(/^not valid JSON: /);
+  });
+
+  it("refuses text that is too large to be a preset, with the same message as a file", () => {
+    const r = parsePresetText(" ".repeat(MAX_PRESET_CHARS + 1));
+    expect(r).toEqual({ ok: false, kind: "invalid", errors: ["too large to be a preset (5,000,001 characters; the limit is 5,000,000)"] });
+  });
+
+  it("hints at UTF-16 input (what a UTF-8 decoder makes of it)", () => {
+    const json = serializePreset(makePreset());
+    const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(json, "utf16le")]);
+    const be = Buffer.from(le);
+    be.swap16();
+    const noBom = Buffer.from(json, "utf16le");
+    for (const bytes of [le, be, noBom]) {
+      const r = parsePresetText(bytes.toString("utf8"));
+      expect(!r.ok && r.errors[0]).toBe("looks like UTF-16; save the file as UTF-8");
+    }
   });
 
   it("reports empty input", () => {
@@ -70,9 +87,16 @@ describe("loadPresetFile and readPresetFileText", () => {
 
   it("refuses a file that is too large to be a preset", async () => {
     const file = join(dir, "big.json");
-    await writeFile(file, " ".repeat(MAX_PRESET_FILE_BYTES + 1));
+    await writeFile(file, " ".repeat(MAX_PRESET_CHARS + 1));
     const r = await loadPresetFile(file);
     expect(!r.ok && r.errors[0]).toMatch(/^too large to be a preset/);
+  });
+
+  it("checks the size of a file before reading it", async () => {
+    const file = join(dir, "huge.json");
+    await writeFile(file, Buffer.alloc(MAX_PRESET_CHARS * 4 + 1, 32));
+    const r = await loadPresetFile(file);
+    expect(r).toEqual({ ok: false, kind: "invalid", errors: ["too large to be a preset (20,000,001 bytes; the limit is 5,000,000 characters)"] });
   });
 
   it("describeFsError names the common codes", () => {

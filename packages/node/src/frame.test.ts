@@ -43,8 +43,24 @@ describe("buildFrame", () => {
   it("rejects a seed that is not a finite number", () => {
     for (const seed of [NaN, Infinity]) {
       const r = buildFrame(makePreset(), { seed });
-      expect(r).toEqual({ ok: false, kind: "invalid", errors: ["seed must be a finite number"] });
+      expect(r).toEqual({ ok: false, kind: "invalid", errors: ["seed must be a whole number from -2147483648 to 2147483647"] });
     }
+  });
+
+  it("rejects a seed that is not a 32-bit whole number (noise would truncate or wrap it)", () => {
+    for (const seed of [1.5, 4294967297, 2147483648, -2147483649]) {
+      const r = buildFrame(makePreset(), { seed });
+      expect(r, String(seed)).toEqual({ ok: false, kind: "invalid", errors: ["seed must be a whole number from -2147483648 to 2147483647"] });
+    }
+    for (const seed of [0, -5, 2147483647, -2147483648]) expect(buildFrame(makePreset(), { seed }).ok, String(seed)).toBe(true);
+  });
+
+  it("rejects a maxCellLayers that is not a positive whole number", () => {
+    for (const maxCellLayers of [NaN, -1, 0, 1.5, Infinity]) {
+      const r = buildFrame(makePreset(), { maxCellLayers });
+      expect(r, String(maxCellLayers)).toEqual({ ok: false, kind: "invalid", errors: ["maxCellLayers must be a whole number of at least 1"] });
+    }
+    expect(buildFrame(makePreset(), { maxCellLayers: 1 }).ok).toBe(true);
   });
 
   it("passes slider values to the formulas", () => {

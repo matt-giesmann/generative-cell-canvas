@@ -14,6 +14,13 @@ async function render(preset = makePreset(), options = {}) {
 }
 
 describe("renderPresetToPng", () => {
+  it("refuses a blocked image size before evaluating the scene", async () => {
+    // The formula is broken: if the scene were evaluated first this would be an evaluate error, not a limit.
+    const preset = makePreset({ layers: [{ shape: "circle", formulas: { size: "nope(" } }] });
+    const r = await renderPresetToPng(preset, { width: 20_000 });
+    expect(!r.ok && r.kind).toBe("limit");
+  });
+
   it("draws the background and a full-cell circle at the right size", async () => {
     const r = await render();
     expect(r).toMatchObject({ ok: true, format: "png", width: 64, height: 64, warnings: [] });

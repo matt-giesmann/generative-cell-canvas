@@ -11,10 +11,21 @@ import { failure, type Failure } from "./result";
  */
 export const DEFAULT_MAX_CELL_LAYERS = 2_500_000;
 
+export const MIN_SEED = -2_147_483_648;
+export const MAX_SEED = 2_147_483_647;
+
+/** Null when the seed is usable, otherwise the failure. Noise uses a 32-bit integer, so other values would silently alias. */
+export function checkSeed(seed: number): Failure | null {
+  if (!Number.isInteger(seed) || seed < MIN_SEED || seed > MAX_SEED) {
+    return failure("invalid", `seed must be a whole number from ${MIN_SEED} to ${MAX_SEED}`);
+  }
+  return null;
+}
+
 export interface FrameOptions {
-  /** Replaces `preset.seed` for this evaluation only. Must be finite. */
+  /** Replaces `preset.seed` for this evaluation only. A whole number in the 32-bit range (the noise function truncates to 32 bits). */
   seed?: number;
-  /** See `DEFAULT_MAX_CELL_LAYERS`. */
+  /** See `DEFAULT_MAX_CELL_LAYERS`. A whole number, at least 1. */
   maxCellLayers?: number;
 }
 
@@ -54,8 +65,12 @@ export function describeEvalError(err: unknown): string {
  * app runs. Never throws for expected problems.
  */
 export function buildFrame(preset: Preset, options: FrameOptions = {}): FrameResult {
-  if (options.seed !== undefined && !Number.isFinite(options.seed)) return failure("invalid", "seed must be a finite number");
+  if (options.seed !== undefined) {
+    const bad = checkSeed(options.seed);
+    if (bad) return bad;
+  }
   const max = options.maxCellLayers ?? DEFAULT_MAX_CELL_LAYERS;
+  if (!Number.isSafeInteger(max) || max < 1) return failure("invalid", "maxCellLayers must be a whole number of at least 1");
   const cells = preset.grid.cols * preset.grid.rows;
   const work = cells * preset.layers.length;
   if (work > max) {

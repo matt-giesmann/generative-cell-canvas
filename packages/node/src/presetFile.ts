@@ -1,10 +1,10 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { parsePreset, type Preset } from "@gcc/core";
 import { buildFrame } from "./frame";
 import { failure, type Failure } from "./result";
 
-/** Files longer than this (in characters) are not presets: refuse before parsing. */
-export const MAX_PRESET_FILE_BYTES = 5_000_000;
+/** Preset text longer than this many characters (UTF-16 code units, as JavaScript counts them) is not a preset: refuse before parsing. */
+export const MAX_PRESET_CHARS = 5_000_000;
 
 export type LoadResult = { ok: true; preset: Preset } | Failure;
 export type ValidateResult = { ok: true; preset: Preset } | Failure;
@@ -23,9 +23,18 @@ export function describeFsError(err: unknown): string {
   }
 }
 
+const tooLarge = (detail: string) => `too large to be a preset (${detail})`;
+
+/** UTF-16 read as UTF-8 gives replacement characters (a byte order mark) or NULs between the letters. */
+function looksLikeUtf16(text: string): boolean {
+  return text.startsWith("��") || (text.length > 1 && text.charCodeAt(1) === 0);
+}
+
 /** Parse and schema-check preset JSON text (a leading byte order mark is ignored). Never throws. */
 export function parsePresetText(text: string): LoadResult {
+  if (text.length > MAX_PRESET_CHARS) return failure("invalid", tooLarge(`${text.length.toLocaleString("en-US")} characters; the limit is ${MAX_PRESET_CHARS.toLocaleString("en-US")}`));
   if (text.trim() === "") return failure("invalid", "the input is empty");
+  if (looksLikeUtf16(text)) return failure("invalid", "looks like UTF-16; save the file as UTF-8");
   let data: unknown;
   try {
     data = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
@@ -42,13 +51,14 @@ export type TextResult = { ok: true; text: string } | Failure;
 export async function readPresetFileText(path: string): Promise<TextResult> {
   let text: string;
   try {
+    // A UTF-8 character is at most 4 bytes, so a bigger file cannot be within the character limit: do not read it.
+    const { size } = await stat(path);
+    if (size > MAX_PRESET_CHARS * 4) return failure("invalid", tooLarge(`${size.toLocaleString("en-US")} bytes; the limit is ${MAX_PRESET_CHARS.toLocaleString("en-US")} characters`));
     text = await readFile(path, "utf8");
   } catch (err) {
     return failure("io", describeFsError(err));
   }
-  if (text.length > MAX_PRESET_FILE_BYTES) {
-    return failure("invalid", `too large to be a preset (${text.length.toLocaleString("en-US")} characters; the limit is ${MAX_PRESET_FILE_BYTES.toLocaleString("en-US")})`);
-  }
+  if (text.length > MAX_PRESET_CHARS) return failure("invalid", tooLarge(`${text.length.toLocaleString("en-US")} characters; the limit is ${MAX_PRESET_CHARS.toLocaleString("en-US")}`));
   return { ok: true, text };
 }
 
@@ -68,7 +78,7 @@ export function validatePreset(preset: Preset): { ok: true } | Failure {
     ...preset,
     grid: { kind: preset.grid.kind, cols: Math.min(preset.grid.cols, 2), rows: Math.min(preset.grid.rows, 2) },
   };
-  const built = buildFrame(small, { maxCellLayers: Number.POSITIVE_INFINITY });
+  const built = buildFrame(small, { maxCellLayers: Number.MAX_SAFE_INTEGER });
   return built.ok ? { ok: true } : built;
 }
 

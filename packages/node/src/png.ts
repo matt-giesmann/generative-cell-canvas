@@ -1,5 +1,5 @@
 import { describeExportRisk, exportSize, renderScene, type Preset, type ShapeCtx2D } from "@gcc/core";
-import { buildFrame } from "./frame";
+import { buildFrame, createPresetGrid } from "./frame";
 import { checkRenderWidth, DEFAULT_RENDER_WIDTH, type RenderOptions, type RenderResult } from "./renderTypes";
 import { failure } from "./result";
 
@@ -13,12 +13,13 @@ export async function renderPresetToPng(preset: Preset, options: RenderOptions =
   const width = options.width ?? DEFAULT_RENDER_WIDTH;
   const badWidth = checkRenderWidth(width);
   if (badWidth) return badWidth;
+  // The image size depends only on the grid and the width, so refuse a blocked size before the (slow) evaluation.
+  const size = exportSize(createPresetGrid(preset.grid), width);
+  const risk = describeExportRisk(size);
+  if (risk.level === "blocked") return failure("limit", risk.message ?? "This image is too large to create.");
   const built = buildFrame(preset, options);
   if (!built.ok) return built;
   const { grid, scene, warnings } = built.frame;
-  const size = exportSize(grid, width);
-  const risk = describeExportRisk(size);
-  if (risk.level === "blocked") return failure("limit", risk.message ?? "This image is too large to create.");
   if (risk.level === "warn" && risk.message) warnings.push(risk.message);
 
   let napi: typeof import("@napi-rs/canvas");
