@@ -1646,6 +1646,8 @@ export async function handleRender(args: RenderArgs): Promise<ToolResult> {
 
 - [ ] **Step 6: Commit** (`git add packages/mcp`): `feat(mcp): the render_preset handler with chat-sized limits`.
 
+**As built (Task 6).** Implemented as written; the test file failed first (`./render` missing), then all 13 tests passed on the first run (no test needed adjusting: `1 / 0` does produce a warning, and the library's own message contains "Too much work"). Only change: a non-null assertion in the "default width" test (`readPngHeader(...)!.width`) because the function can return null. Mutation checks, all restored: (1) `width > MCP_MAX_WIDTH * 100` failed "refuses a width over the limit"; (2) removing the pixel check failed the tall-grid test; (3) removing `maxCellLayers` failed "refuses too much work" (that run took about 2 s). The byte-limit test stays tolerant (Task 11 measures).
+
 ---
 
 ### Task 7: The `save_preset` handler
