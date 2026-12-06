@@ -38,7 +38,7 @@ Examples (arguments as JSON):
 { "name": "load_preset", "arguments": { "fileName": "noise-v2" } }
 ```
 
-Typical replies (measured, see the design doc): `validate_preset` for a formula `sinn(...)` gives `layer 1, size: Unknown function 'sinn' (chars 6-10)` plus a hint to call `get_formula_reference`. `save_preset` gives `Saved "Noise field" as C:\...\gcc-presets\noise-v2.gcc.json (1,276 bytes).` A second identical save is refused with `'noise-v2.gcc.json' already exists in the preset folder, so nothing was saved. Pass overwrite: true to replace it, or choose another fileName.`
+Typical replies (measured, see the design doc): `validate_preset` for a formula `sinn(...)` gives `layer 1, size: Unknown function 'sinn' (chars 6-10)` plus a hint to call `get_formula_reference`. `save_preset` gives `Saved "Noise field" as C:\...\gcc-presets\noise-v2.gcc.json (1,276 bytes).` A second identical save is refused with `'noise-v2.gcc.json' already exists in the preset folder, so nothing was saved. Pass overwrite: true to replace noise-v2.gcc.json, or choose another fileName.`
 
 The tool descriptions teach the formula language (variables, functions, properties, the rule that there are no comparison or logical operators, and a small valid preset), generated from the library, so an agent can usually write a valid preset without a separate lookup. The server `instructions` give the workflow: reference, validate, render, save, list and load earlier work. There are no MCP resources or prompts.
 
@@ -47,7 +47,7 @@ The tool descriptions teach the formula language (variables, functions, properti
 | Setting | Meaning |
 |---|---|
 | `--preset-dir <absolute folder>` | The one folder `save_preset`, `list_saved_presets` and `load_preset` use. |
-| `GCC_PRESET_DIR` | The same, as an environment variable. The argument wins when both are given. |
+| `GCC_PRESET_DIR` | The same, as an environment variable. The argument wins when both are given; an empty argument counts as not given. |
 
 The path must be absolute (a relative path would depend on the host's working directory; it is a startup error, exit code 2). The folder is created on the first save. If neither is set, saving is switched off: the three tools stay listed and answer with an `isError` message that says how to enable it. `--help` and `--version` print and exit. There is no other configuration.
 
@@ -102,7 +102,9 @@ Typical timings: start to `initialize` about 0.5 s; shipped presets at 1600 px 1
 - It never overwrites unless `overwrite: true` (the write uses the `wx` flag; on a case-insensitive file system `Good-One` and `good-one` count as the same file). An overwrite goes through a temp file and a rename, so a crash leaves the old file intact. Only regular files are replaced (a folder or a link in the way is refused). If another program holds the old file open, Windows refuses the rename and the reply says the file may be open in another program.
 - The preset must pass validation, including formulas, before anything is written.
 - `list_saved_presets` is not recursive, lists `*.json` and `*.gcc.json` sorted by name, shows a broken file as invalid with its first problem, and reports a folder that does not exist yet as "nothing saved yet" (a folder whose path runs through a file is an error).
-- `load_preset` refuses any name that is not already a plain safe name (it picks an existing file; sanitising could load a different file than the one named). The error says what `save_preset` would have made of the name. **Consequence: files put in the folder by hand under other names (spaces, accents, over 60 characters) are neither listed nor loadable.** Rename them to a safe name.
+- `list_saved_presets` and `load_preset` share one rule for a file name (`isPlainPresetFileName` in `src/safeName.ts`): a single path component of letters, digits, `.`, `_` and `-`, not starting with a dot or dash, ending in `.json`, at most 255 characters, and not a Windows device name (`CON.json`, `nul.x.json`); and the entry must be a regular file (a folder, link or junction is skipped when listing and refused when loading). Whatever the list shows can be loaded, and everything `save_preset` writes passes the rule. `load_preset` never sanitises: a name that breaks the rule is refused, not turned into a different file. **Consequence: files put in the folder by hand under other names (spaces, accents, device names, over 255 characters) are neither listed nor loadable.** Rename them.
+- A file that is not valid JSON is reported only as "not valid JSON": the parser's message would quote the first characters of the file, so it is not passed on.
+- A file name with nothing usable in it (only CJK, Cyrillic or emoji letters, or `..`) becomes `preset-<6 hex of a SHA-256 of the name>.gcc.json`: different names stay different, the same name always maps to the same file (a second save of it needs `overwrite: true`).
 
 Round trip: `save_preset { shipped: "noise-field", fileName: "noise-v2" }`, later `list_saved_presets` (shows `noise-v2.gcc.json`), then `load_preset { fileName: "noise-v2" }`.
 
@@ -120,7 +122,7 @@ An unexpected exception becomes `Internal error: ...` (and the stack goes to std
 
 ## stdout rule
 
-In stdio MCP, stdout carries only protocol messages: one stray byte breaks the host's parser. Everything the server logs goes to stderr (a ready line at start-up). `src/stdoutGuard.ts` rebinds `console.log`, `console.info` and `console.debug` to stderr as a net for dependencies, and a test greps the sources for `console.log`, `console.info` and `process.stdout`. If you run the server by hand in a terminal you will see only JSON lines on stdout when you type requests; non-JSON lines are ignored. Replies are matched by id and are not guaranteed to arrive in request order.
+In stdio MCP, stdout carries only protocol messages: one stray byte breaks the host's parser. Everything the server logs goes to stderr (a ready line at start-up). `src/stdoutGuard.ts` rebinds `console.log`, `console.info` and `console.debug` to stderr as a net for dependencies that log while the server runs. It is not a complete guard: the build keeps the SDK and the canvas library external and the bundle hoists their imports above the guard, so a `console.log` made while one of them is LOADED is not caught, and anything that writes to `process.stdout` directly is not caught either (the SDK itself needs stdout for the protocol, so it cannot be rebound). A test greps the sources for `console.log`, `console.info` and `process.stdout`. If you run the server by hand in a terminal you will see only JSON lines on stdout when you type requests; non-JSON lines are ignored. Replies are matched by id and are not guaranteed to arrive in request order.
 
 ## Security notes
 
