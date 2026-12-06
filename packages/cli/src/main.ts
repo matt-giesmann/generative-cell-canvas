@@ -1,4 +1,5 @@
 import { parseArgv } from "./args";
+import { validateCommand } from "./commands/validate";
 import { helpText, usageHint } from "./help";
 import type { Io } from "./io";
 import { VERSION } from "./version";
@@ -20,6 +21,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
       case "usage-error":
         await io.stderr.write(`error: ${parsed.message}\n${usageHint(parsed.command)}`);
         return 2;
+      case "validate":
+        return await validateCommand(parsed, io);
       default:
         await io.stderr.write(`error: the '${parsed.kind}' command is not built yet\n`);
         return 1;
