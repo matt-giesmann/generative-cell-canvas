@@ -3,10 +3,27 @@ import { join, resolve } from "node:path";
 import { parsePreset, serializePreset } from "@gcc/core";
 import { parsePresetText } from "@gcc/node";
 import { makePreset } from "@gcc/node/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MCP_MAX_PRESET_CHARS } from "../limits";
-import { makeTempDir } from "../testing/helpers";
+import { canLink, makeTempDir } from "../testing/helpers";
 import { handleSave } from "./save";
+
+// Lets one test make a write fail half way; every other call goes to the real function.
+const fsHook = vi.hoisted(() => ({ writeFile: undefined as undefined | ((...a: unknown[]) => Promise<void>) }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    writeFile: (...a: Parameters<typeof actual.writeFile>) => {
+      const hook = fsHook.writeFile;
+      fsHook.writeFile = undefined; // one shot
+      return hook ? hook(...a) : actual.writeFile(...a);
+    },
+  };
+});
+
+const fileLinks = await canLink("file");
+const junctions = await canLink("junction");
 
 const asObject = (p: ReturnType<typeof makePreset>) => JSON.parse(serializePreset(p)) as Record<string, unknown>;
 const text = (r: { content: Array<{ type: string; text?: string }> }) => r.content.map((c) => c.text ?? "").join("\n");
@@ -100,18 +117,72 @@ describe("handleSave", () => {
     expect(text(r)).toContain("not a regular file");
   });
 
-  it("does not follow a symlink in the target place (skipped where symlinks are not allowed)", async () => {
+  it.skipIf(!fileLinks)("does not follow a symlink in the target place", async () => {
     const outside = join(root, "outside.txt");
     await writeFile(outside, "keep me");
     await mkdir(dir, { recursive: true });
-    try {
-      await symlink(outside, join(dir, "link.gcc.json"));
-    } catch {
-      return; // Windows without the privilege to create symlinks
-    }
+    await symlink(outside, join(dir, "link.gcc.json"));
     const r = await handleSave({ preset: asObject(makePreset()), fileName: "link", overwrite: true }, { presetDir: dir });
     expect(r.isError).toBe(true);
     expect(await readFile(outside, "utf8")).toBe("keep me");
+  });
+
+  it.skipIf(!junctions)("does not write through a directory junction or symlink in the target place, with or without overwrite", async () => {
+    const outside = join(root, "outside-dir");
+    await mkdir(outside);
+    await writeFile(join(outside, "keep.txt"), "keep me");
+    await mkdir(dir, { recursive: true });
+    await symlink(outside, join(dir, "jd.gcc.json"), "junction");
+    for (const overwrite of [false, true]) {
+      const r = await handleSave({ preset: asObject(makePreset()), fileName: "jd", overwrite }, { presetDir: dir });
+      expect(r.isError, String(overwrite)).toBe(true);
+    }
+    expect(await readdir(outside)).toEqual(["keep.txt"]);
+    expect(await readdir(dir)).toEqual(["jd.gcc.json"]);
+  });
+
+  it("refuses a directory named like the target, also by the 'x.gcc.json' spelling", async () => {
+    await mkdir(join(dir, "x.gcc.json"), { recursive: true });
+    for (const overwrite of [false, true]) {
+      const r = await handleSave({ preset: asObject(makePreset()), fileName: "x.gcc.json", overwrite }, { presetDir: dir });
+      expect(r.isError, String(overwrite)).toBe(true);
+    }
+    expect(await readdir(join(dir, "x.gcc.json"))).toEqual([]);
+  });
+
+  it("removes the temp file when writing it fails half way (overwrite)", async () => {
+    await handleSave({ preset: asObject(makePreset({ name: "A", seed: 1 })), fileName: "same" }, { presetDir: dir });
+    const before = await readFile(join(dir, "same.gcc.json"), "utf8");
+    fsHook.writeFile = async (path, ...rest) => {
+      await writeFile(path as string, "partial"); // the temp file now exists with partial content
+      void rest;
+      throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+    };
+    const r = await handleSave({ preset: asObject(makePreset({ name: "B", seed: 2 })), fileName: "same", overwrite: true }, { presetDir: dir });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain("same.gcc.json");
+    expect(await readdir(dir)).toEqual(["same.gcc.json"]);
+    expect(await readFile(join(dir, "same.gcc.json"), "utf8")).toBe(before);
+  });
+
+  it("gives names that are not usable (CJK, Cyrillic, emoji, '..') their own stable file names, so a second one does not collide", async () => {
+    const names = ["日本語", "кириллица", "😀", ".."];
+    const made = new Set<string>();
+    for (const fileName of names) {
+      const r = await handleSave({ preset: asObject(makePreset({ name: "same" })), fileName }, { presetDir: dir });
+      expect(r.isError, fileName).toBeUndefined();
+      made.add((r.structuredContent as { fileName: string }).fileName);
+    }
+    expect(made.size).toBe(names.length);
+    const again = await handleSave({ preset: asObject(makePreset({ name: "same" })), fileName: "日本語" }, { presetDir: dir });
+    expect(again.isError).toBe(true); // the same name maps to the same file
+    expect(text(again)).toMatch(/preset-[0-9a-f]{6}.gcc.json/);
+    expect(text(again)).toContain("overwrite: true");
+  });
+
+  it("round-trips save_preset names that contain an extension twice", async () => {
+    const r = await handleSave({ preset: asObject(makePreset()), fileName: "x.gcc.json.gcc.json" }, { presetDir: dir });
+    expect((r.structuredContent as { fileName: string }).fileName).toBe("x.gcc.json.gcc.json");
   });
 
   it("does not save a preset that is invalid or whose formulas do not compile", async () => {

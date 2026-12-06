@@ -51,7 +51,7 @@ export async function handleSave(args: SaveArgs, deps: SaveDeps): Promise<ToolRe
     }
     const overwrite = args.overwrite === true;
     const exists = (): ToolResult =>
-      errorResult(`'${fileName}' already exists in the preset folder, so nothing was saved. Pass overwrite: true to replace it, or choose another fileName.`);
+      errorResult(`'${fileName}' already exists in the preset folder, so nothing was saved${requested !== undefined && requested !== fileName ? ` (the requested name '${requested}' became that file name)` : ""}. Pass overwrite: true to replace ${fileName}, or choose another fileName.`);
 
     try {
       await mkdir(dir, { recursive: true });
@@ -75,14 +75,15 @@ export async function handleSave(args: SaveArgs, deps: SaveDeps): Promise<ToolRe
         await writeFile(target, text, { encoding: "utf8", flag: "wx" }); // fails if the file appeared since the check
       } else {
         const temp = join(dir, `.${fileName}.${randomBytes(4).toString("hex")}.tmp`);
-        await writeFile(temp, text, { encoding: "utf8", flag: "wx" });
+        let renamed = false;
         try {
+          await writeFile(temp, text, { encoding: "utf8", flag: "wx" });
           failedAtRename = true;
           await rename(temp, target);
           failedAtRename = false;
-        } catch (err) {
-          await rm(temp, { force: true });
-          throw err;
+          renamed = true;
+        } finally {
+          if (!renamed) await rm(temp, { force: true }).catch(() => undefined); // a failed or half-finished write leaves no temp file
         }
       }
     } catch (err) {
