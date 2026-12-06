@@ -41,6 +41,14 @@ describe("saved presets", () => {
       expect(text(r)).toContain("does not exist yet");
     });
 
+    it("is an error when a part of the folder's path is a file", async () => {
+      const file = join(root, "a-file");
+      await writeFile(file, "x");
+      const r = await handleListSaved({}, { presetDir: join(file, "sub") });
+      expect(r.isError).toBe(true);
+      expect(text(r)).toContain("not a directory");
+    });
+
     it("lists .gcc.json and .json presets sorted by name with name, grid, layers, sliders and size", async () => {
       const hexy = makePreset({ name: "Hexy", grid: { kind: "hex-flat", cols: 4, rows: 3 } });
       await put("b-hex.gcc.json", hexy);

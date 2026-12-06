@@ -60,6 +60,7 @@ export async function handleSave(args: SaveArgs, deps: SaveDeps): Promise<ToolRe
     }
 
     let existed = false;
+    let failedAtRename = false;
     try {
       const info = await lstat(target);
       existed = true;
@@ -76,15 +77,19 @@ export async function handleSave(args: SaveArgs, deps: SaveDeps): Promise<ToolRe
         const temp = join(dir, `.${fileName}.${randomBytes(4).toString("hex")}.tmp`);
         await writeFile(temp, text, { encoding: "utf8", flag: "wx" });
         try {
+          failedAtRename = true;
           await rename(temp, target);
+          failedAtRename = false;
         } catch (err) {
           await rm(temp, { force: true });
           throw err;
         }
       }
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "EEXIST") return exists();
-      return failureResult(failure("io", `cannot write '${fileName}': ${describeFsError(err)}`));
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EEXIST") return exists();
+      const busy = failedAtRename && (code === "EPERM" || code === "EACCES" || code === "EBUSY") ? " (the existing file may be open in another program; close it and try again)" : "";
+      return failureResult(failure("io", `cannot write '${fileName}': ${describeFsError(err)}${busy}`));
     }
 
     const bytes = Buffer.byteLength(text, "utf8");

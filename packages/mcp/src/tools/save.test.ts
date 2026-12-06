@@ -167,7 +167,10 @@ describe("handleSave", () => {
     try {
       const r = await handleSave({ preset: asObject(makePreset({ name: "B", seed: 2 })), fileName: "same", overwrite: true }, { presetDir: dir });
       expect((await readdir(dir)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
-      if (r.isError) expect(text(r)).toMatch(/Could not read or write a file/);
+      if (r.isError) {
+        expect(text(r)).toMatch(/Could not read or write a file/);
+        expect(text(r)).toContain("may be open in another program");
+      }
     } finally {
       await handle.close();
     }

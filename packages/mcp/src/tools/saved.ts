@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { serializePreset } from "@gcc/core";
 import { describeFsError, failure, parsePresetText, validatePreset } from "@gcc/node";
@@ -28,6 +28,20 @@ interface Entry {
   note?: string;
 }
 
+/** True when the nearest existing ancestor of `dir` is something other than a directory. */
+async function ancestorIsNotDirectory(dir: string): Promise<boolean> {
+  let current = dirname(dir);
+  for (;;) {
+    try {
+      return !(await stat(current)).isDirectory();
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return false;
+      current = parent;
+    }
+  }
+}
+
 /** list_saved_presets: the presets in the configured folder (not recursive), sorted by file name. */
 export async function handleListSaved(_args: Record<string, never>, deps: SaveDeps): Promise<ToolResult> {
   try {
@@ -38,6 +52,10 @@ export async function handleListSaved(_args: Record<string, never>, deps: SaveDe
       names = await readdir(dir);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        // Windows reports ENOENT also when a part of the path is a file, so look at the nearest existing ancestor.
+        if (await ancestorIsNotDirectory(dir)) {
+          return failureResult(failure("io", `cannot use the preset folder '${dir}': a part of the path is not a directory`));
+        }
         return textResult(`The preset folder ${dir} does not exist yet: nothing has been saved.`, { folder: dir, presets: [], truncated: false });
       }
       return failureResult(failure("io", `cannot read the preset folder '${dir}': ${describeFsError(err)}`));
