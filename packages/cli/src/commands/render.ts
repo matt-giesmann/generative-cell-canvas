@@ -163,9 +163,50 @@ async function renderSingle(args: RenderArgs, jobs: Job[], io: Io): Promise<numb
   return 0;
 }
 
-async function renderBatch(_args: RenderArgs, _jobs: Job[], io: Io): Promise<number> {
-  await io.stderr.write("error: batch rendering is not built yet\n");
-  return 1;
+async function renderBatch(args: RenderArgs, jobs: Job[], io: Io): Promise<number> {
+  const outDir = args.outDir as string;
+  const fileNameOf = (job: Job) => `${job.baseName}.${args.format}`;
+
+  // Two inputs with the same output name (compared case-insensitively, as Windows does) would overwrite each other.
+  const seen = new Map<string, string>();
+  for (const job of jobs) {
+    const key = fileNameOf(job).toLowerCase();
+    const first = seen.get(key);
+    if (first !== undefined) {
+      await io.stderr.write(`error: '${first}' and '${job.label}' would both be written to '${fileNameOf(job)}'; rename one or render them separately\n`);
+      return 2;
+    }
+    seen.set(key, job.label);
+  }
+
+  let rendered = 0;
+  for (const job of jobs) {
+    const shown = join(outDir, fileNameOf(job));
+    const target = resolve(io.cwd, shown);
+    if (!args.force && (await pathExists(target))) {
+      await writeLines(io.stderr, [`FAIL ${job.label}: '${shown}' already exists (use --force to overwrite)`]);
+      continue;
+    }
+    const result = await renderJob(job, args, io);
+    if (!result.ok) {
+      const [first, ...others] = problemLines(job.label, result);
+      await writeLines(io.stderr, [`FAIL ${first}`, ...others]);
+      continue;
+    }
+    await writeLines(io.stderr, result.warnings.map((w) => `warning: ${job.label}: ${w}`));
+    const failed = await writeOutput(target, shown, result.data, args.force);
+    if (failed) {
+      await writeLines(io.stderr, [`FAIL ${job.label}: ${failed.errors[0]}`]);
+      continue;
+    }
+    rendered++;
+    await io.stdout.write(`ok   ${shown} (${result.width} x ${result.height} px)\n`);
+  }
+  const failedCount = jobs.length - rendered;
+  await io.stdout.write(
+    `Rendered ${rendered} of ${jobs.length} files${failedCount > 0 ? ` (${failedCount} failed)` : ""} into ${outDir}\n`
+  );
+  return failedCount > 0 ? 1 : 0;
 }
 
 export async function renderCommand(args: RenderArgs, io: Io): Promise<number> {
