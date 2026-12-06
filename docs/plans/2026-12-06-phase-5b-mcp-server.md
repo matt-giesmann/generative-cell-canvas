@@ -2317,7 +2317,7 @@ export async function handleLoad(args: LoadArgs, deps: SaveDeps): Promise<ToolRe
 
 **Files:**
 - Modify (replace the gate versions): `packages/mcp/src/server.ts`, `src/mcp.ts`
-- Create: `packages/mcp/src/main.ts`, `src/server.test.ts`
+- Create: `packages/mcp/src/main.ts`, `src/stdoutGuard.ts` (added during the task, see "As built"), `src/server.test.ts`
 
 - [ ] **Step 1: Write the failing tests** `packages/mcp/src/server.test.ts` (no process, no SDK transport: only checks that need no running server):
 
@@ -2658,7 +2658,7 @@ if (code !== null) process.exitCode = code;
 ### Task 10: Integration tests over stdio against the built bundle
 
 **Files:**
-- Modify: `packages/mcp/src/mcp.spawn.test.ts` (replace the gate tests)
+- Modify: `packages/mcp/src/mcp.spawn.test.ts` (replace the gate tests); the stdout purity test depends on `src/stdoutGuard.ts` (Task 9)
 
 These spawn `node packages/mcp/dist/mcp.js` and talk to it with the SDK client, exactly as a host would. They are the only tests that cover the shebang, the bundling, stdout purity, the SDK's schema validation and output validation, and start-up configuration.
 
