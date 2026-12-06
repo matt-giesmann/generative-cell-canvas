@@ -6,3 +6,9 @@ export {
   describeFsError, loadPresetFile, MAX_PRESET_FILE_BYTES, parsePresetText, readPresetFileText, validatePreset, validatePresetText,
 } from "./presetFile";
 export type { LoadResult, TextResult, ValidateResult } from "./presetFile";
+export { findShippedPreset, listShippedPresets } from "./shipped";
+export type { ShippedPresetInfo } from "./shipped";
+export {
+  describeConstants, describeFunctions, describeProperties, describeShapes, describeVariables, formulaReference,
+} from "./reference";
+export type { ConstantInfo, FormulaReference, FunctionInfo, PropertyInfo, ShapeInfo, VariableInfo } from "./reference";
