@@ -15,3 +15,6 @@ export type { ConstantInfo, FormulaReference, FunctionInfo, PropertyInfo, ShapeI
 export { checkRenderWidth, DEFAULT_RENDER_WIDTH, MAX_RENDER_WIDTH, MIN_RENDER_WIDTH } from "./renderTypes";
 export type { RenderOptions, RenderOutput, RenderResult } from "./renderTypes";
 export { renderPresetToSvg } from "./svg";
+export { renderPresetToPng } from "./png";
+export { readPngHeader } from "./pngHeader";
+export type { PngHeader } from "./pngHeader";
