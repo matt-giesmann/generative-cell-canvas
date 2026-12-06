@@ -1,0 +1,30 @@
+{
+  "name": "@gcc/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Command-line tool for Generative Cell Canvas: render presets to PNG or SVG, validate them, list the formula vocabulary.",
+  "type": "module",
+  "bin": {
+    "gcc-canvas": "dist/cli.js",
+    "gcc": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "vite build --config vite.build.config.ts",
+    "dev": "vite build --config vite.build.config.ts --watch",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@gcc/core": "workspace:*",
+    "@gcc/node": "workspace:*",
+    "@napi-rs/canvas": "^1.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
