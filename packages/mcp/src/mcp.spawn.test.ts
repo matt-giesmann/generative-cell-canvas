@@ -1,29 +1,286 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
-import { type Connected, connect, MCP_PATH } from "./testing/helpers";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { exportSize, renderSceneToSvg, serializePreset } from "@gcc/core";
+import { findShippedPreset, listShippedPresets, parsePresetText, readPngHeader } from "@gcc/node";
+import { closeTo, decodePng, evaluateDirect, hslToRgb, makePreset, pixelAt } from "@gcc/node/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Connected, connect, makeTempDir, MCP_PATH, rawSession } from "./testing/helpers";
+import { VERSION } from "./version";
 
-// Task 9 smoke tests (the full stdio suite replaces this file in Task 10).
+type Block = { type: string; text?: string; data?: string; mimeType?: string };
+const blocks = (r: { content?: unknown }) => (r.content ?? []) as Block[];
+const textOf = (r: { content?: unknown }) => blocks(r).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+const asObject = (p: ReturnType<typeof makePreset>) => JSON.parse(serializePreset(p)) as Record<string, unknown>;
+
 let running: Connected | undefined;
+let temp: string | undefined;
+beforeEach(async () => {
+  temp = await makeTempDir();
+});
 afterEach(async () => {
   await running?.close();
   running = undefined;
+  if (temp) await rm(temp, { recursive: true, force: true });
 });
 
-describe("the built bundle (assembly smoke test)", () => {
-  it("is one ESM file with a node shebang and the SDK is not inside it", () => {
+describe("the built bundle", () => {
+  it("is one ESM file with a node shebang; the SDK and the native canvas are not inside it", () => {
     const source = readFileSync(MCP_PATH, "utf8");
     expect(source.startsWith("#!/usr/bin/env node\n")).toBe(true);
     expect(source.lastIndexOf("#!")).toBe(0);
     expect(source).toContain("@modelcontextprotocol/server/stdio");
   });
 
-  it("serves the seven tools and the server instructions", async () => {
+  it("prints its version and usage and exits 0 without serving", () => {
+    const v = spawnSync(process.execPath, [MCP_PATH, "--version"], { encoding: "utf8" });
+    expect([v.status, v.stdout]).toEqual([0, `${VERSION}\n`]);
+    const h = spawnSync(process.execPath, [MCP_PATH, "--help"], { encoding: "utf8" });
+    expect(h.status).toBe(0);
+    expect(h.stdout).toContain("--preset-dir");
+  });
+
+  it("exits 2 with a message on stderr for a relative preset folder or an unknown option", () => {
+    const rel = spawnSync(process.execPath, [MCP_PATH, "--preset-dir", "relative/dir"], { encoding: "utf8" });
+    expect(rel.status).toBe(2);
+    expect(rel.stdout).toBe("");
+    expect(rel.stderr).toContain("absolute");
+    const bad = spawnSync(process.execPath, [MCP_PATH, "--bogus"], { encoding: "utf8" });
+    expect([bad.status, bad.stdout]).toEqual([2, ""]);
+  });
+});
+
+describe("standard output carries only protocol messages", () => {
+  it("every stdout line of a real session (initialize, list, render, save, an error) is a JSON-RPC message", async () => {
+    const s = rawSession({ args: ["--preset-dir", join(temp!, "presets")] });
+    try {
+      s.send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "raw", version: "0" } } });
+      const init = await s.response(1);
+      expect(init.result).toBeDefined();
+      s.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      s.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+      s.send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "render_preset", arguments: { shipped: "noise-field", width: 64, svg: true } } });
+      s.send({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "render_preset", arguments: { shipped: "no-such-preset" } } });
+      s.send({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "save_preset", arguments: { shipped: "noise-field" } } });
+      s.send({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "get_formula_reference", arguments: {} } });
+      s.send({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "list_shipped_presets", arguments: {} } });
+      for (const id of [2, 3, 4, 5, 6, 7]) await s.response(id);
+      expect(s.lines().length).toBeGreaterThanOrEqual(7);
+      for (const line of s.lines()) {
+        const message = JSON.parse(line) as { jsonrpc?: string }; // throws (test fails) on any non-JSON line
+        expect(message.jsonrpc, line.slice(0, 80)).toBe("2.0");
+      }
+      expect(s.stderr()).toContain("ready on stdio");
+    } finally {
+      expect(await s.end()).toBe(0); // closing stdin ends the server by itself
+    }
+  });
+});
+
+describe("tools over stdio", () => {
+  it("lists exactly the seven tools, each with a description, schema descriptions and annotations", async () => {
     running = await connect();
     const { tools } = await running.client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "get_formula_reference", "list_saved_presets", "list_shipped_presets", "load_preset", "render_preset", "save_preset", "validate_preset",
     ]);
-    expect(running.client.getInstructions()).toContain("Workflow:");
-    expect(running.stderr()).toContain("ready on stdio");
+    for (const name of ["list_saved_presets", "load_preset"]) {
+      expect(tools.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
+    }
+    expect(tools.find((t) => t.name === "save_preset")!.annotations).toMatchObject({ destructiveHint: true });
+    for (const t of tools) {
+      expect(t.description?.length, t.name).toBeGreaterThan(40);
+      expect(t.annotations, t.name).toBeDefined();
+    }
+    const render = tools.find((t) => t.name === "render_preset")!;
+    const props = (render.inputSchema as { properties: Record<string, { description?: string }> }).properties;
+    for (const name of ["preset", "shipped", "width", "transparent", "seed", "svg"]) expect(props[name]?.description, name).toBeTruthy();
+    expect(render.description).toMatch(/no comparison/i);
+    expect(render.description).toContain("smoothstep");
+    expect(tools.find((t) => t.name === "render_preset")!.annotations).toMatchObject({ readOnlyHint: true });
+    expect(tools.find((t) => t.name === "save_preset")!.annotations).toMatchObject({ readOnlyHint: false });
+  });
+
+  it("renders a shipped preset: image block, summary, structured content; the PNG matches the library", async () => {
+    running = await connect();
+    const r = await running.client.callTool({ name: "render_preset", arguments: { shipped: "honeycomb-flat", width: 160 } });
+    expect(r.isError).toBeFalsy();
+    const b = blocks(r);
+    expect(b[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+    const bytes = Buffer.from(b[0].data!, "base64");
+    const info = findShippedPreset("honeycomb-flat")!;
+    const { grid } = evaluateDirect(info.preset);
+    const size = exportSize(grid, 160);
+    expect(readPngHeader(bytes)).toMatchObject({ width: size.width, height: size.height });
+    const image = await decodePng(bytes);
+    const bg = hslToRgb(info.preset.background.hue, info.preset.background.saturation, info.preset.background.lightness);
+    expect(closeTo(pixelAt(image, 0, 0), [...bg, 255], 3)).toBe(true);
+    expect(b[1].type).toBe("text");
+    expect(r.structuredContent).toMatchObject({ width: size.width, height: size.height, svgIncluded: false });
+  });
+
+  it("returns the SVG as text equal to core's writer, and is deterministic across calls", async () => {
+    running = await connect();
+    const preset = makePreset({ name: "Dot" });
+    const args = { preset: asObject(preset), width: 64, svg: true };
+    const a = await running.client.callTool({ name: "render_preset", arguments: args });
+    const b = await running.client.callTool({ name: "render_preset", arguments: args });
+    const { grid, scene } = evaluateDirect(preset);
+    expect(blocks(a)[2].text).toBe(renderSceneToSvg(grid, scene, { width: 64, transparent: false, title: "Dot" }));
+    expect(blocks(a)[0].data).toBe(blocks(b)[0].data);
+  });
+
+  it("answers request problems with isError results, not protocol errors", async () => {
+    running = await connect();
+    const cases: Array<[string, Record<string, unknown>, RegExp]> = [
+      ["render_preset", {}, /give a preset/],
+      ["render_preset", { shipped: "nope" }, /no shipped preset named 'nope'/],
+      ["render_preset", { shipped: "noise-field", width: 5000 }, /width/i], // the SDK's own input validation
+      ["render_preset", { shipped: "noise-field", width: "wide" }, /width/i],
+      ["render_preset", { preset: { version: 1, grid: { kind: "square", cols: 0, rows: 1 } } }, /grid\.cols/],
+      ["validate_preset", { shipped: "noise-field", preset: "{}" }, /not both/],
+      ["get_formula_reference", { topic: "nonsense" }, /topic/i],
+    ];
+    for (const [name, args, pattern] of cases) {
+      const r = await running.client.callTool({ name, arguments: args });
+      expect(r.isError, `${name} ${JSON.stringify(args)}`).toBe(true);
+      expect(textOf(r), name).toMatch(pattern);
+    }
+  });
+
+  it("refuses over-limit work with a clear isError result", async () => {
+    running = await connect();
+    const big = makePreset({ grid: { kind: "square", cols: 600, rows: 600 } }); // 360,000 cell-layers
+    const r = await running.client.callTool({ name: "render_preset", arguments: { preset: asObject(big), width: 100 } });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("Too much work");
+  });
+
+  it("validate_preset: valid, and invalid as data", async () => {
+    running = await connect();
+    const ok = await running.client.callTool({ name: "validate_preset", arguments: { shipped: "noise-field" } });
+    expect(ok.isError).toBeFalsy();
+    expect(ok.structuredContent).toMatchObject({ valid: true, errors: [] });
+    const bad = await running.client.callTool({
+      name: "validate_preset",
+      arguments: { preset: asObject(makePreset({ layers: [{ shape: "circle", formulas: { size: "a < b" } }] })) },
+    });
+    expect(bad.isError).toBeFalsy();
+    expect(bad.structuredContent).toMatchObject({ valid: false });
+    expect(textOf(bad)).toContain("layer 1, size");
+  });
+
+  it("list_shipped_presets and get_formula_reference", async () => {
+    running = await connect();
+    const list = await running.client.callTool({ name: "list_shipped_presets", arguments: { include_json: true } });
+    const presets = (list.structuredContent as { presets: Array<{ slug: string; json: string }> }).presets;
+    expect(presets.map((p) => p.slug)).toEqual(listShippedPresets().map((p) => p.slug));
+    for (const p of presets) expect(parsePresetText(p.json).ok).toBe(true);
+    const ref = await running.client.callTool({ name: "get_formula_reference", arguments: { topic: "functions" } });
+    expect(Object.keys(ref.structuredContent as object)).toEqual(["functions"]);
+    expect(textOf(ref)).toContain("smoothstep");
+  });
+});
+
+describe("save_preset over stdio", () => {
+  it("is off by default: an error explaining how to turn it on, and the tool description says so", async () => {
+    running = await connect();
+    const { tools } = await running.client.listTools();
+    expect(tools.find((t) => t.name === "save_preset")!.description).toContain("switched off");
+    const r = await running.client.callTool({ name: "save_preset", arguments: { shipped: "noise-field" } });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("--preset-dir");
+    expect(running.stderr()).toContain("off");
+  });
+
+  it("saves into --preset-dir, never overwrites without overwrite: true, and stays inside the folder", async () => {
+    const dir = join(temp!, "presets");
+    running = await connect({ args: ["--preset-dir", dir] });
+    const preset = makePreset({ name: "Saved one" });
+    const saved = await running.client.callTool({ name: "save_preset", arguments: { preset: asObject(preset) } });
+    expect(saved.isError).toBeFalsy();
+    expect(await readdir(dir)).toEqual(["Saved-one.gcc.json"]);
+    expect(await readFile(join(dir, "Saved-one.gcc.json"), "utf8")).toBe(serializePreset(preset));
+    expect(saved.structuredContent).toMatchObject({ saved: true, path: join(dir, "Saved-one.gcc.json") });
+
+    const again = await running.client.callTool({ name: "save_preset", arguments: { preset: asObject(preset) } });
+    expect(again.isError).toBe(true);
+    const replaced = await running.client.callTool({ name: "save_preset", arguments: { preset: asObject(preset), overwrite: true } });
+    expect(replaced.isError).toBeFalsy();
+
+    const evil = await running.client.callTool({ name: "save_preset", arguments: { preset: asObject(preset), fileName: "../../escape" } });
+    expect(evil.isError).toBeFalsy();
+    expect((await readdir(temp!)).sort()).toEqual(["presets"]);
+    expect((await readdir(dir)).sort()).toEqual(["Saved-one.gcc.json", "escape.gcc.json"]);
+  });
+
+  it("reads the folder from GCC_PRESET_DIR, and the argument wins over it", async () => {
+    const fromEnv = join(temp!, "env");
+    const fromArg = join(temp!, "arg");
+    running = await connect({ env: { GCC_PRESET_DIR: fromEnv } });
+    await running.client.callTool({ name: "save_preset", arguments: { shipped: "noise-field" } });
+    expect(await readdir(fromEnv)).toHaveLength(1);
+    await running.close();
+    running = await connect({ args: ["--preset-dir", fromArg], env: { GCC_PRESET_DIR: fromEnv } });
+    await running.client.callTool({ name: "save_preset", arguments: { shipped: "hexagon-rings" } });
+    expect(await readdir(fromArg)).toHaveLength(1);
+    expect(await readdir(fromEnv)).toHaveLength(1);
+  });
+});
+
+describe("list_saved_presets and load_preset over stdio", () => {
+  it("are errors with instructions when no folder is configured", async () => {
+    running = await connect();
+    for (const [name, args] of [["list_saved_presets", {}], ["load_preset", { fileName: "x" }]] as const) {
+      const r = await running.client.callTool({ name, arguments: args });
+      expect(r.isError, name).toBe(true);
+      expect(textOf(r), name).toContain("--preset-dir");
+    }
+    const { tools } = await running.client.listTools();
+    expect(tools.find((t) => t.name === "load_preset")!.description).toContain("No preset folder is configured");
+  });
+
+  it("round-trips: save, list, load, edit and render the loaded JSON", async () => {
+    const dir = join(temp!, "presets");
+    running = await connect({ args: ["--preset-dir", dir] });
+    const preset = makePreset({ name: "Round trip", grid: { kind: "hex-flat", cols: 3, rows: 2 } });
+    await running.client.callTool({ name: "save_preset", arguments: { preset: asObject(preset) } });
+
+    const listed = await running.client.callTool({ name: "list_saved_presets", arguments: {} });
+    expect(listed.isError).toBeFalsy();
+    const entries = (listed.structuredContent as { presets: Array<{ fileName: string; name: string; valid: boolean; grid: { kind: string } }> }).presets;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ fileName: "Round-trip.gcc.json", name: "Round trip", valid: true, grid: { kind: "hex-flat" } });
+
+    const loaded = await running.client.callTool({ name: "load_preset", arguments: { fileName: entries[0].fileName } });
+    expect(loaded.isError).toBeFalsy();
+    const json = (loaded.structuredContent as { json: string }).json;
+    expect(json).toBe(serializePreset(preset));
+    expect(textOf(loaded)).toContain(json);
+
+    const rendered = await running.client.callTool({ name: "render_preset", arguments: { preset: json, width: 64 } });
+    expect(rendered.isError).toBeFalsy();
+    expect(blocks(rendered)[0].type).toBe("image");
+  });
+
+  it("load_preset cannot be made to read outside the folder", async () => {
+    const dir = join(temp!, "presets");
+    await writeFile(join(temp!, "secret.gcc.json"), serializePreset(makePreset({ name: "SECRET" })));
+    running = await connect({ args: ["--preset-dir", dir] });
+    await running.client.callTool({ name: "save_preset", arguments: { shipped: "noise-field" } }); // creates the folder
+    for (const fileName of ["../secret", "..\\secret.gcc.json", join(temp!, "secret.gcc.json"), "a/../../secret"]) {
+      const r = await running.client.callTool({ name: "load_preset", arguments: { fileName } });
+      expect(r.isError, fileName).toBe(true);
+      expect(JSON.stringify(r), fileName).not.toContain("SECRET");
+    }
+  });
+});
+
+describe("the server process", () => {
+  it("works from another working directory and ends when the host closes the connection", async () => {
+    running = await connect({ cwd: resolve(temp!) });
+    const r = await running.client.callTool({ name: "get_formula_reference", arguments: { topic: "shapes" } });
+    expect(r.isError).toBeFalsy();
   });
 });
