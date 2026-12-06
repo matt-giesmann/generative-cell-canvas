@@ -23,7 +23,8 @@ A personal creative tool. Cells on a square or hex grid are drawn from user-writ
 ## Tech stack
 
 - TypeScript everywhere, built with Vite, tested with Vitest.
-- pnpm workspaces: `core`, `web`, `cli`.
+- pnpm workspaces: `core`, `node`, `cli`, `web`.
+- Node library (`@gcc/node`): preset file loading, evaluation, PNG via `@napi-rs/canvas`, SVG via core; used by the CLI and, later, the MCP server.
 - UI framework: React (chosen over Angular; the UI is a thin shell over the framework-free core, so this is easy to revisit). Tailwind CSS for styling.
 - Formula editor: CodeMirror 6 (inline error markers, autocomplete).
 - Formula parsing: mathjs (`math.parse` only) plus our own AST-to-JS code generator.
@@ -83,7 +84,8 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 3b. (DONE 2026-12-04, branch phase-3b-formula-editors; see "Phase 3 decisions (editors)" and "Phase 3b findings") Editors: CodeMirror 6 formula editors with highlighting, inline error markers, autocomplete and hover help from the registry, slider value display, ARIA fix for error tabs.
 4a. (DONE 2026-12-04, branch phase-4a-speed-and-presets; see "Phase 4a decisions" and "Phase 4a findings") Typing-latency fix (debounce plus an Updating hint), versioned zod preset schema in core, shipped presets with fingerprint tests, localStorage saved presets and autosaved draft, JSON import/export.
 4b. (DONE 2026-12-05, branch phase-4b-export; see "Phase 4b decisions (export)" and "Phase 4b findings") Export: PNG at 1080, 2160, 3840 or a custom width up to 8192 (height from the grid aspect), SVG writer in core, transparent-background option, size and limit warnings.
-5. (NEXT) CLI/MCP: render, validate and list commands over core. The CLI reuses core's `renderSceneToSvg`, `exportSize`, `describeExportRisk`, `describeSvgRisk` and the preset schema; PNG in Node goes through `@napi-rs/canvas` and `renderScene` (the same `skipBackground` option); the SVG warning above 150 x 150 cells is reachable there (the web caps at 100 x 100).
+5a. (DONE 2026-12-05, branch phase-5a-cli; see "Phase 5a decisions (CLI)" and "Phase 5a findings (carry into 5b)") CLI: the gcc-canvas command (bin aliases gcc-canvas and gcc) with render (file, stdin, shipped preset by name, batch; PNG via @napi-rs/canvas, SVG via core; width, transparent and seed overrides), validate (schema plus formula dry run, --json) and list (presets and the formula vocabulary, --json), over a reusable @gcc/node library package.
+5b. (NEXT) MCP server over @gcc/node: tools validate_preset and render_preset (image content block), list shipped presets and the formula reference, save a preset to a folder on disk. Possibly 5c: a live link to the open browser tab.
 6. Later: animation with `t`, WebGL/GLSL, multi-layer UI, audio, cursor variables, double-buffered state, video capture, live chat-to-browser link.
 
 ## Open items
@@ -162,7 +164,7 @@ About 35 context calls per cell for two layers. Not animation-ready: evaluateSce
 - Commit 0329d81 "reject sparse layers arrays": validation and evaluation use indexed loops, so a layers array with holes throws `PipelineError` kind "scene" ("Layer N must be an object").
 - Commit 72cd576: `resolveGeometry` treats non-finite or missing values as defaults and caps stroke width at one cell side (its commit message mentions only the hardening).
 - The renderer skips the stroke when the resolved stroke size is 0.
-- `ShapeCtx2D` was type-checked against a browser `CanvasRenderingContext2D` (`App.tsx` passes `getContext("2d")` to `renderScene` and typechecks) and, in a one-off scratch check outside the repo, against a napi-like structural stand-in. No committed test covers the napi shape.
+- `ShapeCtx2D` was type-checked against a browser `CanvasRenderingContext2D` (`App.tsx` passes `getContext("2d")` to `renderScene` and typechecks) and, in a one-off scratch check outside the repo, against a napi-like structural stand-in. No committed test covers the napi shape. (Resolved in 5a: tested against the real @napi-rs/canvas context.)
 - The web page gained a scene JSON editor (hexagon-ring preset by default) instead of per-property fields.
 
 **Open items for 2b**
@@ -393,7 +395,7 @@ Split decided with the user on 2026-12-05: 4a is typing speed plus the preset fo
 - **Settings verified:** width and transparent persist across reload under `gcc.export.v1`; invalid stored data falls back to defaults with no alert; the draft key is unchanged by exports.
 - **Deviations from the plan:** `sceneGolden.test.ts` added (golden call logs captured before the `planShape` refactor); the status-role test asserts no `role="status"` rather than one; `ExportPanel` has a ref guard against double clicks; the estimator constants and the review fixes above.
 - **Known limits:**
-  - The web grid cap is 100 x 100, so the 150 x 150 SVG cell warning cannot fire in the web UI; it applies to the CLI and MCP.
+  - The web grid cap is 100 x 100, so the 150 x 150 SVG cell warning cannot fire in the web UI; it applies to the CLI and MCP. (Reachable in the CLI; see Phase 5a findings.)
   - Safari and iOS canvas limits were set from documentation and not verified on a device.
   - The fake canvas `getImageData` does not reflect drawing.
   - Export is synchronous per click: a 100 MB SVG blocks the page for about 5 to 10 s. A worker is the real fix, the same as for the evaluation worker.
@@ -403,6 +405,97 @@ Split decided with the user on 2026-12-05: 4a is typing speed plus the preset fo
   - Typed preset name not persisted across reload (carry into Phase 5/6).
   - No animated or multi-frame export; fonts are not involved; SVG coordinates are rounded to 3 decimals (visible only at extreme zoom); `hsl()` colours are converted to hex (one 8-bit step at most).
   - For Phase 5: reuse `renderSceneToSvg`, `exportSize`, `describeExportRisk`, `describeSvgRisk`, `renderScene` with `skipBackground`; `PRESET_VERSION` is still 1.
+
+## Phase 5a decisions (CLI)
+
+- **Library package `@gcc/node`.** The reusable layer is a separate package, not a subpath of the CLI: the MCP server (5b) should depend on a library, not on a package that also holds argument parsing and help text; the native canvas dependency, file loading and rendering belong together; it follows core's pattern (source-consumed TypeScript, `exports` point at `.ts`). Rule: no `process.exit`, no `console`, no `process.argv` or standard streams; it takes paths, text and options and returns results. Only `loadPresetFile`/`readPresetFileText` touch the file system; writing outputs is the caller's job. The CLI also lists `@napi-rs/canvas` in its own `package.json` because the bundle leaves it external.
+- **Bin names.** `gcc` is also the GNU C compiler, so the canonical bin is `gcc-canvas` and `gcc` is an alias (the project scope is `@gcc`). Docs and messages say `gcc-canvas`. Where GNU `gcc` is on `PATH` the alias hides or is hidden; drop it from `bin` there. Inside the workspace: `node packages/cli/dist/cli.js` or the root script `pnpm gcc`.
+- **Build.** `vite build` in SSR mode (`ssr.noExternal: true`, only `@napi-rs/canvas` external, target `node22`, not minified) writes one ESM file, `packages/cli/dist/cli.js`. No new bundler. The shebang comes from the entry file (a `banner` would duplicate it and break the build). Tests build the bundle first through a Vitest global setup.
+- **Arguments.** `node:util` `parseArgs` in strict mode, one options table per command, a hand-written dispatcher. Negative numbers are written `--seed=-5`; a lone `-` is stdin or stdout.
+- **Commands and inputs.** `render`, `validate`, `list`, `--help`, `--version`. `render` takes a file, `-` (stdin), `--preset NAME` (repeatable) or a directory (every `*.json` directly inside, sorted, not recursive). Single mode: one input and `-o FILE` (format from the extension; `--format` for `-o -`). Batch mode: `--out-dir DIR` and `--format png|svg` (default png); names come from the input stem or slug; colliding names (case-insensitive) are a usage error before anything renders. Slugs (`hexagon-rings`, `honeycomb-flat`, `honeycomb-pointy`, `noise-field`) are defined in `@gcc/node`; the full name works too.
+- **Overrides.** `--width N` (1 to 100000, default 1080, also the nominal SVG width), `--transparent`, `--seed N` (replaces the preset's seed for this render only; passed to `buildFrame`, the preset is not copied or modified).
+- **Limits are core's, unchanged.** PNG: `exportSize` and `describeExportRisk` (blocked is exit 1, warn prints `warning:` on stderr and proceeds). SVG: `describeSvgRisk(grid, estimateSvgBytes(scene))`. No `--force` for warnings (a terminal has no dialog to confirm).
+- **`--force` means overwrite.** An existing output is an error unless `--force`, checked before rendering; files are written with the `wx` flag otherwise. In a batch an existing file fails only that file. Directories are created as needed; nothing is created when rendering fails.
+- **stdout versus stderr.** stdout: image bytes for `-o -`, `wrote`/`ok` lines and summaries, `validate` OK lines, `list` output, all `--json`. stderr: `error:`, `warning:`, batch `FAIL` lines, usage errors. A PNG is refused when stdout is a terminal.
+- **EPIPE.** A closed output pipe (`... | head -c 60`) is the reader's choice, not a failure: `sinkFor` in `io.ts` swallows EPIPE, later writes become no-ops and the command exits with its normal code, silently. Other write errors (ENOSPC) are still reported.
+- **Exit codes.** 0 success; 1 request failed (unreadable or invalid preset, formula errors, limits, render or write failure, any batch file failed); 2 usage error (including an unknown preset name, which lists the valid ones, and batch name collisions). No arguments is 2; `--help` and `--version` are 0.
+- **`validate`.** `parsePreset` (every error with its field path) plus a dry run on a grid cut down to at most 2 x 2 cells of the same kind, which compiles every formula (syntax, unknown names, slider references, `q`/`s` on a square grid). Run-time results such as non-finite values are not reported. `--json` prints `{ ok, file, name?, grid?, layers?, sliders?, errors }` on stdout for both outcomes.
+- **`list`.** Topics `presets`, `functions`, `variables`, `constants`, `properties`, `shapes`; aligned plain tables or `--json`; all content from core's registries so it cannot drift from the app.
+- **Canvas mapping.** The `@napi-rs/canvas` context goes to core's `renderScene` through a one-line cast to `ShapeCtx2D`. The native module is imported dynamically inside `renderPresetToPng`, so `validate`, `list` and SVG never load it and still work if the binary is missing. A gate test reads back real pixels to prove Skia accepts core's `hsl(h s% l% / a)` strings.
+- **Work limit.** `buildFrame` refuses cells x layers above `maxCellLayers` (default `DEFAULT_MAX_CELL_LAYERS` 2,500,000, measured in Task 12; the schema allows 4,000,000) because evaluating a huge grid can exhaust Node's heap, a hard crash. The CLI exposes `--max-cell-layers N`; the error says how to raise it; 5b should pass a much smaller number.
+- **Determinism.** Same preset, width, transparency and seed give byte-identical SVG and, on one machine and canvas build, byte-identical PNG. PNG hashes are not committed because Skia output is only stable per machine; PNG tests are structural (signature, IHDR size, corner and cell colours, alpha, colour count, seed sensitivity). SVG is compared byte for byte with core's `renderSceneToSvg` on an independently built grid and scene.
+- **Messages.** One shape: `error: <label>: <message>`, or `error: <label>: N problems:` with indented lines. Library messages are complete sentences without a program name so the MCP server can show them as they are. A leading BOM is ignored; files over 5,000,000 characters are refused.
+- **Result shape.** Every fallible library function returns `{ ok: true, ... }` or `{ ok: false, kind: "invalid" | "io" | "limit" | "evaluate" | "encode", errors }`; nothing throws for expected problems.
+- **Deliberate duplication.** `describeEvalError` repeats the web's `describeError` (about 15 lines) so this phase touches no core or web file.
+- **5b hand-off API.** `@gcc/node` exports exactly what the MCP tools need: `loadPresetFile`, `parsePresetText`, `validatePresetText`, `renderPresetToPng`, `renderPresetToSvg`, `listShippedPresets`, `findShippedPreset`, `formulaReference`, `readPngHeader`; an exact-export-list test pins the surface.
+- **User decisions (2026-12-05).** Phase 5 split into 5a (CLI) and 5b (MCP); v1 has render with overrides and stdin, validate with `--json`, list with `--json`, shipped presets by name and batch with a per-file summary and exit 1 on any failure; `util.parseArgs`; `@napi-rs/canvas` for PNG; a reusable library layer.
+
+## Phase 5a findings (carry into 5b)
+
+- **Versions and counts:** `@napi-rs/canvas` 1.2.1, `@types/node` 22.20.7. Tests at the end: core 325, web 377 (both unchanged), node 58, cli 71 (`pnpm test`, `pnpm typecheck` clean). Web bundle unchanged at 1,354.20 kB (404.86 kB gzip); `packages/cli/dist/cli.js` 1,938.60 kB (420.14 kB gzip). No core or web source file changed.
+- **Deviations from the plan:** the colour adapter was NOT needed (Skia parses core's `hsl(h s% l% / a)`); named ESM imports from `@napi-rs/canvas` work (no default-import change); `parseArgs` accepts `-o -` (no pre-scan); core's SVG starts with an XML declaration, so two tests assert `startsWith("<?xml")`; `sinkFor` EPIPE handling was added after `render -o - | head` crashed; `DEFAULT_MAX_CELL_LAYERS` changed from the provisional 1,000,000 to 2,500,000 (test first). Two cosmetic items were fixed at the end: the batch summary line now prints the output directory with the same separators as the `ok`/`FAIL` lines, and an output path whose parent is a file now says "a part of the path is not a directory" instead of a bare "already exists".
+- **Registry:** `.npmrc` was switched to the public npm registry because the internal host did not resolve. pnpm then refused the committed lockfile (`ERR_PNPM_TARBALL_URL_MISMATCH`), so the lockfile was regenerated (`pnpm clean --lockfile`, `pnpm install`) and now records `registry.npmjs.org` tarball URLs (a large diff). If the internal registry is wanted back, regenerate the lockfile on the VPN.
+- **Work-limit table (Windows 11, Node 22.22.3; square grid, circle layer, `fillHue: "x * 3 + y"`, 1080 px PNG; seconds, maxRSS):**
+
+  | grid x layers | cell-layers | seconds | maxRSS MB |
+  |---|---|---|---|
+  | 100 x 100 x 1 | 10,000 | 0.70 | 132 |
+  | 300 x 300 x 1 | 90,000 | 1.33 | 190 |
+  | 700 x 700 x 1 | 490,000 | 4.5 | 372 |
+  | 1000 x 1000 x 1 | 1,000,000 | 8.3 | 608 |
+  | 700 x 700 x 2 | 980,000 | 8.2 | 600 |
+  | 1000 x 1000 x 2 | 2,000,000 | 16.2 | 1,062 |
+  | 1118 x 1118 x 2 | 2,500,000 | 20.8 | 1,292 |
+  | 1225 x 1225 x 2 | 3,000,000 | 24.5 | 1,556 |
+  | 1414 x 1414 x 2 | 3,998,792 | 32.0 | 2,032 |
+
+  Cost is linear: about 8 s per million cell-layers and about 480 bytes of RSS per cell-layer (baseline about 90 MB). 2,500,000 is the largest round number under about 1.5 GB (3,000,000 misses by 56 MB). A layer with all 14 properties as formulas, or a hex grid, costs about the same at 1,000,000 (530 to 592 MB, 10 s). A 2000 x 2000 grid is not a valid preset (the schema caps cells at 2,000,000). Startup: `--version` 0.37 to 0.40 s, `list functions` 0.37 to 0.43 s, `validate` of a small file about 0.4 s.
+- **PNG 8192 (hexagon-rings):** 2.6 s, 361 MB RSS, 4.5 MB file, with core's "Large image (67.1 megapixels)" warning on stderr. `--width 5000`: warning at 25.0 megapixels, file made. `--width 20000`: blocked, exit 1, core's text, no file created.
+- **SVG timing and memory (known limit and follow-up):** 100 x 100: 0.44 s, 551.7 KB, no warning. 160 x 160 (25,600 cells): warning "Large SVG: about 1.8 MB", 1.5 MB file. 700 x 700 (490,000 circles): warning at 34.3 MB estimated, 29.5 MB file, 1.9 s, 667 MB RSS. 1000 x 1000: 58.5 MB, 4.6 s, 1,240 MB. 1414 x 1414: 121.4 MB, 6.5 s, 2,380 MB. 1414 x 1414 x 2: blocked ("about 279.9 MB, over the 200.0 MB limit", exit 1, no file) but only after evaluating (2.0 GB RSS, 3.6 s). **SVG output needs about 20 times its size in RSS** (121 MB took 2.4 GB), so a render just under the 200 MB refusal ceiling needs about 3.5 to 4 GB. The cell-layer guard does not bound this (it counts cells, not output bytes). Follow-up: lower the CLI/library SVG refusal, or check the estimated bytes against a memory budget (an option on `renderPresetToSvg`, and a small one for 5b), before the string is built.
+- **Skia rasterisation of the SVGs** (honeycomb-flat, hexagon-rings) looks the same as the direct PNGs (same hairlines between hexagons, colours, layout); the file sizes differ by a few hundred bytes. The four direct PNGs look like the app's canvas at seed 1. `start ""` on a PNG and an SVG through `cmd.exe` returned 0; what the default viewer and browser showed could not be observed from the tool shell.
+- **Transparent:** PNG 1080 x 812 (honeycomb-pointy): all four corners RGBA (0,0,0,0); 712,013 opaque, 114,652 fully transparent, 50,295 partial pixels. Transparent SVG has 0 `<rect` versus 1 in the opaque one.
+- **Determinism and hashes** (honeycomb-flat, defaults, this machine only): PNG twice byte-identical, SVG twice byte-identical, `--preset` by name equals by slug. `sha256` PNG `1575c5f2b3f60ccaa2333e24533f9c23754ee321a25b4f9ecff7de69523b2932`, SVG `976d0704b17a74cd77fd6f14cfba2e2310ba4c76fff889939cafdc82d973e4ec`. These hashes are NOT committed as tests: Skia output is only stable per machine. `--seed 2` and `--seed=-5` change the PNG; the file does not change.
+- **pnpm and shells:** `pnpm gcc --version`, `--help` and `render --help` pass flags through to the CLI (pnpm does not intercept them). The bundle ran the same from Git Bash, `cmd.exe` and PowerShell, from another working directory, with spaces in paths and with backslash or forward-slash paths. Bin shims are untested (no global link was made); `bin` lists both names.
+- **Git Bash path gotcha:** Git Bash converts most path arguments to `C:/...`, but an argument it does not convert (for example `-o /c/Users/x/out.png`) reaches Node as `/c/Users/x/out.png`, which Node resolves to `C:\c\Users\x\out.png`: the render "succeeds" into a stray `C:\c` tree. This is Git Bash behaviour, not a CLI defect. Use Windows paths (`C:\Users\...`) or relative paths. (A stray `C:\c` tree from the test could not be removed by the agent; the user may want to delete it.)
+- **Bad-input table (command, exit, message; paths shortened):**
+
+  | command | exit | message |
+  |---|---|---|
+  | missing file | 1 | `error: <path>: no such file or directory` |
+  | dir with no json | 1 | `error: no .json files found in '<dir>'` |
+  | not JSON | 1 | `not valid JSON: Unexpected token 'h', "this is not"... is not valid JSON` |
+  | empty file | 1 | `the input is empty` |
+  | BOM file | 0 | renders normally |
+  | 4 schema errors | 1 | `4 problems:` then `grid.cols: must be at least 1`, `seed: must be a number`, `background.hue: must be a number`, `layers[0].shape: unknown shape 'blob' (known: polygon, circle)` |
+  | version 2 | 1 | `This preset has version 2, but this app only understands versions up to 1. Update the app to open it.` |
+  | formula `nope(` | 1 | `layer 1, size: Unexpected end of expression (at char 5)` |
+  | unknown variable | 1 | `layer 1, size: Unknown variable 'zzz' (chars 0-3)` |
+  | `q` on a square grid | 1 | `layer 1, size: Unknown variable 'q' (chars 6-7)` |
+  | slider name `a b` | 1 | `sliders[0].name: Invalid slider name 'a b'` |
+  | formula of 2001 chars | 1 | `layers[0].formulas.size: is too long (the limit is 2000 characters)` |
+  | `--width abc` / `0` | 2 | `--width must be a whole number (got 'abc')` / `--width must be from 1 to 100000 (got 0)` |
+  | `--format gif` | 2 | `--format must be png or svg (got 'gif')` |
+  | `-o x.json` | 2 | `the output file must end in .png or .svg (got '...'); or give --format` |
+  | `-o` without value | 2 | `Option '-o, --output <value>' argument missing` |
+  | `--bogus` | 2 | `Unknown option '--bogus'` |
+  | no input | 2 | `render needs an input: a preset file, a directory, '-' for stdin, or --preset NAME` |
+  | `-o` with `--out-dir` | 2 | `use either -o or --out-dir, not both` |
+  | `--seed -5` | 2 | parseArgs text: `Option '--seed' argument is ambiguous. ... use '--seed=-XYZ'` (clear enough, kept) |
+  | output parent is a file | 1 | now `cannot write '<path>': a part of the path is not a directory` (was a bare "already exists") |
+  | output locked by another program | 1 | `cannot write '<path>': EBUSY: resource busy or locked, open '<path>'` |
+  | 1000 x 1000 x 2 at the old default | 1 | `Too much work: 1,000,000 cells x 2 layers = 2,000,000 cell-layers; the limit is 1,000,000` plus the `--max-cell-layers` hint |
+
+- **Library layer 5b reuses (`@gcc/node`):** `loadPresetFile`, `parsePresetText`, `validatePresetText`, `renderPresetToPng`, `renderPresetToSvg`, `listShippedPresets`, `findShippedPreset`, `formulaReference`, `readPngHeader`. All return `{ ok: true, ... } | { ok: false, kind, errors }` and never throw for expected problems. `renderPresetToPng` returns bytes (an MCP image content block is the base64 of `data`). `maxCellLayers` should be set much lower for a chat tool (and see the SVG memory finding above). Saving a preset to disk (`serializePreset`) is not in the library yet. `@gcc/node/testing` is for tests only.
+- **Known limits and follow-ups:**
+  - SVG memory is about 20x the output size and not bounded by the cell-layer guard (see above); lower the refusal or add a memory budget.
+  - Bin shims are untested (no global link was made); the `gcc` alias can collide with GNU `gcc`.
+  - Skia output is deterministic on this machine only; no cross-platform pixel claims.
+  - `describeEvalError` duplicates the web's `describeError`; move it into core when convenient.
+  - The SVG blocked message still says "could freeze the page" (core's text, unchanged).
+  - Evaluation is single-threaded and synchronous and keeps every cell in memory; streaming or worker evaluation would lift the cell-layer default.
+  - No `--slider name=value` override, no animation or multi-frame output, no recursive directory expansion, no config file.
+  - `validate` does not report non-finite results (only `render` warns).
+  - A stray `C:\c\Users\...` tree from the Git Bash path test may remain on the machine.
 
 ## Doc inconsistencies resolved
 
