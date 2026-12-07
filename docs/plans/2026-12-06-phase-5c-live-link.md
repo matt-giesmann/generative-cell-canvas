@@ -553,6 +553,8 @@ All tests use the SDK client over stdio against `dist/mcp.js` (global setup buil
 - [ ] **Step 3: Run** the whole mcp suite 3 times in a row (listener tests are the likeliest to flake: ports and timing); all pass; `pnpm test < /dev/null` for the whole repo.
 - [ ] **Step 4: Commit**: `test(mcp): end-to-end live-link tests against the built server`.
 
+**As built (Task 9).** 12 tests in `live.spawn.test.ts`, one per plan item, using the SDK client (`connect`) except shutdown and stdout purity (`rawSession`). mcp is now 240 passed + 3 skipped (three full runs in a row, all green). Differences: the shipped preset pushed is `noise-field`, whose `preset.name` is "Noise field (with sliders)" (the slug is not the name), so test 3 compares with `findShippedPreset("noise-field").preset.name`. Test 11's 2,000,001 byte reply is refused by the reply schema (`bytes` max), so the tool answers with the internal-error text, not the "not a valid PNG" text; the garbage-bytes case gets the PNG text. Test 8 also checks that with `--web-url` set the default origin gets 403 before the busy check. Mutation checks, run for real: origin check removed (tests 4, 8 fail); `tokensEqual` always true (4, 6, 10); the link logged (1, 10); stdin `end`/`close` hooks removed (9, by the 5 s guard); PNG header comparison removed (11). The Host check mutation is covered by Task 3's unit test only. All restored.
+
 ---
 
 ### Task 10: Real browser verification of 5c-1, docs checkpoint, merge point A
