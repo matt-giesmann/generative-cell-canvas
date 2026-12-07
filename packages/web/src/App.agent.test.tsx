@@ -68,6 +68,30 @@ describe("nothing connects by itself", () => {
     expect(FakeSocket.instances).toHaveLength(0);
   });
 
+  it("a link pasted into the address bar of an already open page (a hash-only navigation, no reload) is handled like a link on load", async () => {
+    const ctx = mount();
+    expect(screen.queryByText(`A link from an agent is ready (port ${PORT}).`)).toBeNull();
+    act(() => {
+      window.history.pushState(null, "", `/${HASH}`);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(window.location.hash).toBe("");
+    expect(window.location.href).not.toContain(TOKEN);
+    expect(screen.getByText(`A link from an agent is ready (port ${PORT}).`)).toBeTruthy();
+    expect(FakeSocket.instances).toHaveLength(0); // still nothing connects until Connect
+    await ctx.user.click(screen.getByRole("button", { name: "Connect" }));
+    expect(FakeSocket.last().url).toBe(`ws://127.0.0.1:${PORT}/gcc-bridge`);
+  });
+
+  it("a later hash change that is not a bridge link is left alone", () => {
+    mount();
+    act(() => {
+      window.history.pushState(null, "", "/#section");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(window.location.hash).toBe("#section");
+  });
+
   it("strips an unusable bridge hash too and shows why it was not used", () => {
     mount({ hash: "#bridge=0&token=short" });
     expect(window.location.hash).toBe("");

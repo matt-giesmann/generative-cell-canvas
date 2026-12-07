@@ -55,10 +55,21 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
 
   const bridge = useAgentBridge({ state, dispatch, result, pending, name, createSocket: bridgeSocket });
   // A link in the address bar is only remembered, never used: the user presses Connect.
-  const [initialLink] = useState(readHashLink);
+  // `n` changes when a new link arrives, which remounts the panel with that link (a bad link comes back as an error it shows).
+  const [arrived, setArrived] = useState(() => ({ n: 0, link: readHashLink() }));
   useEffect(() => {
     // The token must not stay in the address bar or the history entry. Idempotent, so StrictMode's second run is harmless.
-    if (window.location.hash.startsWith(BRIDGE_HASH)) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    const strip = () => window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (window.location.hash.startsWith(BRIDGE_HASH)) strip();
+    // A link pasted into the address bar of a page that is already open changes only the hash: no reload, so handle it here too.
+    const onHashChange = () => {
+      const link = readHashLink();
+      if (!link) return;
+      strip();
+      setArrived((a) => ({ n: a.n + 1, link }));
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
   return (
@@ -72,7 +83,7 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
       }
       right={
         <aside className="flex flex-col gap-4">
-          <AgentPanel bridge={bridge} initialLink={initialLink} />
+          <AgentPanel key={arrived.n} bridge={bridge} initialLink={arrived.link} />
           <GridPanel state={state} dispatch={dispatch} />
           <BackgroundPanel state={state} dispatch={dispatch} />
           <LayerTabs state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />
