@@ -1,11 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { join, resolve } from "node:path";
+import { parseLink } from "@gcc/bridge";
 import { exportSize, renderSceneToSvg, serializePreset } from "@gcc/core";
 import { findShippedPreset, listShippedPresets, parsePresetText, readPngHeader } from "@gcc/node";
 import { closeTo, decodePng, evaluateDirect, hslToRgb, makePreset, pixelAt } from "@gcc/node/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FakeTab } from "./testing/fakeTab";
 import { type Connected, connect, makeTempDir, MCP_PATH, rawSession } from "./testing/helpers";
 import { VERSION } from "./version";
 
@@ -93,12 +96,23 @@ describe("standard output carries only protocol messages", () => {
 });
 
 describe("tools over stdio", () => {
-  it("lists exactly the seven tools, each with a description, schema descriptions and annotations", async () => {
+  it("lists exactly the eleven tools, each with a description, schema descriptions and annotations", async () => {
     running = await connect();
     const { tools } = await running.client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
-      "get_formula_reference", "list_saved_presets", "list_shipped_presets", "load_preset", "render_preset", "save_preset", "validate_preset",
+      "get_formula_reference", "list_saved_presets", "list_shipped_presets", "live_connect_link", "live_get_state", "live_screenshot", "live_set_preset",
+      "load_preset", "render_preset", "save_preset", "validate_preset",
     ]);
+    for (const name of ["live_get_state", "live_screenshot"]) expect(tools.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
+    expect(tools.find((t) => t.name === "live_set_preset")!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    expect(tools.find((t) => t.name === "live_connect_link")!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    for (const t of tools.filter((x) => x.name.startsWith("live_"))) {
+      const props = (t.inputSchema as { properties?: Record<string, { description?: string }> }).properties ?? {};
+      for (const [prop, schema] of Object.entries(props)) expect(schema.description, `${t.name}.${prop}`).toBeTruthy();
+      expect(t.description!.length, t.name).toBeLessThan(1200);
+    }
+    for (const name of ["live_get_state", "live_set_preset"]) expect(tools.find((t) => t.name === name)!.description, name).toMatch(/0-based/);
+    expect(running.client.getInstructions()).toContain("live_connect_link");
     for (const name of ["list_saved_presets", "load_preset"]) {
       expect(tools.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
     }
@@ -287,6 +301,74 @@ describe("list_saved_presets and load_preset over stdio", () => {
       const r = await running.client.callTool({ name: "load_preset", arguments: { fileName } });
       expect(r.isError, fileName).toBe(true);
       expect(JSON.stringify(r), fileName).not.toContain("SECRET");
+    }
+  });
+});
+
+describe("the live link over stdio (end to end)", () => {
+  const initialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "raw", version: "0" } } };
+
+  /** Is the loopback port free (can we bind it)? */
+  const portFree = (port: number) =>
+    new Promise<boolean>((resolveFree) => {
+      const probe = createServer();
+      probe.once("error", () => resolveFree(false));
+      probe.listen(port, "127.0.0.1", () => probe.close(() => resolveFree(true)));
+    });
+
+  it("live_connect_link opens the listener, a tab connects and is served, and closing stdin closes the tab (1001), frees the port and exits 0", async () => {
+    const s = rawSession();
+    const tab = new FakeTab();
+    try {
+      s.send(initialize);
+      await s.response(1);
+      s.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      expect(s.stderr()).not.toContain("listening on");
+      s.send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "live_connect_link", arguments: {} } });
+      const connectReply = (await s.response(2)).result as { isError?: boolean; structuredContent: { link: string; port: number } };
+      expect(connectReply.isError).toBeFalsy();
+      const { link, port } = connectReply.structuredContent;
+      const parsed = parseLink(link);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(parsed.port).toBe(port);
+      expect(s.stderr()).toContain("listening on 127.0.0.1");
+      expect(s.stderr()).not.toContain(parsed.token); // the token never reaches the log
+
+      const outcome = await tab.connect({ base: `ws://127.0.0.1:${port}`, origin: "http://localhost:5173", token: parsed.token });
+      expect(outcome.kind).toBe("welcome");
+
+      // a tool call goes through the real socket to the fake tab and back
+      s.send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "live_get_state", arguments: {} } });
+      const state = (await s.response(3)).result as { isError?: boolean; structuredContent: { revision: number } };
+      expect(state.isError).toBeFalsy();
+      expect(state.structuredContent.revision).toBe(0);
+      expect(tab.received().map((r) => r.method)).toEqual(["get_state"]);
+
+      // stdin ends: the process must stop the bridge itself (a connected socket would keep it alive)
+      const exit = s.end();
+      expect(await tab.closed()).toBe(1001);
+      expect(await exit).toBe(0);
+      expect(await portFree(port)).toBe(true);
+      for (const line of s.lines()) expect((JSON.parse(line) as { jsonrpc?: string }).jsonrpc).toBe("2.0");
+    } finally {
+      tab.close();
+      s.kill();
+    }
+  });
+
+  it("with --no-live, live_connect_link answers that the link is switched off and no port is opened", async () => {
+    const s = rawSession({ args: ["--no-live"] });
+    try {
+      s.send(initialize);
+      await s.response(1);
+      s.send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "live_connect_link", arguments: {} } });
+      const r = (await s.response(2)).result as { isError?: boolean; content: Array<{ text: string }> };
+      expect(r.isError).toBe(true);
+      expect(r.content[0].text).toContain("--no-live");
+      expect(s.stderr()).not.toContain("listening on");
+    } finally {
+      expect(await s.end()).toBe(0);
     }
   });
 });

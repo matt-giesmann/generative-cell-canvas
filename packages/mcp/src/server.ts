@@ -5,13 +5,14 @@ import { Bridge } from "./bridge/bridge";
 import type { BridgeLike } from "./bridge/live";
 import type { Config } from "./config";
 import { buildFormulaGuide } from "./guide";
-import { MCP_DEFAULT_WIDTH, MCP_MAX_LISTED_FILES, MCP_MAX_PRESET_CHARS, MCP_MAX_WIDTH } from "./limits";
+import { MCP_DEFAULT_WIDTH, MCP_MAX_LISTED_FILES, MCP_MAX_PNG_BYTES, MCP_MAX_PRESET_CHARS, MCP_MAX_WIDTH } from "./limits";
 import { log } from "./log";
 import { errorResult, type ToolResult } from "./results";
 import { presetSourceShape } from "./source";
 import { handleListShipped } from "./tools/list";
 import { handleReference, REFERENCE_TOPICS } from "./tools/reference";
 import { handleRender } from "./tools/render";
+import { handleConnectLink, handleLiveScreenshot, handleLiveSetPreset, handleLiveState } from "./tools/live";
 import { handleSave } from "./tools/save";
 import { handleListSaved, handleLoad } from "./tools/saved";
 import { handleValidate } from "./tools/validate";
@@ -22,6 +23,7 @@ const INSTRUCTIONS = [
   "Workflow: get_formula_reference (what formulas may use) or list_shipped_presets with include_json (complete examples), write or adapt a preset, validate_preset, render_preset to look at the result, adjust, then save_preset to keep it.",
   "Earlier work: list_saved_presets shows what is in the preset folder and load_preset returns one saved preset's JSON to continue from (both need the preset folder to be configured).",
   "A preset is JSON; render_preset and validate_preset take it as 'preset' (object or JSON text) or a shipped preset as 'shipped'.",
+  "Live link: live_connect_link gives a link the user opens to connect their browser tab; then live_get_state, live_screenshot, live_set_preset work on what they see.",
 ].join(" ");
 
 /** The shape every handler result must have for the SDK (typed output is checked at run time, so the cast only silences compile-time narrowing). */
@@ -49,8 +51,8 @@ export interface ServerDeps {
  * more dependencies (a browser bridge) and register more tools next to these.
  */
 export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
-  // The live_* tools (Task 5) use deps.bridge; without one (the 5b tests) the feature is off.
-  void (deps.bridge ?? new Bridge({ ...config.live, enabled: false, version: VERSION, log }));
+  // The live_* tools use deps.bridge; without one (the 5b tests) the feature is off.
+  const bridge = deps.bridge ?? new Bridge({ ...config.live, enabled: false, version: VERSION, log });
   const guide = buildFormulaGuide();
   const server = new McpServer({ name: "gcc-canvas", version: VERSION }, { instructions: INSTRUCTIONS });
   const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -219,6 +221,67 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
       annotations: { title: "Load a saved preset", ...readOnly },
     },
     guarded("load_preset", (args: Parameters<typeof handleLoad>[0]) => handleLoad(args, { presetDir: config.presetDir }))
+  );
+
+  const liveDeps = { bridge };
+  const liveReadOnly = { ...readOnly, idempotentHint: true } as const;
+  const noTabNote = "If no tab is connected, call live_connect_link first.";
+  const layerNote = "Layer indices (\"layer\") are 0-based in the preset JSON, while the app shows them 1-based (\"layer 1\").";
+  const watchNote = "The user is watching the same scene: say what you are about to change.";
+
+  server.registerTool(
+    "live_connect_link",
+    {
+      title: "Get the link to connect the browser tab",
+      description:
+        "Start the live link (on the first call) and return a link for the user. The user opens it in their browser and presses Connect in the Agent panel; nothing connects until they do. Then live_get_state, live_screenshot and live_set_preset work on the scene they have open. The link holds a secret, so show it only to the user. Also reports whether a tab is connected and whether the user paused agent control. renew: true makes a new link, the old one stops working and the connected tab is disconnected.",
+      inputSchema: z.object({ renew: z.boolean().optional().describe("Make a new link and disconnect the connected tab. Default false.") }),
+      outputSchema: z.object({ link: z.string(), port: z.number(), webUrl: z.string(), connected: z.boolean(), paused: z.boolean(), listening: z.boolean() }),
+      annotations: { title: "Get the link to connect the browser tab", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    guarded("live_connect_link", (args: { renew?: boolean }) => handleConnectLink(args, liveDeps))
+  );
+
+  server.registerTool(
+    "live_get_state",
+    {
+      title: "Read the scene open in the browser",
+      description: `Read the scene the user has open in their browser tab: the preset JSON (the same JSON that Export JSON writes, usable as is with render_preset, validate_preset and save_preset), a revision number, whether the scene currently draws (or the first formula error, with layer, property and character range) and whether the user paused agent control. ${layerNote} Pass the revision as baseRevision to live_set_preset so you never overwrite something the user just typed. ${noTabNote}`,
+      inputSchema: z.object({}),
+      outputSchema: z.looseObject({ revision: z.number(), paused: z.boolean(), name: z.string().nullable(), preset: z.record(z.string(), z.unknown()).nullable(), presetErrors: z.array(z.string()) }),
+      annotations: { title: "Read the scene open in the browser", ...liveReadOnly },
+    },
+    guarded("live_get_state", (args: Record<string, never>) => handleLiveState(args, liveDeps))
+  );
+
+  server.registerTool(
+    "live_screenshot",
+    {
+      title: "Screenshot of the scene in the browser",
+      description: `PNG of what the user’s tab would export now (width ${MCP_DEFAULT_WIDTH} px by default, at most ${MCP_MAX_WIDTH}; at most ${MCP_MAX_PNG_BYTES.toLocaleString("en-US")} bytes). If the current scene has a formula error you get the error, not a stale picture. ${noTabNote}`,
+      inputSchema: z.object({
+        width: z.number().int().min(16).max(MCP_MAX_WIDTH).optional().describe(`Image width in pixels, 16 to ${MCP_MAX_WIDTH} (default ${MCP_DEFAULT_WIDTH}).`),
+        transparent: z.boolean().optional().describe("Leave the background out. Default false."),
+      }),
+      outputSchema: z.object({ width: z.number(), height: z.number(), bytes: z.number(), revision: z.number() }),
+      annotations: { title: "Screenshot of the scene in the browser", ...liveReadOnly },
+    },
+    guarded("live_screenshot", (args: { width?: number; transparent?: boolean }) => handleLiveScreenshot(args, liveDeps))
+  );
+
+  server.registerTool(
+    "live_set_preset",
+    {
+      title: "Replace the scene in the browser",
+      description: `Replace the whole scene in the user’s tab with a preset, with the same effect as their Import JSON (a grid over 100 x 100 is shown at 100 x 100, with a warning). Give preset (JSON object or text) or shipped. ${watchNote} Pass baseRevision (from live_get_state or the last reply) so a scene the user changed meanwhile is not overwritten; without it the last writer wins. The user can undo with the Undo button. Refused while the user has paused agent control. ${layerNote} ${noTabNote}`,
+      inputSchema: z.object({
+        ...presetSourceShape,
+        baseRevision: z.number().int().min(0).optional().describe("The revision you based this on. If the scene has changed since, nothing is applied and you get the new revision."),
+      }),
+      outputSchema: z.looseObject({ revision: z.number(), warnings: z.array(z.string()) }),
+      annotations: { title: "Replace the scene in the browser", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    guarded("live_set_preset", (args: Parameters<typeof handleLiveSetPreset>[0]) => handleLiveSetPreset(args, liveDeps))
   );
 
   return server;
