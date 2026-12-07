@@ -87,7 +87,8 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 4b. (DONE 2026-12-05, branch phase-4b-export; see "Phase 4b decisions (export)" and "Phase 4b findings") Export: PNG at 1080, 2160, 3840 or a custom width up to 8192 (height from the grid aspect), SVG writer in core, transparent-background option, size and limit warnings.
 5a. (DONE 2026-12-05, branch phase-5a-cli; see "Phase 5a decisions (CLI)" and "Phase 5a findings (carry into 5b)") CLI: the gcc-canvas command (bin aliases gcc-canvas and gcc) with render (file, stdin, shipped preset by name, batch; PNG via @napi-rs/canvas, SVG via core; width, transparent and seed overrides), validate (schema plus formula dry run, --json) and list (presets and the formula vocabulary, --json), over a reusable @gcc/node library package.
 5b. (DONE 2026-12-06, branch phase-5b-mcp; see "Phase 5b decisions (MCP)" and "Phase 5b findings (carry into 5c)") MCP server (gcc-canvas-mcp, stdio, official SDK v2) over @gcc/node: validate_preset, render_preset (PNG image block, optional SVG text), list_shipped_presets, get_formula_reference, save_preset to a configured folder, list_saved_presets and load_preset to read saved presets back.
-5c. (NEXT) Live link: a WebSocket bridge (local, 127.0.0.1) between the MCP server and the open browser tab (show a preset in the browser, read the current preset back), tools added next to the 5b tools.
+5c-1. (DONE 2026-12-06, branch phase-5c-live-link; see "Phase 5c decisions" and "Phase 5c-1 findings") Live link: an authenticated WebSocket bridge on 127.0.0.1 between the MCP server and the open browser tab; Agent panel and badge (connect, pause, disconnect, undo); tools live_connect_link, live_get_state, live_screenshot, live_set_preset next to the 5b tools. Plan: docs/plans/2026-12-06-phase-5c-live-link.md.
+5c-2. (NEXT) Fine-grained live edits: one live_apply_edits tool with a typed, atomic list of operations (formula, shape, layers, sliders, grid, seed, background).
 6. Later: animation with `t`, WebGL/GLSL, multi-layer UI, audio, cursor variables, double-buffered state, video capture.
 
 ## Open items
@@ -539,6 +540,27 @@ Full text and reasons: `docs/plans/2026-12-06-phase-5b-mcp-server.md`, "Design d
   - A rooted `--preset-dir` such as `\foo` passes `isAbsolute` but depends on the current drive.
   - Save, list and load results return absolute folder paths to the model, and the `save_preset`/`load_preset` descriptions include the configured folder. The raw-fs-message fallback in `describeFsError` could also expose a path.
   - `list_saved_presets` marks a file `valid: true` after a parse only (no formula dry run), and files over 100 KB are listed without details although `save_preset` may write up to 1,000,000 characters.
+
+## Phase 5c decisions (live link)
+
+Decided by the user on 2026-12-06: fine-grained live edits plus read, screenshot and whole-preset push; the MCP server process hosts a localhost-only WebSocket server and the browser tab is the client; explicit connecting only. Implemented as follows (full reasoning in the plan).
+
+- **Library and layout.** `ws` 8 on the Node side only (external in the bundle), the browser's own WebSocket in the tab. The wire protocol, limits and link format are defined once with zod in a new source-consumed package `@gcc/bridge`, validated on both sides.
+- **Link.** `<web url>#bridge=PORT&token=TOKEN` as a URL fragment (never sent to a server); the page strips it at once, keeps it in memory, shows "a link is ready" and connects only on Connect. The tab only ever connects to `ws://127.0.0.1:PORT/gcc-bridge`. The web address comes from server configuration (`--web-url`), never from a tool argument.
+- **Lifecycle.** The listener starts lazily on the first `live_connect_link`; stopped on stdin end/close and on signals; `--no-live` switches it off. Random port by default.
+- **Security.** Loopback bind; Host, Origin (exact allow-list) and a per-run token checked in the HTTP upgrade or first message; constant-time compare; lockout after five bad hellos; one tab at a time (4409, only after a valid token); heartbeat; `maxPayload`, queue, message-rate limits; no HTTP content; nothing logged but method names, codes and sizes. Residual risk: the token is visible to the agent and the transcript.
+- **Edits stay valid.** New reducer actions (`applyAgentPreset`, `undoAgent`; `applyAgentEdits` in 5c-2) with a revision counter, an outcome slot in the state and one-level undo that coalesces an agent run; handlers only dispatch, so agent input passes the same validation as Import JSON. `baseRevision` makes a push fail safe if the user typed meanwhile.
+- **Screenshot** reuses the export path (`frameForExport` and `renderPng`); a scene with a formula error answers with the error, not a stale picture; the server checks the PNG header before it reaches the chat.
+
+## Phase 5c-1 findings
+
+Real browser run (Playwright, Chromium, the Vite dev server on 5173, the built server driven by a scripted SDK client), all 15 checks of the plan:
+
+- **Passed:** link and no-connect-before-Connect (hash stripped, no token in any request, no socket before the click); `live_get_state` equals Export JSON data and its revision rises when the user types; screenshots at 800 and 1600 match the canvas, and a broken formula gives an error while the canvas keeps the last good image; `live_set_preset` changes the canvas, leaves saved presets and the name field alone, writes the draft, and is refused as stale with an old `baseRevision`; Undo restores the original scene after several pushes and vanishes after the user types; Pause refuses pushes and still allows reads; Disconnect, reconnect by pasting the link, a wrong token ("The token was refused"); wrong page origin (the panel names the page address, the server logs "upgrade refused (origin)", no token in stderr); raw clients with a foreign Origin, no Origin (both 403), a wrong token (4401) and a second tab (4409); a second browser tab is refused and the first closing is noticed; `renew` disconnects the tab ("The agent made a new link"), refuses the old token and accepts the new; stopping the server (stdin end) closes the tab ("The agent server closed the connection") and the port; the user typing during an agent push keeps focus and works.
+- **Measured** (this machine): `live_get_state` 2 to 31 ms round trip; a 100 x 100 `live_set_preset` 38 to 58 ms; screenshot 800 px 97 ms (296 KB), 1600 px 109 ms (661 KB) for the 20 x 20 scene and 241 ms (1.88 MB PNG, 2.51 million base64 characters, the largest WebSocket message seen) for the 100 x 100 scene; `tools/list` 19,905 bytes (5b: 14,208); web bundle 1,375.32 kB (+21.1 kB over 1,354.20 kB); mcp bundle 2,005.69 kB (1,967.58 kB before).
+- **Defect found and fixed:** a link pasted into the address bar of an already open page changes only the hash (no reload), so the token stayed in the address bar and nothing was offered; the app now handles `hashchange`.
+- **Not exercised for real:** an unclean browser death (heartbeat timeout of about 30 s is unit-tested only; Chromium sends a clean close when a tab is closed), and background-tab throttling (the Playwright tab switch did not make the page hidden; answers came back in 8 to 89 ms).
+- **Small items left:** the badge's "Last change" line stays after Undo; the tool error for a formula error repeats "cannot be drawn" twice.
 
 ## Doc inconsistencies resolved
 

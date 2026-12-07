@@ -1,6 +1,6 @@
 # @gcc/mcp: the Generative Cell Canvas MCP server
 
-`gcc-canvas-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It lets a chat agent (Claude Code first) work with Generative Cell Canvas presets: check them, render them to PNG (and SVG), read the formula language reference, and save and reload presets in one configured folder. It is a thin shell over `@gcc/node` and `@gcc/core`; the live link to the open browser tab is Phase 5c and is not here.
+`gcc-canvas-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It lets a chat agent (Claude Code first) work with Generative Cell Canvas presets: check them, render them to PNG (and SVG), read the formula language reference, and save and reload presets in one configured folder. It is a thin shell over `@gcc/node` and `@gcc/core`. Four more tools (`live_*`, see "The live tools") work with the web app tab the user has open, through a local WebSocket the user starts by opening a link and pressing Connect.
 
 Built on the official MCP TypeScript SDK v2 (`@modelcontextprotocol/server` 2.4). Needs Node 22.12 or newer.
 
@@ -41,6 +41,29 @@ Examples (arguments as JSON):
 Typical replies (measured, see the design doc): `validate_preset` for a formula `sinn(...)` gives `layer 1, size: Unknown function 'sinn' (chars 6-10)` plus a hint to call `get_formula_reference`. `save_preset` gives `Saved "Noise field" as C:\...\gcc-presets\noise-v2.gcc.json (1,276 bytes).` A second identical save is refused with `'noise-v2.gcc.json' already exists in the preset folder, so nothing was saved. Pass overwrite: true to replace noise-v2.gcc.json, or choose another fileName.`
 
 The tool descriptions teach the formula language (variables, functions, properties, the rule that there are no comparison or logical operators, and a small valid preset), generated from the library, so an agent can usually write a valid preset without a separate lookup. The server `instructions` give the workflow: reference, validate, render, save, list and load earlier work. There are no MCP resources or prompts.
+
+## The live tools (Phase 5c-1)
+
+The agent can read, photograph and replace the scene in the browser tab the user has open, while the user watches. Nothing connects by itself.
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `live_connect_link` | `renew` | Starts the listener (first call only) and returns the link to give the user, plus whether a tab is connected or paused. `renew: true` makes a new token, drops the connected tab and makes the old link useless. |
+| `live_get_state` | none | The tab's preset JSON (exactly what Export JSON would write), `revision`, the first formula error (0-based layer index, property, character range), cell counts, `paused`, `undoAvailable`. |
+| `live_screenshot` | `width` (16 to 1600, default 800); `transparent` | PNG of what the tab would export, as an image block. Refused with the formula message while the scene has a formula error. |
+| `live_set_preset` | `preset` or `shipped`; `baseRevision` | Replaces the whole scene, like Import JSON (but the Presets name field is left alone). With `baseRevision` it is refused (`stale_revision`) if the user changed anything since. |
+
+Flow: call `live_connect_link`, show the link to the user; they open it (or paste it into the Agent link box) and press **Connect** in the Agent panel; then the other three tools work. Without a connected tab they answer with an instruction to call `live_connect_link`.
+
+**The link.** `<web url>#bridge=PORT&token=TOKEN`. A URL fragment is never sent to the web server. The page removes it from the address bar at once, keeps it in memory and connects only when the user presses Connect. The web address comes from `--web-url` / `GCC_WEB_URL` (default `http://localhost:5173`, the Vite dev server), never from a tool argument.
+
+**Options.** `--web-url URL`; `--bridge-port N` / `GCC_BRIDGE_PORT` (0 = the system picks, the default); `--allow-origin ORIGIN` (repeatable) / `GCC_BRIDGE_ORIGINS` (comma separated) for more page origins (`http://127.0.0.1:5173` is a different origin from `http://localhost:5173`); `--no-live` switches the feature off (the tools stay listed and say so).
+
+**What the user sees and controls.** A badge under the picture ("Agent connected") with Pause (reads still work, changes are refused), Disconnect, and **Undo agent changes** (one level; the agent's whole run since the user's last edit; it disappears once the user edits). Agent changes are autosaved like the user's own; saved presets are never touched. At most 10 changes per second are accepted. Only one tab can be connected; a second one is told so. A closed tab is noticed at once (clean close) or within about 30 s (heartbeat).
+
+**Security.** The listener binds to `127.0.0.1` only, starts on the first `live_connect_link`, serves no HTTP content, checks Host, Origin (exact allow-list; no Origin or `null` is refused) and a per-run random token (sent in the first WebSocket message, compared in constant time, five failures lock new connections out for 30 s), and has size and rate limits. The token is in the link, so the agent and the chat transcript see it; mitigations are that it is per run, `renew` replaces it, and it only works on this computer from an allowed page origin. A tab never connects anywhere but `127.0.0.1`. No token, link or preset is logged. The bridge has no method that reads or writes files, saved presets or storage.
+
+Limits: Rendering runs in the tab, so a hidden or busy tab can answer slowly (timeouts 10 to 30 s); the dev server is the only thing that serves the web app today.
 
 ## Configuration
 
@@ -130,7 +153,7 @@ In stdio MCP, stdout carries only protocol messages: one stray byte breaks the h
 - No overwrite by default; no tool deletes or renames files.
 - Hand-placed files with unsafe names are neither listed nor loadable.
 - Symlink behaviour is untested on this machine: creating symlinks is not permitted here (EPERM), so the symlink tests return early (skipped). The code refuses anything that is not a regular file.
-- Nothing listens on a network port; the server is a child process of the host.
+- Nothing listens until `live_connect_link` is called; then one loopback port (`127.0.0.1`), see "The live tools". With `--no-live` nothing ever listens. Otherwise the server is a child process of the host.
 - Preset and SVG text sizes are capped, and refusals happen before the expensive work where possible.
 
 ## Troubleshooting
@@ -145,8 +168,8 @@ In stdio MCP, stdout carries only protocol messages: one stray byte breaks the h
 
 ## Tests
 
-`pnpm --filter @gcc/mcp test` (118 tests). A global setup builds the bundle; unit tests call the plain handler functions without any MCP machinery; spawn tests start the built `dist/mcp.js` and talk to it with the SDK client and a raw JSON-RPC session (stdout purity, exit code 0 when stdin closes). Mutation checks were run for path safety, no-overwrite, validation before mkdir, size caps, the listing filter, the stdout guard, and the limits (each broken on purpose, seen failing, restored).
+`pnpm --filter @gcc/mcp test` (240 tests and 3 skipped link tests; `live.spawn.test.ts` runs the live link end to end against the built bundle with a fake browser tab). A global setup builds the bundle; unit tests call the plain handler functions without any MCP machinery; spawn tests start the built `dist/mcp.js` and talk to it with the SDK client and a raw JSON-RPC session (stdout purity, exit code 0 when stdin closes). Mutation checks were run for path safety, no-overwrite, validation before mkdir, size caps, the listing filter, the stdout guard, and the limits (each broken on purpose, seen failing, restored).
 
 ## Known limits
 
-Rendering blocks the event loop for up to a few seconds; no cancellation or progress; Skia output is machine-specific; no resources or prompts; no way to delete or rename saved presets from the tools; no live browser link yet (Phase 5c).
+Rendering blocks the event loop for up to a few seconds; no cancellation or progress; Skia output is machine-specific; no resources or prompts; no way to delete or rename saved presets from the tools; live link: 5c-1 only (no fine-grained edits yet), one tab, the dev server address must match `--web-url`.
