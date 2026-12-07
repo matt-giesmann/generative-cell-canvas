@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useState } from "react";
+import { parseLink, type ParsedLink } from "@gcc/bridge";
 import { reducer, initialState } from "./state/editorState";
 import type { Frame } from "./evaluate";
 import { useFrameInput, useFrameState } from "./useFrame";
@@ -16,6 +17,10 @@ import { SlidersPanel } from "./components/SlidersPanel";
 import { PresetsPanel } from "./components/PresetsPanel";
 import { ScenePanel } from "./components/ScenePanel";
 import { SplitPane } from "./components/SplitPane";
+import { AgentPanel } from "./components/AgentPanel";
+import { AgentBadge } from "./components/AgentBadge";
+import { useAgentBridge } from "./bridge/useAgentBridge";
+import type { SocketLike } from "./bridge/client";
 
 interface AppProps {
   /** Milliseconds to wait before recomputing a large grid after an edit. 0 (the default) computes at once. */
@@ -24,9 +29,18 @@ interface AppProps {
   store?: PresetStore;
   /** Where the export settings (width, transparency) are kept. Defaults to the browser's localStorage. */
   exportStorage?: StorageLike | null;
+  /** Opens the agent connection. Defaults to the browser WebSocket; tests inject a fake. */
+  bridgeSocket?: (url: string) => SocketLike;
 }
 
-export function App({ frameDelayMs = 0, store: injected, exportStorage }: AppProps) {
+const BRIDGE_HASH = "#bridge=";
+
+/** The agent link in the address bar, if there is one (a bad one comes back as an error the panel shows). */
+function readHashLink(): ParsedLink | null {
+  return window.location.hash.startsWith(BRIDGE_HASH) ? parseLink(window.location.hash) : null;
+}
+
+export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSocket }: AppProps) {
   const [store] = useState(() => injected ?? createPresetStore());
   const [draft] = useState(() => store.loadDraft());
   const [name, setName] = useState(() => draft.preset?.name ?? "");
@@ -39,16 +53,26 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage }: AppPro
     if (result.ok) setFrame(result.frame);
   }, [result]);
 
+  const bridge = useAgentBridge({ state, dispatch, result, pending, name, createSocket: bridgeSocket });
+  // A link in the address bar is only remembered, never used: the user presses Connect.
+  const [initialLink] = useState(readHashLink);
+  useEffect(() => {
+    // The token must not stay in the address bar or the history entry. Idempotent, so StrictMode's second run is harmless.
+    if (window.location.hash.startsWith(BRIDGE_HASH)) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }, []);
+
   return (
     <SplitPane
       left={
         <main className="flex flex-col gap-2" aria-busy={pending}>
           <RenderBoundary resetKey={frame}><CanvasView frame={frame} /></RenderBoundary>
+          <AgentBadge bridge={bridge} />
           <StatusBar error={result.ok ? null : result.error} warnings={result.ok ? result.frame.warnings : []} pending={pending} />
         </main>
       }
       right={
         <aside className="flex flex-col gap-4">
+          <AgentPanel bridge={bridge} initialLink={initialLink} />
           <GridPanel state={state} dispatch={dispatch} />
           <BackgroundPanel state={state} dispatch={dispatch} />
           <LayerTabs state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />

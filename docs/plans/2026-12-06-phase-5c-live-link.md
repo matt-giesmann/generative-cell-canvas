@@ -526,6 +526,8 @@ interface BridgeApi {
 - [ ] **Step 5: Run** all web tests and typecheck; existing 377 plus new pass. Mutation check: write the token into the status message (test g fails).
 - [ ] **Step 6: Commit**: `feat(web): Agent panel and badge, link handling and App wiring`.
 
+**As built (Task 8).** 50 new web tests (473 -> 523): AgentPanel 20, AgentBadge 11, App-level `App.agent.test.tsx` 19 (the plan's (a) to (h) plus the unrelated-hash, path-and-query, unusable-hash, paste-into-an-open-page, refused-token-then-retry, `get_state` and name-field cases). The App prop is `bridgeSocket?: (url) => SocketLike`. `AgentPanel` takes `initialLink: ParsedLink | null` (an unusable address-bar link is passed in as the error and shown, not dropped); the pasted text is parsed live, and the error appears as `role="alert"` while the status line is the one `aria-live="polite"` element. The panel keeps the link in React state only (never rendered; the input is cleared on Connect and the link is remembered so Connect works again after a disconnect). The badge has its own polite live text and a decorative dot; the "last change" line is the hook's `summary` ("The agent replaced the scene with a preset."); 5c-2 sets richer summaries. `App` strips only a hash that starts with `#bridge=`, so an unrelated fragment stays. Mutation checks, all run and caught: token written into the "ready" status text (3 tests failed) and into the "Connected" text (the token test failed); hash not stripped (5 failed); automatic connect from the address-bar link (2 failed). Web bundle (`vite build`): 1,375.13 kB (+20.93 kB over 1,354.20 kB, mostly zod through `@gcc/bridge`; gzip 411.47 kB); `dist` is git-ignored and was deleted.
+
 ---
 
 ### Task 9: End-to-end tests against the built server
