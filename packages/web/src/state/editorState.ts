@@ -146,7 +146,8 @@ export function reducer(state: EditorState, action: Action): EditorState {
   return { ...stepped, revision: state.revision + 1 };
 }
 
-const GRID_CLAMP_WARNING = `The editor shows grids up to ${MAX_DIM} x ${MAX_DIM}, so the grid is drawn at that size.`;
+// A function, not a constant: evaluate.ts and this file import each other, so MAX_DIM may not exist yet when this module is first run.
+const gridClampWarning = () => `The editor shows grids up to ${MAX_DIM} x ${MAX_DIM}, so the grid is drawn at that size.`;
 
 function reduceOne(state: EditorState, action: Action): EditorState {
   switch (action.type) {
@@ -169,7 +170,7 @@ function reduceOne(state: EditorState, action: Action): EditorState {
       const before = state.agentUndo?.afterRevision === state.revision ? state.agentUndo.before : pickContent(state);
       return {
         ...next,
-        agentOutcome: { requestId: action.requestId, ok: true, applied: 1, warnings: clamped ? [GRID_CLAMP_WARNING] : [] },
+        agentOutcome: { requestId: action.requestId, ok: true, applied: 1, warnings: clamped ? [gridClampWarning()] : [] },
         // loadPreset always makes new layers and sliders arrays, so the wrapper bumps the revision by exactly one
         agentUndo: { before, afterRevision: state.revision + 1 },
       };
