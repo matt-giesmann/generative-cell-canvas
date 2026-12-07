@@ -560,7 +560,28 @@ Real browser run (Playwright, Chromium, the Vite dev server on 5173, the built s
 - **Measured** (this machine): `live_get_state` 2 to 31 ms round trip; a 100 x 100 `live_set_preset` 38 to 58 ms; screenshot 800 px 97 ms (296 KB), 1600 px 109 ms (661 KB) for the 20 x 20 scene and 241 ms (1.88 MB PNG, 2.51 million base64 characters, the largest WebSocket message seen) for the 100 x 100 scene; `tools/list` 19,905 bytes (5b: 14,208); web bundle 1,375.32 kB (+21.1 kB over 1,354.20 kB); mcp bundle 2,005.69 kB (1,967.58 kB before).
 - **Defect found and fixed:** a link pasted into the address bar of an already open page changes only the hash (no reload), so the token stayed in the address bar and nothing was offered; the app now handles `hashchange`.
 - **Not exercised for real:** an unclean browser death (heartbeat timeout of about 30 s is unit-tested only; Chromium sends a clean close when a tab is closed), and background-tab throttling (the Playwright tab switch did not make the page hidden; answers came back in 8 to 89 ms).
-- **Small items left:** the badge's "Last change" line stays after Undo; the tool error for a formula error repeats "cannot be drawn" twice.
+- **Small items left (fixed in the review round):** the badge's "Last change" line now clears after Undo; the formula-error reply no longer says "cannot be drawn" twice.
+
+### Review round (independent security review of 5c-1)
+
+Fixed, each with a test that failed first (security ones also with a mutation check):
+
+- **Lockout removed (medium).** The global lockout let any local process using the allowed Origin lock the real tab out with five wrong hellos, repeatedly. The token has 192 bits, so guessing is not the threat. Now: one failed hello closes that socket; at most 8 sockets wait for a hello and a newcomer closes the OLDEST of them (4408) instead of being refused; a tab with the right token is never refused because of other peers.
+- **Closing sockets are ignored (low-medium).** A closed-but-not-yet-gone socket could send up to 30 more hellos in a burst; it is now marked closing and nothing it sends is read.
+- **Pre-hello frame size (low).** A socket may send at most 1 KB (`maxHelloBytes`) before its hello is accepted: the receiver's `maxPayload` starts at that and is raised to 4 MiB on authentication (this uses ws's internal `_receiver._maxPayload`, guarded by a test with a large post-hello frame; a ws upgrade that renames it fails that test), plus a length check before `JSON.parse`.
+- **Heartbeat (low).** A tab that misses one ping is dropped at the next tick (about 30 s, as documented), not at the third (about 45 s).
+- **Masked link field (low).** The pasted link is a password-type input with a "Link recognised (port N)" note.
+- **Disconnect (low).** Queued requests are dropped on disconnect or a server close and a handler is never started for a closed socket (a request already running cannot be cancelled, its reply is dropped); the tab's own queue is bounded like the server's (answers `busy`).
+- **Scene JSON draft (low).** An agent apply or undo no longer bumps `loadCount`, so the Scene panel is not remounted: an unapplied draft stays and the existing "scene has changed" notice appears.
+
+Known issues, documented not fixed:
+
+- **Token lifetime.** The token never rotates while the server runs, and the link sits in the agent transcript and possibly browser history (the page strips the hash, but the address bar entry may have been typed or pasted first). Later: rotate after the first accepted hello, or a TTL.
+- **Spurious `stale_revision`.** A no-op update can bump the revision, so an agent that passes `baseRevision` can get a stale error without a visible change.
+- **Preset name dropped** by the whole-preset push (the Presets panel name field is left alone).
+- **`validPng` checks the header only** (eight bytes), not the whole image; the agent gets what the tab sent.
+- **Tab error text is echoed to the agent** (capped at 4,000 characters; it comes from the user's own page).
+- **Worst-case wait.** A request queued behind eight others can wait about 8 x 30 s before it is answered or times out.
 
 ## Doc inconsistencies resolved
 
