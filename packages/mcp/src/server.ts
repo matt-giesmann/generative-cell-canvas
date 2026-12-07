@@ -1,6 +1,8 @@
 import { MAX_SEED, MIN_SEED } from "@gcc/node";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { Bridge } from "./bridge/bridge";
+import type { BridgeLike } from "./bridge/live";
 import type { Config } from "./config";
 import { buildFormulaGuide } from "./guide";
 import { MCP_DEFAULT_WIDTH, MCP_MAX_LISTED_FILES, MCP_MAX_PRESET_CHARS, MCP_MAX_WIDTH } from "./limits";
@@ -37,11 +39,18 @@ function guarded<A>(name: string, fn: (args: A) => ToolResult | Promise<ToolResu
   };
 }
 
+export interface ServerDeps {
+  /** The process-wide browser bridge. Default: a switched-off one (what the 5b tests get). */
+  bridge?: BridgeLike;
+}
+
 /**
  * Build one server instance. `serveStdio` calls this factory itself (it wants a factory), and Phase 5c can pass
  * more dependencies (a browser bridge) and register more tools next to these.
  */
-export function createServer(config: Config): McpServer {
+export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
+  // The live_* tools (Task 5) use deps.bridge; without one (the 5b tests) the feature is off.
+  void (deps.bridge ?? new Bridge({ ...config.live, enabled: false, version: VERSION, log }));
   const guide = buildFormulaGuide();
   const server = new McpServer({ name: "gcc-canvas", version: VERSION }, { instructions: INSTRUCTIONS });
   const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;

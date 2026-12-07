@@ -31,6 +31,20 @@ describe("the built bundle", () => {
     expect(source.startsWith("#!/usr/bin/env node\n")).toBe(true);
     expect(source.lastIndexOf("#!")).toBe(0);
     expect(source).toContain("@modelcontextprotocol/server/stdio");
+    // ws stays external like the SDK: imported from node_modules at run time, not inlined
+    expect(source).toMatch(/from\s+["']ws["']/);
+    expect(source).not.toContain("class WebSocketServer");
+  });
+
+  it("says in its ready line whether the live link is on (and opens no port until asked) or off, and exits when stdin closes", async () => {
+    for (const [args, expected] of [[[], "live link is on (starts when asked)"], [["--no-live"], "live link is off (--no-live)"]] as const) {
+      const s = rawSession({ args: [...args] });
+      s.send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "raw", version: "0" } } });
+      await s.response(1);
+      expect(s.stderr()).toContain(expected);
+      expect(s.stderr()).not.toContain("listening on");
+      expect(await s.end()).toBe(0);
+    }
   });
 
   it("prints its version and usage and exits 0 without serving", () => {

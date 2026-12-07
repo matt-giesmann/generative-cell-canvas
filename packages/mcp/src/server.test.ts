@@ -36,4 +36,16 @@ describe("package hygiene", () => {
     const offenders = sourceFiles(SRC).filter((f) => !f.endsWith("mcp.ts") && /\bprocess\.exit\(/.test(readFileSync(f, "utf8")));
     expect(offenders).toEqual([]);
   });
+
+  it("one module owns the listener: only bridge/bridge.ts imports ws", () => {
+    const offenders = sourceFiles(SRC).filter((f) => !/[\\/]bridge[\\/]bridge\.ts$/.test(f) && /from\s+["']ws["']|require\(\s*["']ws["']\s*\)/.test(readFileSync(f, "utf8")));
+    expect(offenders).toEqual([]);
+  });
+
+  it("the bridge folder never writes to the console or standard output (stdout is the protocol)", () => {
+    const files = sourceFiles(join(SRC, "bridge"));
+    expect(files.length).toBeGreaterThan(0);
+    const offenders = files.filter((f) => /\bconsole\.|\bprocess\.stdout\b/.test(readFileSync(f, "utf8")));
+    expect(offenders).toEqual([]);
+  });
 });

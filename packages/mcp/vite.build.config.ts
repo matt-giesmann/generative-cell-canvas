@@ -14,7 +14,8 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       // ssr.external takes plain names only; the SDK has several subpaths (/stdio, ...), hence a pattern here.
-      external: [/^@modelcontextprotocol\//],
+      // ws is a CommonJS package with optional native requires: it stays external too (a runtime dependency of this package).
+      external: [/^@modelcontextprotocol\//, /^ws$/],
       output: { format: "es", entryFileNames: "mcp.js" },
     },
   },

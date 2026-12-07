@@ -1,7 +1,9 @@
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { Bridge } from "./bridge/bridge";
 import { parseConfig, USAGE } from "./config";
 import { log } from "./log";
 import { createServer } from "./server";
+import { installShutdown } from "./shutdown";
 import { VERSION } from "./version";
 
 /**
@@ -21,8 +23,19 @@ export function main(argv: string[], env: NodeJS.ProcessEnv): number | null {
       log(`gcc-canvas-mcp: ${parsed.message}`);
       return 2;
     case "run": {
-      serveStdio(() => createServer(parsed.config));
-      log(`gcc-canvas-mcp ${VERSION} ready on stdio; saving presets is ${parsed.config.presetDir ? `on (${parsed.config.presetDir})` : "off (no --preset-dir or GCC_PRESET_DIR)"}`);
+      // One bridge per process (the factory below may run more than once). It opens no port until live_connect_link asks.
+      const bridge = new Bridge({ ...parsed.config.live, version: VERSION, log });
+      const handle = serveStdio(() => createServer(parsed.config, { bridge }));
+      installShutdown({
+        stdin: process.stdin,
+        proc: process,
+        bridge,
+        handle,
+        reraise: (signal) => process.kill(process.pid, signal),
+      });
+      log(
+        `gcc-canvas-mcp ${VERSION} ready on stdio; saving presets is ${parsed.config.presetDir ? `on (${parsed.config.presetDir})` : "off (no --preset-dir or GCC_PRESET_DIR)"}; live link is ${parsed.config.live.enabled ? "on (starts when asked)" : "off (--no-live)"}`
+      );
       return null;
     }
   }
