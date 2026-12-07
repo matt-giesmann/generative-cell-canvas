@@ -198,12 +198,12 @@ describe("live link, built server, fake tab", () => {
     // the default origin is no longer allowed (the single tab slot is taken, but the origin check comes first)
     expect(await newTab().connect({ base: a.base, origin: DEFAULT_ORIGIN, token: a.token })).toEqual({ kind: "refused", status: 403 });
     expect(await newTab().connect({ base: a.base, origin: "http://127.0.0.1:5199", token: a.token })).toEqual({ kind: "closed", code: 4409 });
-    await running?.close();
+    await a.c.close();
     running = undefined;
 
     const b = await start({ env: { GCC_WEB_URL: "http://localhost:5201" } });
     expect(b.link.startsWith("http://localhost:5201/#bridge=")).toBe(true);
-    await running?.close();
+    await b.c.close();
     running = undefined;
 
     const c2 = await start({ args: ["--web-url", "http://localhost:5199"], env: { GCC_WEB_URL: "http://localhost:5201" } });
