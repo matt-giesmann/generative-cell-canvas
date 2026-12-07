@@ -314,6 +314,8 @@ export function parseLink(text: string): ParsedLink { /* take text after the fir
 - [ ] **Step 7: Check the workspace links.** `ls packages/web/node_modules/@gcc packages/mcp/node_modules/@gcc` shows `bridge` in both. (The real proof that web and mcp can import the source-consumed package is the typecheck and test runs of Tasks 3 and 7, which are the first to import it; if either fails to resolve `@gcc/bridge`, fix the package manifest here and add an "As built" note.)
 - [ ] **Step 8: Commit** (`git add packages/bridge packages/web/package.json packages/mcp/package.json pnpm-lock.yaml`): `feat(bridge): the live-link protocol, limits and link format`.
 
+**As built (Task 2).** `packages/bridge/tsconfig.json` uses `"lib": ["ES2022", "DOM"]`, not core's `["ES2022"]`: `link.ts` uses `URL` and `URLSearchParams`, which ES2022 alone does not declare (typecheck failed with TS2552/TS2304 until DOM was added; both consumers have DOM or Node globals anyway, and the package stays free of `@types/node`). `parseLink` additionally rejects a duplicate `token` param (the plan only named duplicate `bridge`) and a port that is not `^\d{1,5}$`. The source is otherwise the plan's outline. 35 tests in 3 files. `packages/web/node_modules/@gcc/bridge` and `packages/mcp/node_modules/@gcc/bridge` exist as workspace links; the first real import from each is Task 3 / Task 7.
+
 ---
 
 ### Task 3: The MCP side listener: auth helpers and `Bridge`

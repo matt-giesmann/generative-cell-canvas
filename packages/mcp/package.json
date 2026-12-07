@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "@gcc/bridge": "workspace:*",
     "@gcc/core": "workspace:*",
     "@gcc/node": "workspace:*",
     "@modelcontextprotocol/server": "^2.4.0",
