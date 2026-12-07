@@ -73,8 +73,10 @@ export function createBridgeClient(opts: BridgeClientOptions): BridgeClient {
   let socket: SocketLike | null = null;
   let welcomed = false;
   let helloTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Requests are handled one at a time, in order. */
-  let queue: Promise<void> = Promise.resolve();
+  /** Accepted requests that have not started, handled one at a time in order (one running and at most `maxQueued` waiting, like the server). Emptied when the socket goes. */
+  const queue: (() => Promise<void>)[] = [];
+  let running = false;
+  let executing = false;
 
   const set = (next: ClientState) => {
     current = next;
@@ -88,6 +90,7 @@ export function createBridgeClient(opts: BridgeClientOptions): BridgeClient {
   const shut = (sock: SocketLike, code: number, text: string, reason: CloseReason) => {
     clearTimer();
     if (socket === sock) socket = null;
+    queue.length = 0;
     sock.close(code, text);
     set({ phase: "closed", reason });
   };
@@ -115,7 +118,11 @@ export function createBridgeClient(opts: BridgeClientOptions): BridgeClient {
       reply(sock, id, { ok: false, error: errorBody("bad_request", `The parameters for ${m} are not valid.`) });
       return;
     }
-    queue = queue.then(async () => {
+    if (queue.length + (executing ? 1 : 0) > BRIDGE_LIMITS.maxQueued) {
+      reply(sock, id, { ok: false, error: errorBody("busy", "The tab has too many requests waiting; try again in a moment.") });
+      return;
+    }
+    queue.push(async () => {
       try {
         const result = await handler(m, params.data);
         reply(sock, id, { ok: true, result });
@@ -124,6 +131,28 @@ export function createBridgeClient(opts: BridgeClientOptions): BridgeClient {
         else reply(sock, id, { ok: false, error: errorBody("internal", "The tab could not complete the request.") });
       }
     });
+    void drain(sock);
+  };
+
+  /** Runs the queued requests one at a time. A request is only started while its socket is still the current one. */
+  const drain = async (sock: SocketLike) => {
+    if (running) return;
+    running = true;
+    try {
+      // The first await lets the caller finish (a disconnect right after the message arrives must stop the handler).
+      await Promise.resolve();
+      for (let job = queue.shift(); job; job = queue.shift()) {
+        if (socket !== sock) break;
+        executing = true;
+        try {
+          await job();
+        } finally {
+          executing = false;
+        }
+      }
+    } finally {
+      running = false;
+    }
   };
 
   const onMessage = (sock: SocketLike, data: unknown) => {
@@ -160,7 +189,7 @@ export function createBridgeClient(opts: BridgeClientOptions): BridgeClient {
     connect() {
       if (current.phase === "connecting" || current.phase === "connected") return;
       welcomed = false;
-      queue = Promise.resolve();
+      queue.length = 0;
       const sock = createSocket(`ws://127.0.0.1:${port}${BRIDGE_PATH}`);
       socket = sock;
       set({ phase: "connecting" });
@@ -179,6 +208,7 @@ export function createBridgeClient(opts: BridgeClientOptions): BridgeClient {
         if (socket !== sock) return;
         clearTimer();
         socket = null;
+        queue.length = 0;
         set({ phase: "closed", reason: reasonFor(ev.code, welcomed) });
       };
     },

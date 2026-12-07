@@ -286,6 +286,45 @@ describe("requests", () => {
     await flush();
     expect(socket.sentJson().filter((m) => m.type === "response")).toEqual([]);
   });
+
+  it("does not run the handler of a request that was accepted but not started when the user disconnects", async () => {
+    const { client, socket, handled } = connected();
+    socket.receive({ type: "request", id: "r1", method: "set_preset", params: { preset: {} } });
+    client.disconnect(); // before the queued handler gets its turn
+    await flush();
+    expect(handled).toEqual([]);
+    expect(socket.sentJson().filter((m) => m.type === "response")).toEqual([]);
+  });
+
+  it("drops the queued requests on disconnect and on a server close; only the one already running finishes", async () => {
+    for (const how of ["user", "server"] as const) {
+      FakeSocket.reset();
+      let release: () => void = () => {};
+      const { client, socket, handled } = connected(() => new Promise((r) => { release = () => r({}); }));
+      for (const id of ["r1", "r2", "r3"]) socket.receive({ type: "request", id, method: "get_state", params: {} });
+      await flush();
+      expect(handled).toHaveLength(1);
+      if (how === "user") client.disconnect();
+      else socket.serverClose(1006);
+      release();
+      await flush();
+      await flush();
+      expect(handled, how).toHaveLength(1);
+    }
+  });
+
+  it("bounds the waiting requests: beyond the limit it answers busy without queueing", async () => {
+    let release: () => void = () => {};
+    const { socket, handled } = connected(() => new Promise((r) => { release = () => r({}); }));
+    const total = BRIDGE_LIMITS.maxQueued + 3; // one running, maxQueued waiting, two too many
+    for (let i = 1; i <= total; i++) socket.receive({ type: "request", id: `r${i}`, method: "get_state", params: {} });
+    await flush();
+    const busy = socket.sentJson().filter((m) => m.type === "response") as { id: string; error: { code: string } }[];
+    expect(busy.map((m) => [m.id, m.error.code])).toEqual([
+      ["r10", "busy"], ["r11", "busy"],
+    ]);
+    expect(handled).toHaveLength(1);
+  });
 });
 
 describe("events", () => {
