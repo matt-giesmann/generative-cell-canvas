@@ -170,6 +170,8 @@ function reduceOne(state: EditorState, action: Action): EditorState {
       const before = state.agentUndo?.afterRevision === state.revision ? state.agentUndo.before : pickContent(state);
       return {
         ...next,
+        // loadCount is only for loads the USER makes: it remounts the Scene panel and so discards an unapplied JSON draft
+        loadCount: state.loadCount,
         agentOutcome: { requestId: action.requestId, ok: true, applied: 1, warnings: clamped ? [gridClampWarning()] : [] },
         // loadPreset always makes new layers and sliders arrays, so the wrapper bumps the revision by exactly one
         agentUndo: { before, afterRevision: state.revision + 1 },
@@ -181,7 +183,7 @@ function reduceOne(state: EditorState, action: Action): EditorState {
         ...state,
         ...state.agentUndo.before,
         selected: clampIndex(state.selected, state.agentUndo.before.layers.length),
-        loadCount: state.loadCount + 1,
+        // no loadCount bump (see applyAgentPreset): the Scene panel keeps its draft and shows that the scene changed
         agentUndo: null,
       };
     }

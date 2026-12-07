@@ -4,7 +4,8 @@ import { parseSceneJson, toSceneSpec, type Action, type EditorState } from "../s
 const btn = "rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800";
 
 /**
- * `App` keys this panel by `state.loadCount`, so loading a scene or preset resets the draft. Edits to the
+ * `App` keys this panel by `state.loadCount`, so loading a scene or preset resets the draft (an agent change does not
+ * bump it: the draft stays and the notice below says the scene changed). Edits to the
  * layers, formulas or background made while a draft exists are detected by comparing against the scene
  * text the draft started from.
  */

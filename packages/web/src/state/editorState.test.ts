@@ -453,7 +453,7 @@ describe("applyAgentPreset", () => {
     expect(content(s)).toEqual(content(loaded));
     expect(s.selected).toBe(0);
     expect(s.nextId).toBe(loaded.nextId);
-    expect(s.loadCount).toBe(s0.loadCount + 1);
+    expect(s.loadCount).toBe(s0.loadCount); // an agent load must not remount the Scene panel
     expect(s.layers[0].id).toBe(s0.nextId); // ids continue from nextId
     expect(s.revision).toBe(s0.revision + 1);
     expect(s.agentOutcome).toEqual({ requestId: "req-7", ok: true, applied: 1, warnings: [] });
@@ -497,7 +497,7 @@ describe("applyAgentPreset", () => {
 });
 
 describe("agent undo", () => {
-  it("restores the content before the push, clears the record, bumps revision and loadCount, keeps nextId", () => {
+  it("restores the content before the push, clears the record, bumps revision (not loadCount), keeps nextId", () => {
     const s0 = withSlider();
     const s1 = pushPreset(s0, SHIPPED_PRESETS[1]);
     const u = reducer(s1, { type: "undoAgent" });
@@ -505,7 +505,7 @@ describe("agent undo", () => {
     expect(u.sliders[0].id).toBe(s0.sliders[0].id);
     expect(u.agentUndo).toBeNull();
     expect(u.revision).toBe(s1.revision + 1);
-    expect(u.loadCount).toBe(s1.loadCount + 1);
+    expect(u.loadCount).toBe(s1.loadCount);
     expect(u.nextId).toBe(s1.nextId);
   });
 

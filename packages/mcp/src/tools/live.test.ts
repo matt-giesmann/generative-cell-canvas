@@ -198,6 +198,7 @@ describe("handleLiveScreenshot", () => {
     const b = new FakeBridge();
     b.reply = fail("formula_error", "layer 1: size: unknown name");
     expect(text(await handleLiveScreenshot({}, { bridge: b }))).toMatch(/cannot be drawn.*layer 1: size: unknown name.*live_get_state/s);
+    expect((text(await handleLiveScreenshot({}, { bridge: b })).match(/cannot be drawn/g) ?? []).length).toBe(1);
     b.reply = fail("too_large", "2,100,000 bytes");
     expect(text(await handleLiveScreenshot({}, { bridge: b }))).toMatch(/too large.*smaller width/is);
     b.reply = fail("timeout", "x");

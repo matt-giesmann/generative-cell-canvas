@@ -32,6 +32,11 @@ describe("AgentPanel", () => {
     expect(screen.getByLabelText("Link from the agent")).toBeTruthy();
   });
 
+  it("masks the pasted link: the token is never shown in a readable field", () => {
+    render(<AgentPanel bridge={fakeBridge()} initialLink={null} />);
+    expect((screen.getByLabelText("Link from the agent") as HTMLInputElement).type).toBe("password");
+  });
+
   it("keeps Connect disabled until a link is known", () => {
     render(<AgentPanel bridge={fakeBridge()} initialLink={null} />);
     expect(connectButton().disabled).toBe(true);
@@ -52,6 +57,15 @@ describe("AgentPanel", () => {
       expect((screen.getByLabelText("Link from the agent") as HTMLInputElement).value).toBe("");
     }
   );
+
+  it("says the pasted link was recognised (the field is masked), without showing the token", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<AgentPanel bridge={fakeBridge()} initialLink={null} />);
+    await user.click(screen.getByLabelText("Link from the agent"));
+    await user.paste(LINK);
+    expect(screen.getByText("Link recognised (port 4321). Press Connect.")).toBeTruthy();
+    expect(container.textContent).not.toContain(TOKEN);
+  });
 
   it("shows the parse error for an invalid link, never echoes the token, and keeps Connect disabled", async () => {
     const bridge = fakeBridge();

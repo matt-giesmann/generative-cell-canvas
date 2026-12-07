@@ -117,7 +117,10 @@ export function useAgentBridge({ state, dispatch, result, pending, name, createS
     clientRef.current?.sendPaused(next);
   }, []);
 
-  const undo = useCallback(() => dispatchRef.current({ type: "undoAgent" }), []);
+  const undo = useCallback(() => {
+    dispatchRef.current({ type: "undoAgent" });
+    setLastActivity(null); // the change it described is gone
+  }, []);
 
   useEffect(
     () => () => {

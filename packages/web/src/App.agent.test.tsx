@@ -173,6 +173,31 @@ describe("an agent at work", () => {
     expect(screen.queryByRole("button", { name: "Undo agent changes" })).toBeNull();
   });
 
+  it("keeps unapplied Scene JSON text the user is typing when the agent changes the scene, and says the scene changed; undo keeps it too", async () => {
+    const ctx = mount({ hash: HASH });
+    const socket = await connect(ctx);
+    const json = () => screen.getByLabelText("Scene JSON") as HTMLTextAreaElement;
+    fireEvent.change(json(), { target: { value: '{ "my": "unfinished' } });
+    send(socket, "r1", "set_preset", { preset: preset(3) });
+    await screen.findByRole("button", { name: "Undo agent changes" });
+    expect(json().value).toBe('{ "my": "unfinished');
+    expect(screen.getByText(/The scene has changed since you started editing this JSON/)).toBeTruthy();
+    await ctx.user.click(screen.getByRole("button", { name: "Undo agent changes" }));
+    expect(json().value).toBe('{ "my": "unfinished');
+  });
+
+  it("with no draft the Scene JSON follows the agent's change and the undo", async () => {
+    const ctx = mount({ hash: HASH });
+    const socket = await connect(ctx);
+    const layersInJson = () => JSON.parse((screen.getByLabelText("Scene JSON") as HTMLTextAreaElement).value).layers.length as number;
+    const before = layersInJson();
+    send(socket, "r1", "set_preset", { preset: preset(3) });
+    await screen.findByRole("button", { name: "Undo agent changes" });
+    expect(layersInJson()).toBe(SHIPPED_PRESETS[3].layers.length);
+    await ctx.user.click(screen.getByRole("button", { name: "Undo agent changes" }));
+    expect(layersInJson()).toBe(before);
+  });
+
   it("typing in the Seed field after a push removes the Undo button", async () => {
     const ctx = mount({ hash: HASH });
     const socket = await connect(ctx);

@@ -64,9 +64,10 @@ export function AgentPanel({ bridge, initialLink }: Props) {
       </p>
       <label className="flex flex-col gap-1">
         <span>Link from the agent</span>
-        <input type="text" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste the link here" className={box} />
+        <input type="password" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste the link here" className={box} />
       </label>
       {error && <p role="alert" className="text-red-400">{error}</p>}
+      {pasted?.ok && <p aria-live="polite" className="text-neutral-400">Link recognised (port {pasted.port}). Press Connect.</p>}
       <div className="flex items-center gap-2">
         <button type="button" className={btn} disabled={!link || busy} onClick={connect}>Connect</button>
       </div>

@@ -173,6 +173,7 @@ describe("screenshot", () => {
     const f = await failure(h.handler("screenshot", {}));
     expect(f.code).toBe("formula_error");
     expect(f.message).toMatch(/layer 1/);
+    expect(f.message).not.toMatch(/cannot be drawn/); // the server adds that sentence; the tab sends only the error
   });
 
   it("evaluates the current input when a recompute is pending", async () => {

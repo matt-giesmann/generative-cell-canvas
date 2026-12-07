@@ -108,6 +108,7 @@ describe("a connected tab", () => {
     await waitFor(() => expect(view.result.current.bridge.canUndo).toBe(true));
     expect(view.result.current.bridge.lastActivity).not.toBeNull();
     act(() => view.result.current.bridge.undo());
+    expect(view.result.current.bridge.lastActivity).toBeNull();
     expect(view.result.current.state.seed).toBe(initialState().seed);
     expect(view.result.current.bridge.canUndo).toBe(false);
 

@@ -79,7 +79,7 @@ export function createHandlers(api: BridgeApi): (method: string, params: unknown
 
   const screenshot = async (params: { width?: number; transparent?: boolean }): Promise<ScreenshotResult> => {
     const { snap, frame } = currentFrame();
-    if (!frame.ok) throw new BridgeFailure("formula_error", `The scene cannot be drawn right now: ${frame.error}`);
+    if (!frame.ok) throw new BridgeFailure("formula_error", frame.error);
     let png;
     try {
       png = await renderPng(frame.frame, { widthPx: params.width ?? L.screenshot.defaultWidth, transparent: params.transparent === true }, api.createCanvas);
