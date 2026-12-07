@@ -34,7 +34,6 @@ export interface BridgeOptions {
   // The rest is injectable for tests; the defaults are the numbers in BRIDGE_LIMITS.
   helloTimeoutMs?: number;
   heartbeatMs?: number;
-  lockoutMs?: number;
   timeoutMs?: Partial<Record<Method, number>>;
   now?: () => number;
 }
@@ -44,6 +43,8 @@ interface Conn {
   authed: boolean;
   /** Set once the connection was dealt with (closed by us, or gone). */
   detached: boolean;
+  /** We started closing this socket: nothing it sends from now on is looked at. */
+  closing: boolean;
   windowStart: number;
   count: number;
   missedPongs: number;
@@ -85,9 +86,8 @@ export class Bridge implements BridgeLike {
   private token = makeToken();
   private current: Conn | undefined;
   private paused = false;
-  private pendingHellos = 0;
-  private failures: number[] = [];
-  private lockedUntil = 0;
+  /** Sockets that have not sent an accepted hello, oldest first. */
+  private readonly unauthed = new Set<Conn>();
   private heartbeat: NodeJS.Timeout | undefined;
   private seq = 0;
   private queue: Pending[] = [];
@@ -171,7 +171,7 @@ export class Bridge implements BridgeLike {
       res.writeHead(404, { "content-type": "text/plain" });
       res.end();
     });
-    const wss = new WebSocketServer({ noServer: true, maxPayload: L.maxInboundBytes, perMessageDeflate: false });
+    const wss = new WebSocketServer({ noServer: true, maxPayload: L.maxHelloBytes, perMessageDeflate: false });
     server.on("upgrade", (req, socket, head) => this.onUpgrade(wss, req, socket, head));
     wss.on("connection", (ws) => this.onConnection(ws));
     await new Promise<void>((resolve, reject) => {
@@ -196,7 +196,6 @@ export class Bridge implements BridgeLike {
 
   private onUpgrade(wss: WebSocketServer, req: IncomingMessage, socket: Duplex, head: Buffer): void {
     const port = this.address()?.port ?? -1;
-    if (this.now() < this.lockedUntil) return this.refuse(socket, 429, "locked out");
     if (!hostAllowed(req.headers.host, port)) return this.refuse(socket, 403, "host");
     if (!originAllowed(req.headers.origin, this.o.allowedOrigins)) return this.refuse(socket, 403, "origin");
     let path: string | undefined;
@@ -206,28 +205,30 @@ export class Bridge implements BridgeLike {
       path = undefined;
     }
     if (path !== BRIDGE_PATH) return this.refuse(socket, 404, "path");
-    if (this.pendingHellos >= L.maxPendingHellos) return this.refuse(socket, 503, "too many sockets waiting for a hello");
+    // A newcomer never gets refused because of other peers (a wrong token is no reason to lock the real tab out; the token
+    // has 192 bits, so guessing is not the threat). The cap on sockets without a hello is kept by closing the OLDEST of them.
+    while (this.unauthed.size >= L.maxPendingHellos) {
+      const oldest = this.unauthed.values().next().value as Conn;
+      this.closeSocket(oldest, CLOSE_CODES.helloTimeout, "too many sockets waiting for a hello");
+    }
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
   }
 
   private onConnection(ws: WebSocket): void {
-    let released = false;
     const conn: Conn = {
       ws,
       authed: false,
       detached: false,
+      closing: false,
       windowStart: this.now(),
       count: 0,
       missedPongs: 0,
       helloTimer: undefined,
       releasePending: () => {
-        if (!released) {
-          released = true;
-          this.pendingHellos--;
-        }
+        this.unauthed.delete(conn);
       },
     };
-    this.pendingHellos++;
+    this.unauthed.add(conn);
     conn.helloTimer = setTimeout(() => this.closeSocket(conn, CLOSE_CODES.helloTimeout, "no hello in time"), this.o.helloTimeoutMs ?? L.helloTimeoutMs);
     conn.helloTimer.unref();
     ws.on("error", () => {}); // ws closes the socket itself (for example 1009); the close event does the bookkeeping
@@ -245,7 +246,7 @@ export class Bridge implements BridgeLike {
   }
 
   private onMessage(conn: Conn, data: RawData, isBinary: boolean): void {
-    if (conn.detached) return;
+    if (conn.detached || conn.closing) return;
     const t = this.now();
     if (t - conn.windowStart >= RATE_WINDOW_MS) {
       conn.windowStart = t;
@@ -253,6 +254,8 @@ export class Bridge implements BridgeLike {
     }
     if (++conn.count > L.inboundMessagesPer10s) return this.closeSocket(conn, CLOSE_CODES.tooMany, "too many messages");
     if (isBinary) return this.closeSocket(conn, CLOSE_CODES.protocol, "text frames only");
+    // Before the hello nothing big is parsed (the receiver's limit is already this small; this is the second line).
+    if (!conn.authed && (data as Buffer).length > L.maxHelloBytes) return this.closeSocket(conn, CLOSE_CODES.protocol, "too large for a hello");
     let json: unknown;
     try {
       json = JSON.parse((data as Buffer).toString());
@@ -270,7 +273,6 @@ export class Bridge implements BridgeLike {
       return this.closeSocket(conn, CLOSE_CODES.protocol, `protocol ${hello.data.protocol} is not supported; update the app or the server`);
     }
     if (!tokensEqual(hello.data.token, this.token)) {
-      this.recordFailure();
       this.o.log("live link: hello refused (token)");
       return this.closeSocket(conn, CLOSE_CODES.badToken, "bad token");
     }
@@ -282,6 +284,9 @@ export class Bridge implements BridgeLike {
     clearTimeout(conn.helloTimer);
     conn.releasePending();
     conn.authed = true;
+    // The receiver started with the small hello limit; an authenticated tab may send what a screenshot needs.
+    const receiver = (conn.ws as unknown as { _receiver?: { _maxPayload: number } })._receiver;
+    if (receiver) receiver._maxPayload = L.maxInboundBytes;
     conn.connectedAt = new Date(this.now()).toISOString();
     conn.appVersion = hello.data.client.version;
     this.current = conn;
@@ -316,17 +321,6 @@ export class Bridge implements BridgeLike {
     this.closeSocket(conn, CLOSE_CODES.protocol, "unexpected message");
   }
 
-  private recordFailure(): void {
-    const t = this.now();
-    this.failures = this.failures.filter((f) => t - f < L.badTokenWindowMs);
-    this.failures.push(t);
-    if (this.failures.length >= L.badTokensBeforeLockout) {
-      this.lockedUntil = t + (this.o.lockoutMs ?? L.lockoutMs);
-      this.failures = [];
-      this.o.log("live link: too many wrong tokens, new connections are refused for a while");
-    }
-  }
-
   // ---- heartbeat ------------------------------------------------------------------------------------------
 
   private startHeartbeat(): void {
@@ -334,8 +328,9 @@ export class Bridge implements BridgeLike {
     this.heartbeat = setInterval(() => {
       const conn = this.current;
       if (!conn) return;
-      // Two missed pongs in a row: a render that blocks this process for a few seconds must not drop a live tab.
-      if (conn.missedPongs >= 2) {
+      // One ping went a whole interval without a pong: gone, noticed at the second tick (about 30 s). A render that blocks
+      // this process for a few seconds is far below the 15 s the tab has to answer, and the pong is read when the loop is free.
+      if (conn.missedPongs >= 1) {
         conn.ws.terminate();
         return;
       }
@@ -353,6 +348,7 @@ export class Bridge implements BridgeLike {
   // ---- connection bookkeeping -------------------------------------------------------------------------------
 
   private closeSocket(conn: Conn, code: number, reason: string): void {
+    conn.closing = true;
     conn.releasePending();
     clearTimeout(conn.helloTimer);
     if (conn.ws.readyState === conn.ws.OPEN || conn.ws.readyState === conn.ws.CONNECTING) {

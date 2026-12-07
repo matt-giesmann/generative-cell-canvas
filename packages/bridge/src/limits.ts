@@ -9,10 +9,9 @@ export const BRIDGE_LIMITS = Object.freeze({
   maxQueued: 8,
   timeoutMs: { get_state: 10_000, set_preset: 20_000, apply_edits: 20_000, screenshot: 30_000 },
   inboundMessagesPer10s: 200,
-  maxPendingHellos: 2,
-  badTokensBeforeLockout: 5,
-  badTokenWindowMs: 60_000,
-  lockoutMs: 30_000,
+  maxPendingHellos: 8,
+  /** The largest frame a socket may send before its hello has been accepted (a hello is about 150 bytes). */
+  maxHelloBytes: 1024,
   screenshot: { defaultWidth: 800, minWidth: 16, maxWidth: 1600, maxBytes: 2_000_000 },
   maxPresetChars: 1_000_000,
   maxEditsPerBatch: 100,

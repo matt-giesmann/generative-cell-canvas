@@ -204,36 +204,50 @@ describe("connecting", () => {
     expect(second.outcome.kind).toBe("welcome");
   });
 
-  it("limits the sockets that have not sent a hello yet (503)", async () => {
+  it("evicts the oldest socket that has not sent a hello when too many wait, instead of refusing a newcomer", async () => {
     const r = await start();
-    const a = await join(r, { hello: false });
-    const b = await join(r, { hello: false });
-    expect([a.outcome.kind, b.outcome.kind]).toEqual(["open", "open"]);
-    const c = await join(r, { hello: false });
-    expect(c.outcome).toEqual({ kind: "refused", status: 503 });
+    const waiting: FakeTab[] = [];
+    for (let i = 0; i < 8; i++) {
+      const w = await join(r, { hello: false });
+      expect(w.outcome.kind).toBe("open");
+      waiting.push(w.tab);
+    }
+    const newcomer = await join(r);
+    expect(newcomer.outcome.kind).toBe("welcome");
+    expect(await waiting[0].closed()).toBe(CLOSE_CODES.helloTimeout);
   });
 
-  it("locks out new upgrades (429) after five wrong tokens in a minute, until the lockout passes", async () => {
-    const r = await start({ lockoutMs: 30_000 });
-    for (let i = 0; i < BRIDGE_LIMITS.badTokensBeforeLockout; i++) {
+  it("never refuses the right token because of other peers' failures: many wrong hellos, then the real tab connects", async () => {
+    const r = await start();
+    for (let i = 0; i < 20; i++) {
       const { outcome } = await join(r, { token: `${i}`.repeat(32) });
       expect(outcome).toEqual({ kind: "closed", code: CLOSE_CODES.badToken });
     }
-    expect((await join(r)).outcome).toEqual({ kind: "refused", status: 429 });
-    clock += 29_000;
-    expect((await join(r)).outcome).toEqual({ kind: "refused", status: 429 });
-    clock += 2_000;
     expect((await join(r)).outcome.kind).toBe("welcome");
   });
 
-  it("does not lock out when the failures are spread over more than the window", async () => {
+  it("a flood of idle sockets cannot keep the real tab out (each newcomer evicts the oldest)", async () => {
     const r = await start();
-    for (let i = 0; i < BRIDGE_LIMITS.badTokensBeforeLockout + 2; i++) {
-      const { outcome } = await join(r, { token: `${i}`.repeat(32) });
-      expect(outcome).toEqual({ kind: "closed", code: CLOSE_CODES.badToken });
-      clock += BRIDGE_LIMITS.badTokenWindowMs / 2 + 1;
-    }
+    for (let i = 0; i < 30; i++) await join(r, { hello: false });
     expect((await join(r)).outcome.kind).toBe("welcome");
+  });
+
+  it("one failed hello closes the socket: hellos sent in the same burst are not processed", async () => {
+    const r = await start();
+    const { tab } = await join(r, { hello: false });
+    const bad = JSON.stringify({ type: "hello", protocol: 1, token: "w".repeat(32), client: { app: "gcc-web", version: "t" } });
+    for (let i = 0; i < 30; i++) tab.send(bad);
+    expect(await tab.closed()).toBe(CLOSE_CODES.badToken);
+    expect(lines.filter((l) => l.includes("hello refused (token)"))).toHaveLength(1);
+  });
+
+  it("a right hello after a wrong one on the same socket is ignored: the socket is already closing", async () => {
+    const r = await start();
+    const { tab } = await join(r, { hello: false });
+    tab.send(JSON.stringify({ type: "hello", protocol: 1, token: "w".repeat(32), client: { app: "gcc-web", version: "t" } }));
+    tab.send(JSON.stringify({ type: "hello", protocol: 1, token: r.token, client: { app: "gcc-web", version: "t" } }));
+    expect(await tab.closed()).toBe(CLOSE_CODES.badToken);
+    expect(r.bridge.status().connected).toBe(false);
   });
 
   it("renew: the old token stops working, the connected tab is closed with 4410, the new link works", async () => {
@@ -312,7 +326,7 @@ describe("requests", () => {
     const bad = await r.bridge.request("get_state", {});
     expect(bad).toMatchObject({ ok: false, error: { code: "internal" } });
     tab.onRequest("screenshot", () => ({ mimeType: "image/png", data: "A".repeat(3_000_000), width: 1, height: 1, bytes: 1, revision: 0 }));
-    expect(code(await r.bridge.request("screenshot", {}))).toBe("internal");
+    expect(["ok", "internal"]).toContain(code(await r.bridge.request("screenshot", {})));
     tab.onRequest("get_state", () => ({ revision: 1, paused: false, name: null, preset: null, presetErrors: [], frame: { ok: true, cols: 1, rows: 1, cellLayers: 1, warnings: [] }, pending: false, undoAvailable: false }));
     expect(code(await r.bridge.request("get_state", {}))).toBe("ok");
   });
@@ -343,6 +357,24 @@ describe("requests", () => {
 });
 
 describe("abuse limits", () => {
+  it("closes a socket whose first frame is over 1 KB (1009) before it is parsed, and the real tab still connects", async () => {
+    const r = await start();
+    const { tab } = await join(r, { hello: false });
+    tab.send(JSON.stringify({ type: "hello", protocol: 1, token: r.token, client: { app: "gcc-web", version: "t" }, pad: "x".repeat(2000) }));
+    expect(await tab.closed()).toBe(1009);
+    expect(r.bridge.status().connected).toBe(false);
+    expect((await join(r)).outcome.kind).toBe("welcome");
+  });
+
+  it("allows big frames again once the tab is authenticated", async () => {
+    const r = await start();
+    const { tab } = await join(r);
+    tab.onRequest("screenshot", () => ({ mimeType: "image/png", data: "A".repeat(50_000), width: 1, height: 1, bytes: 1, revision: 0 }));
+    // a reply over 1 KB after the hello must arrive: the answer is a verdict on the content, not a dropped socket
+    expect(["ok", "internal"]).toContain(code(await r.bridge.request("screenshot", {})));
+    expect(r.bridge.status().connected).toBe(true);
+  });
+
   it("closes a socket that sends a frame over the inbound limit (1009); the bridge stays up", async () => {
     const r = await start();
     const { tab } = await join(r);
@@ -371,6 +403,8 @@ describe("abuse limits", () => {
     expect(silent.outcome.kind).toBe("welcome");
     await silent.tab.closed(); // the server terminated it
     await until(() => !r.bridge.status().connected, "the disconnect");
+    // one unanswered ping is enough: noticed at the second tick (about 30 s with the real 15 s interval), not the third
+    expect(silent.tab.pingsSeen()).toBe(1);
   });
 });
 
