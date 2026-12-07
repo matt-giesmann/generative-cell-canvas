@@ -32,7 +32,30 @@ export interface EditorState {
   nextId: number;
   /** Bumped by every loadScene/loadPreset, so views holding a local draft of the scene can start over. */
   loadCount: number;
+  /** Bumped by every action that changes any of the 7 image-deciding fields (see CONTENT). Lets an agent detect that the user edited. */
+  revision: number;
+  /** One level of undo for what an agent pushed; null when there is nothing to undo. */
+  agentUndo: AgentUndo | null;
+  /** The answer to the latest agent request, read by the bridge hook from the committed state. */
+  agentOutcome: AgentOutcome | null;
 }
+
+/** The fields that decide the image (the same seven as the frame input). */
+const CONTENT = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders"] as const;
+export type Content = Pick<EditorState, (typeof CONTENT)[number]>;
+const pickContent = (s: EditorState): Content => ({
+  gridKind: s.gridKind, colsText: s.colsText, rowsText: s.rowsText, seed: s.seed, background: s.background, layers: s.layers, sliders: s.sliders,
+});
+const contentChanged = (a: EditorState, b: EditorState) => CONTENT.some((k) => a[k] !== b[k]);
+
+export interface AgentUndo {
+  before: Content;
+  /** The undo is offered only while the state is still at this revision (nothing changed since the agent). */
+  afterRevision: number;
+}
+export type AgentOutcome =
+  | { requestId: string; ok: true; applied: number; warnings: string[] }
+  | { requestId: string; ok: false; code: "stale_revision" | "invalid_edit" | "invalid_preset"; errors: { index?: number; message: string }[]; currentRevision: number };
 
 /** A scene to load: layers and background, optionally a grid. Presets and imported JSON use this. */
 export interface SceneLoad {
@@ -84,7 +107,9 @@ export type Action =
   | { type: "updateSlider"; id: number; patch: Partial<Omit<SliderState, "id">> }
   | { type: "removeSlider"; id: number }
   | { type: "loadScene"; scene: SceneLoad }
-  | { type: "loadPreset"; preset: Preset };
+  | { type: "loadPreset"; preset: Preset }
+  | { type: "applyAgentPreset"; requestId: string; preset: Preset; baseRevision?: number }
+  | { type: "undoAgent" };
 
 const clampIndex = (i: number, n: number) => (n === 0 ? 0 : Math.min(Math.max(i, 0), n - 1));
 
@@ -94,7 +119,7 @@ function layersFrom(scene: SceneLoad, firstId: number): LayerState[] {
 
 /** A fresh state: the given preset (default: the first shipped one) loaded into an empty editor. */
 export function initialState(preset: Preset = SHIPPED_PRESETS[0]): EditorState {
-  return reducer(
+  return step(
     {
       gridKind: "square",
       colsText: "20",
@@ -106,12 +131,68 @@ export function initialState(preset: Preset = SHIPPED_PRESETS[0]): EditorState {
       sliders: [],
       nextId: 1,
       loadCount: 0,
+      revision: 0,
+      agentUndo: null,
+      agentOutcome: null,
     },
     { type: "loadPreset", preset }
   );
 }
 
+/** Applies an action, then counts a revision when any content field changed (reference comparison: every real change makes a new object). */
 export function reducer(state: EditorState, action: Action): EditorState {
+  const stepped = reduceOne(state, action);
+  if (!contentChanged(state, stepped)) return stepped;
+  return { ...stepped, revision: state.revision + 1 };
+}
+
+const GRID_CLAMP_WARNING = `The editor shows grids up to ${MAX_DIM} x ${MAX_DIM}, so the grid is drawn at that size.`;
+
+function reduceOne(state: EditorState, action: Action): EditorState {
+  switch (action.type) {
+    case "applyAgentPreset": {
+      if (action.baseRevision !== undefined && action.baseRevision !== state.revision) {
+        return {
+          ...state,
+          agentOutcome: {
+            requestId: action.requestId,
+            ok: false,
+            code: "stale_revision",
+            errors: [{ message: `The scene is at revision ${state.revision}, not ${action.baseRevision}.` }],
+            currentRevision: state.revision,
+          },
+        };
+      }
+      const next = step(state, { type: "loadPreset", preset: action.preset });
+      const clamped = action.preset.grid.cols > MAX_DIM || action.preset.grid.rows > MAX_DIM;
+      // Consecutive agent requests with nothing from the user in between keep the first snapshot.
+      const before = state.agentUndo?.afterRevision === state.revision ? state.agentUndo.before : pickContent(state);
+      return {
+        ...next,
+        agentOutcome: { requestId: action.requestId, ok: true, applied: 1, warnings: clamped ? [GRID_CLAMP_WARNING] : [] },
+        // loadPreset always makes new layers and sliders arrays, so the wrapper bumps the revision by exactly one
+        agentUndo: { before, afterRevision: state.revision + 1 },
+      };
+    }
+    case "undoAgent": {
+      if (!state.agentUndo || state.agentUndo.afterRevision !== state.revision) return state;
+      return {
+        ...state,
+        ...state.agentUndo.before,
+        selected: clampIndex(state.selected, state.agentUndo.before.layers.length),
+        loadCount: state.loadCount + 1,
+        agentUndo: null,
+      };
+    }
+    default:
+      return step(state, action as StepAction);
+  }
+}
+
+type StepAction = Exclude<Action, { type: "applyAgentPreset" | "undoAgent" }>;
+
+/** The reducer of the editor's own actions (UI, import); exported for the agent edit code of Phase 5c-2. */
+export function step(state: EditorState, action: StepAction): EditorState {
   switch (action.type) {
     case "setGridKind":
       return { ...state, gridKind: action.kind };

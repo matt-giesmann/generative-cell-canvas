@@ -395,3 +395,163 @@ describe("parseSceneJson with a __proto__ formula key", () => {
     expect(!frame.ok && frame.error).toMatch(/Unknown property '__proto__'/);
   });
 });
+
+const CONTENT_KEYS = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders"] as const;
+const content = (s: EditorState) => Object.fromEntries(CONTENT_KEYS.map((k) => [k, s[k]]));
+const deepFreeze = <T,>(o: T): T => {
+  if (o && typeof o === "object") {
+    Object.freeze(o);
+    for (const v of Object.values(o)) deepFreeze(v);
+  }
+  return o;
+};
+const withSlider = (): EditorState => reducer(start(), { type: "addSlider" });
+const pushPreset = (state: EditorState, preset: Preset, requestId = "r1", baseRevision?: number) =>
+  reducer(state, { type: "applyAgentPreset", requestId, preset, ...(baseRevision !== undefined ? { baseRevision } : {}) });
+
+describe("revision counter", () => {
+  it("starts at 0, with no agent undo and no outcome", () => {
+    const s = start();
+    expect(s.revision).toBe(0);
+    expect(s.agentUndo).toBeNull();
+    expect(s.agentOutcome).toBeNull();
+  });
+
+  it("bumps by exactly 1 for a changed seed, a formula, an added layer and a loaded preset", () => {
+    let s = start();
+    s = reducer(s, { type: "setSeed", seed: 5 });
+    expect(s.revision).toBe(1);
+    s = reducer(s, { type: "setFormula", index: 0, property: "size", text: "0.4" });
+    expect(s.revision).toBe(2);
+    s = reducer(s, { type: "addLayer" });
+    expect(s.revision).toBe(3);
+    s = reducer(s, { type: "loadPreset", preset: SHIPPED_PRESETS[1] });
+    expect(s.revision).toBe(4);
+  });
+
+  it("does not change for selectLayer, the same seed, or an ignored action", () => {
+    const s = start();
+    expect(reducer(s, { type: "selectLayer", index: 1 }).revision).toBe(0);
+    expect(reducer(s, { type: "setSeed", seed: s.seed }).revision).toBe(0);
+    expect(reducer(s, { type: "removeLayer", index: 99 }).revision).toBe(0);
+  });
+
+  it("counts a slider patch that updateSlider ignores as a change (the sliders array is rebuilt; documented)", () => {
+    const s = withSlider();
+    const bad = reducer(s, { type: "updateSlider", id: s.sliders[0].id, patch: { min: 5, max: 1 } });
+    expect(bad.sliders[0]).toEqual(s.sliders[0]);
+    expect(bad.revision).toBe(s.revision + 1);
+  });
+});
+
+describe("applyAgentPreset", () => {
+  it("has the effect of loadPreset, plus an outcome, an undo record and one revision", () => {
+    const s0 = withSlider();
+    const preset = SHIPPED_PRESETS[3];
+    const loaded = reducer(s0, { type: "loadPreset", preset });
+    const s = pushPreset(s0, preset, "req-7");
+    expect(content(s)).toEqual(content(loaded));
+    expect(s.selected).toBe(0);
+    expect(s.nextId).toBe(loaded.nextId);
+    expect(s.loadCount).toBe(s0.loadCount + 1);
+    expect(s.layers[0].id).toBe(s0.nextId); // ids continue from nextId
+    expect(s.revision).toBe(s0.revision + 1);
+    expect(s.agentOutcome).toEqual({ requestId: "req-7", ok: true, applied: 1, warnings: [] });
+    expect(s.agentUndo).toEqual({ before: content(s0), afterRevision: s.revision });
+  });
+
+  it("clamps a grid over 100 x 100 like an import and says so", () => {
+    const wide: Preset = { ...SHIPPED_PRESETS[0], grid: { kind: "square", cols: 150, rows: 20 } };
+    const s = pushPreset(start(), wide);
+    expect(s.colsText).toBe("100");
+    expect(s.agentOutcome).toMatchObject({
+      ok: true,
+      warnings: ["The editor shows grids up to 100 x 100, so the grid is drawn at that size."],
+    });
+  });
+
+  it("with a stale baseRevision changes nothing but the outcome", () => {
+    const s0 = reducer(start(), { type: "setSeed", seed: 9 });
+    const s = pushPreset(s0, SHIPPED_PRESETS[1], "r2", s0.revision - 1);
+    expect(s.layers).toBe(s0.layers);
+    expect(s.sliders).toBe(s0.sliders);
+    expect(s.background).toBe(s0.background);
+    expect(s.revision).toBe(s0.revision);
+    expect(s.agentUndo).toBe(s0.agentUndo);
+    expect(s.agentOutcome).toMatchObject({ requestId: "r2", ok: false, code: "stale_revision", currentRevision: s0.revision });
+    expect((s.agentOutcome as { errors: unknown[] }).errors).toHaveLength(1);
+  });
+
+  it("applies with a matching baseRevision and with none", () => {
+    const s0 = reducer(start(), { type: "setSeed", seed: 9 });
+    expect(pushPreset(s0, SHIPPED_PRESETS[1], "a", s0.revision).agentOutcome).toMatchObject({ ok: true });
+    expect(pushPreset(s0, SHIPPED_PRESETS[1], "b").agentOutcome).toMatchObject({ ok: true });
+  });
+
+  it("is pure: the same input twice gives equal results and a frozen input is not mutated", () => {
+    const s0 = deepFreeze(withSlider());
+    const preset = deepFreeze(structuredClone(SHIPPED_PRESETS[3]));
+    expect(pushPreset(s0, preset)).toEqual(pushPreset(s0, preset));
+    expect(() => reducer(pushPreset(s0, preset), { type: "undoAgent" })).not.toThrow();
+  });
+});
+
+describe("agent undo", () => {
+  it("restores the content before the push, clears the record, bumps revision and loadCount, keeps nextId", () => {
+    const s0 = withSlider();
+    const s1 = pushPreset(s0, SHIPPED_PRESETS[1]);
+    const u = reducer(s1, { type: "undoAgent" });
+    expect(content(u)).toEqual(content(s0));
+    expect(u.sliders[0].id).toBe(s0.sliders[0].id);
+    expect(u.agentUndo).toBeNull();
+    expect(u.revision).toBe(s1.revision + 1);
+    expect(u.loadCount).toBe(s1.loadCount + 1);
+    expect(u.nextId).toBe(s1.nextId);
+  });
+
+  it("keeps a valid selected layer and clamps one that no longer exists", () => {
+    const s0 = start(); // 2 layers
+    const picked = reducer(pushPreset(s0, SHIPPED_PRESETS[1]), { type: "selectLayer", index: 1 });
+    const u = reducer(picked, { type: "undoAgent" }); // selecting does not change the revision, so undo is still available
+    expect(u.layers).toBe(s0.layers);
+    expect(u.selected).toBe(1);
+    const one = pushPreset({ ...s0, layers: s0.layers.slice(0, 1) }, SHIPPED_PRESETS[1]);
+    expect(reducer({ ...one, selected: 5 }, { type: "undoAgent" }).selected).toBe(0);
+  });
+
+  it("coalesces consecutive agent pushes: one undo goes back to before the first", () => {
+    const s0 = reducer(start(), { type: "setSeed", seed: 3 });
+    const a = pushPreset(s0, SHIPPED_PRESETS[1], "a");
+    const b = pushPreset(a, SHIPPED_PRESETS[2], "b");
+    expect(b.agentUndo!.before).toEqual(content(s0));
+    expect(b.agentUndo!.afterRevision).toBe(b.revision);
+    expect(content(reducer(b, { type: "undoAgent" }))).toEqual(content(s0));
+  });
+
+  it("does not coalesce across a user edit: the snapshot is the post-user state", () => {
+    const a = pushPreset(start(), SHIPPED_PRESETS[1], "a");
+    const edited = reducer(a, { type: "setSeed", seed: 77 });
+    const b = pushPreset(edited, SHIPPED_PRESETS[2], "b");
+    expect(b.agentUndo!.before).toEqual(content(edited));
+    expect(content(reducer(b, { type: "undoAgent" }))).toEqual(content(edited));
+  });
+
+  it("is a no-op once the user has edited after the push", () => {
+    const a = pushPreset(start(), SHIPPED_PRESETS[1]);
+    const edited = reducer(a, { type: "setFormula", index: 0, property: "size", text: "0.1" });
+    expect(reducer(edited, { type: "undoAgent" })).toBe(edited);
+  });
+
+  it("is a no-op with nothing to undo", () => {
+    const s = start();
+    expect(reducer(s, { type: "undoAgent" })).toBe(s);
+  });
+
+  it("invariant: after an agent action that changed content, agentUndo.afterRevision equals revision", () => {
+    let s = withSlider();
+    for (const p of SHIPPED_PRESETS) {
+      s = pushPreset(s, p);
+      expect(s.agentUndo!.afterRevision).toBe(s.revision);
+    }
+  });
+});

@@ -482,6 +482,8 @@ export function reducer(state: EditorState, action: Action): EditorState {
 - [ ] **Step 4: Mutation checks:** make the stale check always pass (stale test fails); make `undoAgent` ignore `afterRevision` (the user-edit-invalidates test fails); make coalescing always take a fresh snapshot (the coalescing test fails).
 - [ ] **Step 5: Commit**: `feat(web): revision counter, agent preset action and one-level agent undo in the reducer`.
 
+**As built (Task 6).** As planned, with these details. `initialState` calls `step` (not the wrapper) so its revision is 0, not 1. `step` takes a `StepAction` (every action except the two agent ones) and `reduceOne` routes the agent actions. No existing test needed a change (none compared a whole state). 16 new tests (web 377 -> 393). The stale outcome has one error entry ("The scene is at revision N, not M."); `applied` is 1. The `undoAgent` guard and the coalescing rule are exactly the plan's. Mutation checks: stale check always passing failed "with a stale baseRevision changes nothing but the outcome"; `undoAgent` ignoring `afterRevision` failed "is a no-op once the user has edited after the push"; a fresh snapshot every time failed "coalesces consecutive agent pushes". All restored.
+
 ---
 
 ### Task 7: Web bridge client, handlers and hook
