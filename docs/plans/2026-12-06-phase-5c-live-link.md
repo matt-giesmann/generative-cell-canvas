@@ -196,6 +196,13 @@ Unit tests (bridge protocol, auth, reducer actions, client, handlers, components
 - [ ] **Step 7: Probe 5, `serveStdio` and shutdown.** Read `packages/mcp/node_modules/@modelcontextprotocol/server/dist/stdio.d.mts` (already read while writing: `serveStdio` returns `{ close() }`, stdin EOF closes the transport). Decide the shutdown hook: `process.stdin.once("end", stop)` and `once("close", stop)` in `main.ts` (works regardless of SDK internals), plus the returned handle's `close()` for `SIGINT`/`SIGTERM`. Record that it is this.
 - [ ] **Step 8: Clean up and record.** Delete the scratch directory (`rm -rf /c/Users/mgiesman/scratch-gcc-live`), `git status --short` shows only `packages/mcp/package.json` and `pnpm-lock.yaml`. Commit: `chore(mcp): add ws` (message body: the probe results, versions).
 
+**As built (Task 1).** Installed `ws` 8.23.1 and `@types/ws` 8.18.2 (no build scripts to approve). All five probes were run for real (Node 22.22.3, Windows):
+- Probe 1: `import { WebSocketServer, WebSocket } from "ws"` (via `wrapper.mjs`) works under plain Node ESM; `noServer` + `handleUpgrade` works; the upgrade request carries `Origin` and `Host: 127.0.0.1:PORT`; `address()` is `127.0.0.1`; echo and clean close work.
+- Probe 2: a listening `http` server keeps the process alive after stdin ends (killed by a 3 s guard). A `stop` on `process.stdin` `end`/`close` exits in under 1 s, BUT only when stdin is flowing: a bare `once("end")` on a never-read stdin never fires (the first run of the probe hung with `< /dev/null` until `process.stdin.resume()` was added). In the real server the SDK stdio transport attaches a `data` listener, so stdin flows and the hook in Task 4 fires (Task 9's spawn test must prove it end to end). Also: `server.unref()` (which Task 3 does) makes the process exit on its own too, so the explicit stop matters mainly for closing sockets cleanly.
+- Probe 3: with the existing config the bundle INLINES `ws` (120 KB; the optional `bufferutil`/`utf-8-validate` requires become `throw new Error("Could not resolve ...")` inside ws's try/catch, so the fallback would also have worked). With `external: [/^@modelcontextprotocol\//, /^ws$/]` the output contains `import { WebSocketServer } from "ws"` and no `class WebSocketServer`, and runs. The plan's config change is right (Task 4 commits it).
+- Probe 4: `packages/web/node_modules/@gcc/core` is a workspace symlink to the raw-TS package; `@gcc/bridge` will be linked the same way (proof in Task 2 Step 7).
+- Probe 5: `stdio.mjs` registers `data`, `end` and `close` listeners on stdin; decision as in the plan: `process.stdin.once("end"|"close", stop)` in `main.ts` plus `handle.close()` for signals.
+
 ---
 
 ### Task 2: The `@gcc/bridge` package: protocol, limits, link

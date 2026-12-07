@@ -21,11 +21,13 @@
     "@gcc/node": "workspace:*",
     "@modelcontextprotocol/server": "^2.4.0",
     "@napi-rs/canvas": "^1.2.1",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
     "@types/node": "^22.20.7",
+    "@types/ws": "^8.18.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   }
