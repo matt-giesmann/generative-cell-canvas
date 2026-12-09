@@ -3,7 +3,11 @@ import { FUNCTION_ARITY, type FormulaFunctions } from "./functions";
 import { CONSTANT_VALUES } from "./names";
 
 export type Scope = Record<string, number>;
-export type CompiledFormula = (scope: Scope) => number;
+/** A compiled formula: call it with a scope. `variables` are the names from `CompileOptions.variables` that it reads. */
+export interface CompiledFormula {
+  (scope: Scope): number;
+  readonly variables: ReadonlySet<string>;
+}
 
 export interface CompileOptions {
   /** Variable names formulas may read (built-ins plus slider names). */
@@ -14,6 +18,8 @@ export interface CompileOptions {
 export class FormulaError extends Error {
   /** Set by the pipeline: the property whose formula failed. */
   property?: string;
+  /** Set by the pipeline: the equation whose formula failed (instead of a property). */
+  equation?: string;
   layerIndex?: number;
 
   constructor(message: string, public start: number, public end: number) {
@@ -52,8 +58,8 @@ function syntaxError(source: string, err: unknown): FormulaError {
   return new FormulaError(message.replace(/\s*\(char \d+\)/, ""), pos, Math.min(pos + 1, source.length));
 }
 
-function generate(node: Node, source: string, opts: CompileOptions): string {
-  const g = (n: Node) => generate(n, source, opts);
+function generate(node: Node, source: string, opts: CompileOptions, used: Set<string>): string {
+  const g = (n: Node) => generate(n, source, opts, used);
   const fail = (msg: string, name?: string): never => {
     const { start, end } = name ? locate(source, name) : { start: 0, end: source.length };
     throw new FormulaError(msg, start, end);
@@ -67,7 +73,10 @@ function generate(node: Node, source: string, opts: CompileOptions): string {
     case "SymbolNode": {
       const name = node.name as string;
       if (Object.hasOwn(CONSTANT_VALUES, name)) return `(${CONSTANT_VALUES[name]})`;
-      if (opts.variables.includes(name)) return `s[${JSON.stringify(name)}]`;
+      if (opts.variables.includes(name)) {
+        used.add(name);
+        return `s[${JSON.stringify(name)}]`;
+      }
       return fail(`Unknown variable '${name}'`, name);
     }
 
@@ -121,11 +130,12 @@ export function compileFormula(source: string, opts: CompileOptions): CompiledFo
     throw err instanceof RangeError ? tooDeep() : syntaxError(source, err);
   }
   try {
-    const body = generate(root, source, opts);
+    const used = new Set<string>();
+    const body = generate(root, source, opts, used);
     const factory = new Function("f", `return function (s) { return ${body}; };`) as (
       f: FormulaFunctions
-    ) => CompiledFormula;
-    return factory(opts.functions);
+    ) => (scope: Scope) => number;
+    return Object.assign(factory(opts.functions), { variables: used as ReadonlySet<string> });
   } catch (err) {
     throw err instanceof RangeError ? tooDeep() : err;
   }

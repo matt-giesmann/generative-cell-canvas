@@ -137,3 +137,27 @@ describe("compileFormula", () => {
     }
   });
 });
+
+describe("compileFormula variables", () => {
+  const vars = (src: string, variables = options.variables) => [...compileFormula(src, { ...options, variables }).variables].sort();
+
+  it("lists the variables a formula reads, once each", () => {
+    expect(vars("x * x + sin(y) + 1")).toEqual(["x", "y"]);
+  });
+
+  it("is empty for a formula without variables", () => {
+    expect(vars("1 + 2")).toEqual([]);
+  });
+
+  it("leaves out constants and function names", () => {
+    expect(vars("pi * e + noise(u, v)")).toEqual(["u", "v"]);
+  });
+
+  it("includes extra variable names such as equations", () => {
+    expect(vars("0.5 * n + k", [...options.variables, "n", "k", "unused"])).toEqual(["k", "n"]);
+  });
+
+  it("still calls like a function", () => {
+    expect(compileFormula("x + 1", options)(scope)).toBe(4);
+  });
+});

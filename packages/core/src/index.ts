@@ -1,4 +1,6 @@
 export { compileFormula, FormulaError } from "./formula/compile";
+export { renameVariable, findIdentifiers } from "./formula/rename";
+export type { IdentifierToken } from "./formula/rename";
 export type { CompiledFormula, CompileOptions, Scope } from "./formula/compile";
 export { createFunctions, FUNCTION_ARITY } from "./formula/functions";
 export type { FormulaFunctions } from "./formula/functions";
