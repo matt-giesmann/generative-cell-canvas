@@ -19,6 +19,7 @@ import { ScenePanel } from "./components/ScenePanel";
 import { SplitPane } from "./components/SplitPane";
 import { AgentPanel } from "./components/AgentPanel";
 import { AgentBadge } from "./components/AgentBadge";
+import { AGENT_ENABLED } from "./agentFlag";
 import { useAgentBridge } from "./bridge/useAgentBridge";
 import type { SocketLike } from "./bridge/client";
 
@@ -31,6 +32,8 @@ interface AppProps {
   exportStorage?: StorageLike | null;
   /** Opens the agent connection. Defaults to the browser WebSocket; tests inject a fake. */
   bridgeSocket?: (url: string) => SocketLike;
+  /** Whether the agent options (link panel, badge, hash link) are available. Defaults to the VITE_ENABLE_AGENT build flag. */
+  agentEnabled?: boolean;
 }
 
 const BRIDGE_HASH = "#bridge=";
@@ -40,7 +43,7 @@ function readHashLink(): ParsedLink | null {
   return window.location.hash.startsWith(BRIDGE_HASH) ? parseLink(window.location.hash) : null;
 }
 
-export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSocket }: AppProps) {
+export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSocket, agentEnabled = AGENT_ENABLED }: AppProps) {
   const [store] = useState(() => injected ?? createPresetStore());
   const [draft] = useState(() => store.loadDraft());
   const [name, setName] = useState(() => draft.preset?.name ?? "");
@@ -56,8 +59,9 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
   const bridge = useAgentBridge({ state, dispatch, result, pending, name, createSocket: bridgeSocket });
   // A link in the address bar is only remembered, never used: the user presses Connect.
   // `n` changes when a new link arrives, which remounts the panel with that link (a bad link comes back as an error it shows).
-  const [arrived, setArrived] = useState(() => ({ n: 0, link: readHashLink() }));
+  const [arrived, setArrived] = useState(() => ({ n: 0, link: agentEnabled ? readHashLink() : null }));
   useEffect(() => {
+    if (!agentEnabled) return;
     // The token must not stay in the address bar or the history entry. Idempotent, so StrictMode's second run is harmless.
     const strip = () => window.history.replaceState(null, "", window.location.pathname + window.location.search);
     if (window.location.hash.startsWith(BRIDGE_HASH)) strip();
@@ -70,20 +74,20 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
+  }, [agentEnabled]);
 
   return (
     <SplitPane
       left={
         <main className="flex flex-col gap-2" aria-busy={pending}>
           <RenderBoundary resetKey={frame}><CanvasView frame={frame} /></RenderBoundary>
-          <AgentBadge bridge={bridge} />
+          {agentEnabled && <AgentBadge bridge={bridge} />}
           <StatusBar error={result.ok ? null : result.error} warnings={result.ok ? result.frame.warnings : []} pending={pending} />
         </main>
       }
       right={
         <aside className="flex flex-col gap-4">
-          <AgentPanel key={`link-${arrived.n}`} bridge={bridge} initialLink={arrived.link} />
+          {agentEnabled && <AgentPanel key={`link-${arrived.n}`} bridge={bridge} initialLink={arrived.link} />}
           <GridPanel state={state} dispatch={dispatch} />
           <BackgroundPanel state={state} dispatch={dispatch} />
           <LayerTabs state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />

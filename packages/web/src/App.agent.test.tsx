@@ -415,3 +415,34 @@ describe("what stays untouched", () => {
     expect((screen.getByLabelText("Preset name") as HTMLInputElement).value).toBe("Keep me");
   });
 });
+
+describe("agentEnabled={false} (agent options hidden)", () => {
+  const renderOff = (hash = "") => {
+    window.history.replaceState(null, "", "/" + hash);
+    return render(<App store={createPresetStore(new MemoryStorage())} bridgeSocket={FakeSocket.create} agentEnabled={false} />);
+  };
+
+  it("shows no Agent link panel and no Agent connection region", () => {
+    renderOff();
+    expect(screen.queryByRole("heading", { name: "Agent link" })).toBeNull();
+    expect(screen.queryByText("Agent link")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Agent connection" })).toBeNull();
+    expect(screen.queryByLabelText("Agent connection")).toBeNull();
+  });
+
+  it("leaves a bridge link in the address bar and opens no socket", () => {
+    renderOff(HASH);
+    expect(window.location.hash).toBe(HASH);
+    expect(FakeSocket.instances).toHaveLength(0);
+  });
+
+  it("ignores a link pasted into an already open page", () => {
+    renderOff();
+    act(() => {
+      window.history.pushState(null, "", `/${HASH}`);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(window.location.hash).toBe(HASH);
+    expect(FakeSocket.instances).toHaveLength(0);
+  });
+});
