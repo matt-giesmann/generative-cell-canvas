@@ -153,7 +153,8 @@ function editFormulaError(frame: Extract<FrameInfo, { ok: false }>): string {
     frame.layerIndex !== undefined
       ? `layer index ${frame.layerIndex} (layer ${frame.layerIndex + 1} in the app)${frame.property ? `, property ${frame.property}` : ""}: `
       : "";
-  const range = frame.start !== undefined && frame.end !== undefined ? ` (characters ${frame.start}-${frame.end})` : "";
+  const named = /\((?:at char|chars) \d/.test(frame.error); // the engine message already says where
+  const range = !named && frame.start !== undefined && frame.end !== undefined ? ` (characters ${frame.start}-${frame.end})` : "";
   return `The scene now has a formula error: ${where}${frame.error}${range}. The canvas still shows the last good picture; fix the formula with another edit.`;
 }
 

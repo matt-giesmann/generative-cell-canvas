@@ -311,6 +311,15 @@ describe("handleLiveApplyEdits", () => {
     expect(r.structuredContent).toMatchObject({ frame });
   });
 
+  it("does not repeat the location when the engine message already names it", async () => {
+    const b = new FakeBridge();
+    const frame = { ok: false as const, error: "Unexpected end of expression (at char 5)", layerIndex: 2, property: "size", start: 5, end: 5 };
+    b.reply = ok(applied({ frame }));
+    const t = text(await handleLiveApplyEdits({ edits }, { bridge: b }));
+    expect(t).toContain("property size: Unexpected end of expression (at char 5). The canvas");
+    expect(t).not.toContain("characters 5-5");
+  });
+
   it("a formula error without a location is still told", async () => {
     const b = new FakeBridge();
     b.reply = ok(applied({ frame: { ok: false, error: "Columns must be a number" } }));
