@@ -34,7 +34,7 @@ export function LayerEditor({ state, dispatch, error }: Props) {
   }
   const groups = groupProperties(listProperties());
   const usesSides = getShape(layer.shape)?.usesSides ?? true;
-  const context = { hex: state.gridKind !== "square", sliders: state.sliders.map((s) => s.name) };
+  const context = { hex: state.gridKind !== "square", sliders: state.sliders.map((s) => s.name), equations: state.equations.map((e) => e.name).filter((n) => n.trim() !== "") };
   const nameId = `layer-${layer.id}-name`;
   const shapeId = `layer-${layer.id}-shape`;
 

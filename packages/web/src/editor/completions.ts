@@ -14,6 +14,7 @@ export function formulaCompletions(ctx: FormulaContext): Completion[] {
   const variables = [...BUILTIN_VARIABLES, ...(ctx.hex ? HEX_VARIABLES : [])];
   for (const name of variables) options.push({ label: name, type: "variable", info: VARIABLE_DOCS[name] });
   for (const name of ctx.sliders) options.push({ label: name, type: "variable", detail: "slider" });
+  for (const name of ctx.equations ?? []) if (name.trim() !== "") options.push({ label: name, type: "variable", detail: "equation" });
   return options;
 }
 

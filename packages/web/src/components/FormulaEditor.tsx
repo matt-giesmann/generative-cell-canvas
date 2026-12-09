@@ -151,7 +151,7 @@ export function FormulaEditor(props: Props) {
   }, [props.disabled]);
 
   // Tell the highlighter when the sliders or the grid kind changed.
-  const contextKey = `${props.context.hex}|${props.context.sliders.join("\u0000")}`;
+  const contextKey = `${props.context.hex}|${props.context.sliders.join("\u0000")}|${(props.context.equations ?? []).join("\u0000")}`;
   useEffect(() => {
     viewRef.current?.dispatch({ effects: contextChanged.of(null) });
   }, [contextKey]);

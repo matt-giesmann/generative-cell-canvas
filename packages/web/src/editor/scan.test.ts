@@ -40,4 +40,13 @@ describe("scanFormula", () => {
     expect(classify("constructor", false, ctx)).toBeNull();
     expect(classify("toString", true, ctx)).toBeNull();
   });
+
+  it("knows equation names", () => {
+    const c = { hex: false, sliders: ["k1"], equations: ["wave"] };
+    expect(scanFormula("wave + k1", c)).toEqual([
+      { from: 0, to: 4, kind: "equation" },
+      { from: 7, to: 9, kind: "slider" },
+    ]);
+    expect(classify("wave", false, ctx)).toBeNull();
+  });
 });

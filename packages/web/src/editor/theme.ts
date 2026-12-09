@@ -14,6 +14,7 @@ export const formulaTheme = EditorView.theme(
     ".cm-fx-constant": { color: "#c4b5fd" },
     ".cm-fx-variable": { color: "#86efac" },
     ".cm-fx-slider": { color: "#f9a8d4" },
+    ".cm-fx-equation": { color: "#fdba74" },
     ".cm-tooltip": { backgroundColor: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: "4px" },
     ".cm-fx-hover": { padding: "2px 6px", maxWidth: "28rem", fontSize: "12px" },
     ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "#0369a1", color: "#fff" },

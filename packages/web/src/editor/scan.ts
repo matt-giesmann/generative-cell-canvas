@@ -1,7 +1,7 @@
 import { BUILTIN_VARIABLES, CONSTANT_VALUES, FUNCTION_ARITY, HEX_VARIABLES } from "@gcc/core";
 import type { FormulaContext } from "./formulaContext";
 
-export type TokenKind = "number" | "function" | "constant" | "variable" | "slider";
+export type TokenKind = "number" | "function" | "constant" | "variable" | "slider" | "equation";
 export interface Span { from: number; to: number; kind: TokenKind }
 
 // Group 1: a number. Group 2: a name.
@@ -13,6 +13,7 @@ export function classify(name: string, calledLikeFunction: boolean, ctx: Formula
   if (Object.hasOwn(CONSTANT_VALUES, name)) return "constant";
   if (BUILTIN_VARIABLES.includes(name) || (ctx.hex && HEX_VARIABLES.includes(name))) return "variable";
   if (ctx.sliders.includes(name)) return "slider";
+  if (ctx.equations?.includes(name)) return "equation";
   return null;
 }
 

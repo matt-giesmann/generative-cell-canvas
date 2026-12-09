@@ -6,6 +6,8 @@ export interface FormulaContext {
   hex: boolean;
   /** Slider names. */
   sliders: string[];
+  /** Equation names (blank ones are ignored). */
+  equations?: string[];
 }
 
 /** Dispatched when the context changes, so decorations are rebuilt. */

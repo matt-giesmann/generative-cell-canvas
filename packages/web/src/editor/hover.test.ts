@@ -22,3 +22,10 @@ describe("describeWord", () => {
     expect(describeWord("nope", false, ctx)).toBeNull();
   });
 });
+
+describe("describeWord equations", () => {
+  it("describes an equation name", async () => {
+    const { describeWord } = await import("./hover");
+    expect(describeWord("wave", false, { hex: false, sliders: [], equations: ["wave"] })).toBe("wave: equation");
+  });
+});

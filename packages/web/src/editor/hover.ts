@@ -11,6 +11,7 @@ export function describeWord(name: string, calledLikeFunction: boolean, ctx: For
   if (kind === "constant") return `${name} = ${Number(CONSTANT_VALUES[name].toPrecision(6))}: ${CONSTANT_DOCS[name]}`;
   if (kind === "variable") return `${name}: ${VARIABLE_DOCS[name]}`;
   if (kind === "slider") return `${name}: slider`;
+  if (kind === "equation") return `${name}: equation`;
   if (HEX_VARIABLES.includes(name)) return `${name}: only available on hex grids`;
   return null;
 }

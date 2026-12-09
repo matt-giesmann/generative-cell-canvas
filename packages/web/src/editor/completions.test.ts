@@ -45,4 +45,11 @@ describe("formulaCompletionSource", () => {
     expect(run("1 + ")).toBeNull(); // nothing typed yet
     expect(run("1 + ", base, true)).not.toBeNull(); // unless asked with Ctrl-Space
   });
+
+  it("offers equation names, skipping blank ones", () => {
+    const r = run("w", { hex: false, sliders: [], equations: ["wave", "  ", ""] });
+    expect(labels(r)).toContain("wave");
+    expect(r?.options.find((o) => o.label === "wave")?.detail).toBe("equation");
+    expect(labels(r).filter((l) => l.trim() === "")).toEqual([]);
+  });
 });

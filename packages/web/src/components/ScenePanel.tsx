@@ -38,7 +38,7 @@ export function ScenePanel({ state, dispatch }: { state: EditorState; dispatch: 
         }}>Apply JSON</button>
         <button type="button" className={btn} onClick={() => { setDraft(null); setMessage(null); }}>Revert JSON</button>
       </div>
-      <p className="text-neutral-400">Scene JSON covers the background and layers; grid and sliders are set above.</p>
+      <p className="text-neutral-400">Scene JSON covers the background, layers and equations; grid and sliders are set above.</p>
     </section>
   );
 }
