@@ -128,11 +128,31 @@ export const openTab = (name: string) => fireEvent.click(screen.getByRole("tab",
 
 ---
 
-### Task 4: Real-browser check, docs, finish
+### Task 4: The top strip: agent link and preview mode
+
+Decided after the plan was first written (user, 2026-12-09): the Agent link moves out of Setup into an always-visible strip above the tabs, together with a **Preview** setting (Fit / Sharp / Fixed). The strip shows only the preview setting when the agent is disabled.
+
+**Files:**
+- Create: `packages/web/src/components/TopStrip.tsx` (+ test), `packages/web/src/components/PreviewMode.tsx` (+ test) (a radio group labelled "Preview": Fit, Sharp, Fixed)
+- Modify: `packages/web/src/App.tsx`, `packages/web/src/components/CanvasView.tsx`, `packages/web/src/evaluate.ts` and `packages/web/src/useFrame.ts` (target preview width), plus the tests that touch them (`App.test.tsx`, `App.agent.test.tsx`, `CanvasView`/`evaluate`/`useFrame*` tests as needed)
+
+**Behaviour:**
+- `PreviewMode = "fit" | "sharp" | "fixed"`, default `"fit"`, kept in `App` state and persisted with the same `StorageLike` the export settings use (see `ExportPanel`; a bad or missing stored value falls back to `"fit"`).
+- **fixed:** today's behaviour: the frame is computed at `SIZE` (600 px wide) and the canvas is `max-w-full h-auto`.
+- **fit:** same 600 px frame, but the canvas stretches to the left pane's width with CSS (`w-full h-auto`); no recompute while the splitter moves.
+- **sharp:** the frame is computed at the displayed width times `devicePixelRatio`. Measure the left pane's canvas container with a `ResizeObserver`, debounce about 150 ms, round to a 50 px step, clamp to 200..2000 px (and the existing `MAX_CANVAS_HEIGHT` cap still applies, with its warning). Thread the target width through `canvasSize`/`computeFrame`/`useFrameState` as an optional parameter that defaults to `SIZE`, so every other caller and test is unchanged. The live-link screenshot and export use their own widths and are untouched.
+- The strip is above `OptionsTabs` in the right pane (not scrolled away: it can be inside the sticky area or just above the tab strip; keep it compact). `AgentPanel` is removed from the Setup tab; the "link arrived selects Setup" effect from Task 3 is removed (the strip is always visible).
+- The `fireEvent`/user-event style of the existing tests applies; use `fireEvent` for bulk clicks.
+
+**Steps (TDD):** failing tests first for: the radio group (default Fit, switching, persistence, bad stored value), `canvasSize` with a target width (clamps, cap warning, default unchanged), CanvasView class per mode, sharp mode recomputes at the measured width after the debounce (fake timers; stub `ResizeObserver` in the test setup if jsdom lacks it) and does not recompute in fit/fixed, strip contains Agent link only when `agentEnabled`, Agent link no longer in Setup, a hash link still arrives in the strip. Then implement, run the web suite (`pnpm exec vitest run < /dev/null`, check the exit status), root `pnpm test` and `pnpm typecheck`. Commit: `feat(web): top strip with the agent link and a preview mode (fit, sharp, fixed)`.
+
+---
+
+### Task 5: Real-browser check, docs, finish
 
 **Files:** `README.md`, `packages/mcp/README.md`, `docs/TODO.md`, the design doc (findings), `docs/plans/2026-12-02-generative-cell-canvas-design.md` (one line under phases).
 
-**Step 1:** start `pnpm dev` (background), use Playwright MCP tools: tabs switch with mouse and arrow keys, panels per tab, canvas still updates when a slider moves, a formula error shows in the status bar on every tab, narrow window still usable, tab strip stays pinned while scrolling. Screenshot each tab. Then `VITE_ENABLE_AGENT=0 pnpm dev` or a production `pnpm --filter @gcc/web build` + preview: no Agent link panel in Setup, no Agent badge, `#bridge=...` URL left untouched and no WebSocket request (check network). Then a build with `VITE_ENABLE_AGENT=1` shows it. Stop servers.
+**Step 1:** start `pnpm dev` (background), use Playwright MCP tools: the top strip and preview modes (fit stretches, sharp is crisp after the splitter stops, fixed stays 600 px), tabs switch with mouse and arrow keys, panels per tab, canvas still updates when a slider moves, a formula error shows in the status bar on every tab, narrow window still usable, tab strip stays pinned while scrolling. Screenshot each tab. Then `VITE_ENABLE_AGENT=0 pnpm dev` or a production `pnpm --filter @gcc/web build` + preview: no Agent link panel in Setup, no Agent badge, `#bridge=...` URL left untouched and no WebSocket request (check network). Then a build with `VITE_ENABLE_AGENT=1` shows it. Stop servers.
 
 **Step 2:** docs: README "Use the web app" describes the three tabs and the flag; MCP README says a production build needs `VITE_ENABLE_AGENT=1`; TODO: tick off the two items (tabs, conditional agent options); design doc: add a short "As built" note (deviations, test counts).
 
