@@ -58,3 +58,21 @@ describe("toPreset", () => {
     expect(r).toEqual({ ok: false, errors: ["sliders[0].name: Slider name 'sin' is reserved"] });
   });
 });
+
+describe("toPreset layer names", () => {
+  it("emits a trimmed name and omits a blank one", () => {
+    let s = reducer(start(), { type: "setLayerName", index: 0, name: "  Eyes  " });
+    s = reducer(s, { type: "setLayerName", index: 1, name: "   " });
+    const r = toPreset(s);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.preset.layers[0].name).toBe("Eyes");
+      expect("name" in r.preset.layers[1]).toBe(false);
+    }
+  });
+
+  it("reports a name that is too long", () => {
+    const s = reducer(start(), { type: "setLayerName", index: 0, name: "x".repeat(41) });
+    expect(toPreset(s)).toEqual({ ok: false, errors: ["layers[0].name: is too long (the limit is 40 characters)"] });
+  });
+});

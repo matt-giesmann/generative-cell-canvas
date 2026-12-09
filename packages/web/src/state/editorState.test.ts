@@ -692,3 +692,48 @@ describe("lastSource", () => {
     expect(reducer(user, { type: "undoAgent" }).lastSource).toBe("user"); // nothing to undo
   });
 });
+
+describe("layer names", () => {
+  const preset = (): Preset => ({
+    ...structuredClone(SHIPPED_PRESETS[0]),
+    layers: [{ shape: "polygon", name: "Eyes", formulas: {} }, { shape: "circle", formulas: {} }],
+  });
+
+  it("setLayerName stores the text as typed and bumps the revision", () => {
+    const s = reducer(start(), { type: "setLayerName", index: 1, name: "  Mouth " });
+    expect(s.layers[1].name).toBe("  Mouth ");
+    expect(s.revision).toBe(start().revision + 1);
+    expect(s.lastSource).toBe("user");
+  });
+
+  it("ignores a missing layer and an unchanged name", () => {
+    const named = reducer(start(), { type: "setLayerName", index: 0, name: "A" });
+    expect(reducer(named, { type: "setLayerName", index: 5, name: "x" })).toBe(named);
+    expect(reducer(named, { type: "setLayerName", index: 0, name: "A" })).toBe(named);
+  });
+
+  it("loadPreset and loadScene keep names", () => {
+    const loaded = reducer(start(), { type: "loadPreset", preset: preset() });
+    expect(loaded.layers.map((l) => l.name)).toEqual(["Eyes", undefined]);
+    const scene = reducer(start(), {
+      type: "loadScene",
+      scene: { background: { hue: 0, saturation: 0, lightness: 0 }, layers: [{ shape: "circle", name: "Dots" }, { shape: "polygon" }] },
+    });
+    expect(scene.layers.map((l) => l.name)).toEqual(["Dots", undefined]);
+  });
+
+  it("toSceneSpec and parseSceneJson carry a non-blank name", () => {
+    let s = reducer(start(), { type: "setLayerName", index: 0, name: "Eyes" });
+    s = reducer(s, { type: "setLayerName", index: 1, name: "   " });
+    const spec = toSceneSpec(s);
+    expect(spec.layers[0]).toMatchObject({ name: "Eyes" });
+    expect("name" in spec.layers[1]).toBe(false);
+    const parsed = parseSceneJson(JSON.stringify(spec));
+    expect(parsed.ok && parsed.scene.layers[0].name).toBe("Eyes");
+    expect(parseSceneJson('{"layers":[{"shape":"circle","name":5}]}')).toEqual({ ok: false, error: "Layer 1: name must be text" });
+  });
+
+  it("a new layer is unnamed", () => {
+    expect("name" in reducer(start(), { type: "addLayer" }).layers[2]).toBe(false);
+  });
+});

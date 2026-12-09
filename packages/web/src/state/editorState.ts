@@ -8,6 +8,8 @@ export type GridKindChoice = "square" | "hex-flat" | "hex-pointy";
 export interface LayerState {
   id: number;
   shape: string;
+  /** Display name as typed; blank or missing means unnamed. */
+  name?: string;
   formulas: Record<string, string>;
 }
 
@@ -70,7 +72,7 @@ export interface SceneLoad {
   cols?: number;
   rows?: number;
   background: Background;
-  layers: { shape: string; formulas?: Record<string, string> }[];
+  layers: { shape: string; name?: string; formulas?: Record<string, string> }[];
 }
 
 /** The editor-state fields a preset sets, without ids (the reducer assigns those). */
@@ -80,7 +82,7 @@ export interface PresetLoad {
   rowsText: string;
   seed: number;
   background: Background;
-  layers: { shape: string; formulas: Record<string, string> }[];
+  layers: { shape: string; name?: string; formulas: Record<string, string> }[];
   sliders: Omit<SliderState, "id">[];
 }
 
@@ -93,7 +95,7 @@ export function presetToLoad(preset: Preset): PresetLoad {
     rowsText: String(Math.min(MAX_DIM, Math.max(MIN_DIM, preset.grid.rows))),
     seed: preset.seed,
     background: { ...preset.background },
-    layers: preset.layers.map((l) => ({ shape: l.shape, formulas: { ...l.formulas } })),
+    layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...l.formulas } })),
     sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
   };
 }
@@ -109,6 +111,7 @@ export type Action =
   | { type: "moveLayer"; index: number; delta: -1 | 1 }
   | { type: "selectLayer"; index: number }
   | { type: "setShape"; index: number; shape: string }
+  | { type: "setLayerName"; index: number; name: string }
   | { type: "setFormula"; index: number; property: string; text: string }
   | { type: "addSlider" }
   | { type: "updateSlider"; id: number; patch: Partial<Omit<SliderState, "id">> }
@@ -122,7 +125,7 @@ export type Action =
 const clampIndex = (i: number, n: number) => (n === 0 ? 0 : Math.min(Math.max(i, 0), n - 1));
 
 function layersFrom(scene: SceneLoad, firstId: number): LayerState[] {
-  return scene.layers.map((l, i) => ({ id: firstId + i, shape: l.shape, formulas: { ...(l.formulas ?? {}) } }));
+  return scene.layers.map((l, i) => ({ id: firstId + i, shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...(l.formulas ?? {}) } }));
 }
 
 /** A fresh state: the given preset (default: the first shipped one) loaded into an empty editor. */
@@ -273,6 +276,11 @@ export function step(state: EditorState, action: StepAction): EditorState {
       return state.layers[action.index] ? { ...state, selected: action.index } : state;
     case "setShape":
       return updateLayer(state, action.index, (l) => ({ ...l, shape: action.shape }));
+    case "setLayerName": {
+      const current = state.layers[action.index];
+      if (!current || (current.name ?? "") === action.name) return state;
+      return updateLayer(state, action.index, (l) => ({ ...l, name: action.name }));
+    }
     case "setFormula":
       return updateLayer(state, action.index, (l) => ({ ...l, formulas: { ...l.formulas, [action.property]: action.text } }));
     case "addSlider": {
@@ -304,7 +312,7 @@ export function step(state: EditorState, action: StepAction): EditorState {
     }
     case "loadPreset": {
       const p = presetToLoad(action.preset);
-      const layers: LayerState[] = p.layers.map((l, i) => ({ id: state.nextId + i, shape: l.shape, formulas: l.formulas }));
+      const layers: LayerState[] = p.layers.map((l, i) => ({ id: state.nextId + i, shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: l.formulas }));
       const sliders: SliderState[] = p.sliders.map((s, i) => ({ id: state.nextId + layers.length + i, ...s }));
       return {
         ...state,
@@ -347,6 +355,7 @@ export function toSceneSpec(state: Pick<EditorState, "background" | "layers">): 
     background: { ...state.background },
     layers: state.layers.map((l) => ({
       shape: l.shape,
+      ...(l.name !== undefined && l.name.trim() !== "" ? { name: l.name.trim() } : {}),
       formulas: Object.fromEntries(Object.entries(l.formulas).filter(([, text]) => text.trim() !== "")),
     })),
   };
@@ -388,11 +397,12 @@ export function parseSceneJson(text: string): ParseResult {
 
   const layers: SceneLoad["layers"] = [];
   for (let i = 0; i < obj.layers.length; i++) {
-    const layer = obj.layers[i] as { shape?: unknown; formulas?: unknown } | null;
+    const layer = obj.layers[i] as { shape?: unknown; name?: unknown; formulas?: unknown } | null;
     if (layer === null || typeof layer !== "object" || Array.isArray(layer)) {
       return { ok: false, error: `Layer ${i + 1} must be an object` };
     }
     if (typeof layer.shape !== "string") return { ok: false, error: `Layer ${i + 1}: shape must be text` };
+    if (layer.name !== undefined && typeof layer.name !== "string") return { ok: false, error: `Layer ${i + 1}: name must be text` };
     // No prototype, so a "__proto__" key is a real entry that core can reject, not a silently ignored assignment.
     const formulas: Record<string, string> = Object.create(null);
     if (layer.formulas !== undefined) {
@@ -404,7 +414,7 @@ export function parseSceneJson(text: string): ParseResult {
         formulas[name] = value;
       }
     }
-    layers.push({ shape: layer.shape, formulas });
+    layers.push({ shape: layer.shape, ...(layer.name !== undefined ? { name: layer.name } : {}), formulas });
   }
   return { ok: true, scene: { background, layers } };
 }

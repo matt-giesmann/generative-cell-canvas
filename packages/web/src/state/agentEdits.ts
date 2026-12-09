@@ -66,7 +66,7 @@ const sameLayers = (a: LayerState[], b: LayerState[]) =>
     // Blank formulas count as absent, as in toSceneSpec.
     const live = (f: Record<string, string>) => Object.keys(f).filter((k) => f[k].trim() !== "");
     const ka = live(l.formulas);
-    return l.id === m.id && l.shape === m.shape && ka.length === live(m.formulas).length && ka.every((k) => l.formulas[k] === m.formulas[k]);
+    return l.id === m.id && l.shape === m.shape && (l.name ?? "").trim() === (m.name ?? "").trim() && ka.length === live(m.formulas).length && ka.every((k) => l.formulas[k] === m.formulas[k]);
   });
 const sameSliders = (a: SliderState[], b: SliderState[]) =>
   a.length === b.length && a.every((x, i) => (Object.keys(x) as (keyof SliderState)[]).every((k) => x[k] === b[i][k]));

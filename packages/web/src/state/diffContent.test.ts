@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { diffContent } from "./diffContent";
 import type { Content, LayerState, SliderState } from "./editorState";
 
-const layer = (id: number, shape = "polygon", formulas: Record<string, string> = {}): LayerState => ({ id, shape, formulas });
+const layer = (id: number, shape = "polygon", formulas: Record<string, string> = {}, name?: string): LayerState => ({ id, shape, formulas, ...(name !== undefined ? { name } : {}) });
 const slider = (id: number, name: string, value = 0.5): SliderState => ({ id, name, value, min: 0, max: 10, step: 0.1 });
 const base = (over: Partial<Content> = {}): Content => ({
   gridKind: "square",
@@ -99,5 +99,28 @@ describe("diffContent", () => {
     const d = diffContent(base(), base({ layers: [layer(1, "polygon", formulas), layer(2)] }));
     expect(d).toHaveLength(9);
     expect(d[8]).toEqual({ label: "...and 4 more", before: "", after: "" });
+  });
+});
+
+describe("diffContent layer names", () => {
+  it("labels a named layer with its name", () => {
+    const d = diffContent(
+      base({ layers: [layer(1, "polygon", {}, "Eyes"), layer(2)] }),
+      base({ layers: [layer(1, "polygon", { size: "1" }, "Eyes"), layer(2)] })
+    );
+    expect(d).toEqual([{ label: 'Layer 1 "Eyes" · size', before: "(none)", after: "1" }]);
+  });
+
+  it("reports a rename as its own change", () => {
+    expect(diffContent(base(), base({ layers: [layer(1), layer(2, "polygon", {}, "Eyes")] }))).toEqual([
+      { label: "Layer 2 name", before: "(none)", after: "Eyes" },
+    ]);
+    expect(diffContent(base({ layers: [layer(1, "polygon", {}, "A"), layer(2)] }), base({ layers: [layer(1, "polygon", {}, "B"), layer(2)] }))).toEqual([
+      { label: "Layer 1 name", before: "A", after: "B" },
+    ]);
+  });
+
+  it("treats a blank name as none", () => {
+    expect(diffContent(base(), base({ layers: [layer(1, "polygon", {}, "  "), layer(2)] }))).toEqual([]);
   });
 });

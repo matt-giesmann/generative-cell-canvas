@@ -11,6 +11,10 @@ const MAX_CHANGES = 8;
 const note = (label: string): Change => ({ label, before: "", after: "" });
 const shown = (text: string) => (text.trim() === "" ? "(none)" : text);
 
+const hasName = (l: LayerState) => (l.name ?? "").trim() !== "";
+/** `Layer 2` or, when the layer has a name, `Layer 2 "Eyes"`. */
+const layerLabel = (l: LayerState, i: number) => (hasName(l) ? `Layer ${i + 1} "${l.name!.trim()}"` : `Layer ${i + 1}`);
+
 function layerChanges(prev: LayerState[], next: LayerState[], replaced: boolean): Change[] {
   if (replaced) return [];
   const out: Change[] = [];
@@ -29,12 +33,16 @@ function layerChanges(prev: LayerState[], next: LayerState[], replaced: boolean)
   next.forEach((l, i) => {
     const old = before.get(l.id);
     if (!old || old === l) return;
-    if (old.shape !== l.shape) out.push({ label: `Layer ${i + 1} · shape`, before: old.shape, after: l.shape });
+    const label = layerLabel(l, i);
+    if ((old.name ?? "").trim() !== (l.name ?? "").trim()) {
+      out.push({ label: `Layer ${i + 1} name`, before: shown(old.name ?? ""), after: shown(l.name ?? "") });
+    }
+    if (old.shape !== l.shape) out.push({ label: `${label} · shape`, before: old.shape, after: l.shape });
     for (const prop of new Set([...Object.keys(old.formulas), ...Object.keys(l.formulas)])) {
       const a = old.formulas[prop] ?? "";
       const b = l.formulas[prop] ?? "";
       if (a === b || (a.trim() === "" && b.trim() === "")) continue;
-      out.push({ label: `Layer ${i + 1} · ${prop}`, before: shown(a), after: shown(b) });
+      out.push({ label: `${label} · ${prop}`, before: shown(a), after: shown(b) });
     }
   });
   return out;
