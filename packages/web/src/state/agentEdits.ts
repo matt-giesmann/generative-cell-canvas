@@ -1,0 +1,215 @@
+import { listProperties, listShapes, PRESET_LIMITS } from "@gcc/core";
+import { BRIDGE_LIMITS, type Edit } from "@gcc/bridge";
+import type { EditorState, LayerState, SliderState, StepAction } from "./editorState";
+import { toPreset } from "./toPreset";
+
+/**
+ * Applying an agent's batch of edit operations to the editor state (Phase 5c-2). Pure, atomic and stricter
+ * than the UI: where the UI clamps or silently ignores (grid over 100, an invalid slider range, a 33rd layer),
+ * the agent is refused with a message, because a silent fix would make what the agent sees disagree with what it
+ * asked for. Operations are validated in order against the working state, the first invalid one stops the batch
+ * (one error per batch, with its 0-based index), and the result must still pass `toPreset` (core's `parsePreset`),
+ * so autosave and export can never reject what an agent produced. Formula text that does not compile is NOT
+ * refused (like the user typing): the evaluator reports it.
+ *
+ * `step` is the editor's own reducer step, passed in so that this module needs only types from editorState.ts
+ * (no import cycle) and the agent runs the same reducer code as the UI for the fields it shares.
+ */
+export type ApplyEditsResult =
+  | { ok: true; state: EditorState; warnings: string[]; applied: number }
+  | { ok: false; errors: { index: number; message: string }[] };
+
+type Step = (state: EditorState, action: StepAction) => EditorState;
+
+class Refusal extends Error {}
+const refuse = (message: string): never => {
+  throw new Refusal(message);
+};
+
+const propertyNames = () => listProperties().map((p) => p.name);
+const shapeNames = () => listShapes().map((s) => s.name);
+const count = (n: number, what: string) => (n === 0 ? `no ${what}s` : `${n} ${what}${n === 1 ? "" : "s"}`);
+
+function checkLayer(s: EditorState, layer: number): void {
+  if (!s.layers[layer]) {
+    refuse(`layer ${layer} does not exist; the scene has ${count(s.layers.length, "layer")}${s.layers.length ? ` (0 to ${s.layers.length - 1})` : ""}`);
+  }
+}
+function checkProperty(name: string): void {
+  if (!propertyNames().includes(name)) refuse(`unknown property '${name}'; the properties are: ${propertyNames().join(", ")}`);
+}
+function checkShape(name: string): void {
+  if (!shapeNames().includes(name)) refuse(`unknown shape '${name}'; the shapes are: ${shapeNames().join(", ")}`);
+}
+function checkFormula(text: string): void {
+  if (text.length > PRESET_LIMITS.formulaLength) refuse(`the formula is longer than ${PRESET_LIMITS.formulaLength} characters`);
+}
+function checkSide(label: "cols" | "rows", n: number): void {
+  const max = BRIDGE_LIMITS.maxGridSide;
+  if (!Number.isInteger(n) || n < 1 || n > max) refuse(`${label} must be a whole number from 1 to ${max} (the editor draws at most ${max} x ${max}), not ${n}`);
+}
+function findSlider(s: EditorState, name: string): SliderState {
+  const found = s.sliders.find((x) => x.name === name);
+  if (!found) refuse(`no slider named '${name}'; ${s.sliders.length ? `the sliders are: ${s.sliders.map((x) => x.name).join(", ")}` : "the scene has no sliders"}`);
+  return found as SliderState;
+}
+function checkSliderFields(name: string, f: { value: number; min: number; max: number; step: number }): void {
+  if (!(f.min < f.max)) refuse(`slider '${name}': min (${f.min}) must be less than max (${f.max})`);
+  if (!(f.step > 0)) refuse(`slider '${name}': step (${f.step}) must be greater than 0`);
+  if (f.value < f.min || f.value > f.max) refuse(`slider '${name}': value (${f.value}) must be between min (${f.min}) and max (${f.max})`);
+}
+
+const sameLayers = (a: LayerState[], b: LayerState[]) =>
+  a.length === b.length &&
+  a.every((l, i) => {
+    const m = b[i];
+    const ka = Object.keys(l.formulas);
+    return l.id === m.id && l.shape === m.shape && ka.length === Object.keys(m.formulas).length && ka.every((k) => l.formulas[k] === m.formulas[k]);
+  });
+const sameSliders = (a: SliderState[], b: SliderState[]) =>
+  a.length === b.length && a.every((x, i) => (Object.keys(x) as (keyof SliderState)[]).every((k) => x[k] === b[i][k]));
+function sameContent(a: EditorState, b: EditorState): boolean {
+  return (
+    a.gridKind === b.gridKind && a.colsText === b.colsText && a.rowsText === b.rowsText && a.seed === b.seed &&
+    a.background.hue === b.background.hue && a.background.saturation === b.background.saturation && a.background.lightness === b.background.lightness &&
+    sameLayers(a.layers, b.layers) && sameSliders(a.sliders, b.sliders)
+  );
+}
+
+/** One operation on the working state. Throws `Refusal`. Pushes warnings. */
+function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): EditorState {
+  switch (edit.op) {
+    case "setFormula":
+      checkLayer(s, edit.layer);
+      checkProperty(edit.property);
+      checkFormula(edit.formula);
+      return step(s, { type: "setFormula", index: edit.layer, property: edit.property, text: edit.formula });
+    case "setShape":
+      checkLayer(s, edit.layer);
+      checkShape(edit.shape);
+      return step(s, { type: "setShape", index: edit.layer, shape: edit.shape });
+    case "addLayer": {
+      if (s.layers.length >= PRESET_LIMITS.layers) {
+        refuse(`the scene already has the most layers allowed (at most ${PRESET_LIMITS.layers} layers)`);
+      }
+      const at = edit.at ?? s.layers.length;
+      if (at > s.layers.length) refuse(`cannot insert at ${at}; the scene has ${count(s.layers.length, "layer")} (use 0 to ${s.layers.length})`);
+      const shape = edit.shape ?? "polygon";
+      checkShape(shape);
+      const formulas: Record<string, string> = {};
+      for (const [property, text] of Object.entries(edit.formulas ?? {})) {
+        checkProperty(property);
+        checkFormula(text);
+        formulas[property] = text;
+      }
+      const layers = [...s.layers];
+      layers.splice(at, 0, { id: s.nextId, shape, formulas });
+      // The user's tab stays on the same layer; it only shifts when the new layer goes in front of it.
+      const selected = s.layers.length > 0 && at <= s.selected ? s.selected + 1 : s.selected;
+      return { ...s, layers, selected, nextId: s.nextId + 1 };
+    }
+    case "removeLayer":
+      checkLayer(s, edit.layer);
+      return step(s, { type: "removeLayer", index: edit.layer });
+    case "moveLayer": {
+      checkLayer(s, edit.layer);
+      if (edit.to >= s.layers.length) refuse(`cannot move to ${edit.to}; the scene has ${count(s.layers.length, "layer")} (0 to ${s.layers.length - 1})`);
+      let next = s;
+      let at = edit.layer;
+      // Adjacent swaps through the UI's own action, so the selected layer follows its layer as it does for the user.
+      while (at !== edit.to) {
+        const delta = edit.to > at ? 1 : -1;
+        next = step(next, { type: "moveLayer", index: at, delta });
+        at += delta;
+      }
+      return next;
+    }
+    case "addSlider": {
+      if (s.sliders.length >= PRESET_LIMITS.sliders) {
+        refuse(`the scene already has the most sliders allowed (at most ${PRESET_LIMITS.sliders} sliders)`);
+      }
+      if (s.sliders.some((x) => x.name === edit.name)) refuse(`a slider named '${edit.name}' already exists`);
+      const min = edit.min ?? 0;
+      const max = edit.max ?? 1;
+      const step_ = edit.step ?? 0.01;
+      let value = edit.value ?? 0.5;
+      if (edit.value === undefined && min < max && (value < min || value > max)) {
+        const moved = Math.min(max, Math.max(min, value));
+        warnings.push(`slider '${edit.name}': the value ${value} is outside ${min} to ${max}, so it starts at ${moved}`);
+        value = moved;
+      }
+      checkSliderFields(edit.name, { value, min, max, step: step_ });
+      return { ...s, sliders: [...s.sliders, { id: s.nextId, name: edit.name, value, min, max, step: step_ }], nextId: s.nextId + 1 };
+    }
+    case "setSlider": {
+      const old = findSlider(s, edit.name);
+      const name = edit.newName ?? old.name;
+      if (name !== old.name && s.sliders.some((x) => x.name === name)) refuse(`a slider named '${name}' already exists`);
+      const min = edit.min ?? old.min;
+      const max = edit.max ?? old.max;
+      const stepSize = edit.step ?? old.step;
+      let value = edit.value ?? old.value;
+      if (edit.value === undefined && min < max && (value < min || value > max)) {
+        const moved = Math.min(max, Math.max(min, value));
+        warnings.push(`slider '${old.name}': the value ${value} is outside ${min} to ${max}, so it was moved to ${moved}`);
+        value = moved;
+      }
+      checkSliderFields(old.name, { value, min, max, step: stepSize });
+      return step(s, { type: "updateSlider", id: old.id, patch: { name, value, min, max, step: stepSize } });
+    }
+    case "removeSlider":
+      return step(s, { type: "removeSlider", id: findSlider(s, edit.name).id });
+    case "setGrid": {
+      let next = s;
+      if (edit.kind !== undefined) next = step(next, { type: "setGridKind", kind: edit.kind });
+      if (edit.cols !== undefined) {
+        checkSide("cols", edit.cols);
+        next = step(next, { type: "setCols", text: String(edit.cols) });
+      }
+      if (edit.rows !== undefined) {
+        checkSide("rows", edit.rows);
+        next = step(next, { type: "setRows", text: String(edit.rows) });
+      }
+      return next;
+    }
+    case "setSeed":
+      if (!Number.isInteger(edit.seed) || edit.seed < BRIDGE_LIMITS.minSeed || edit.seed > BRIDGE_LIMITS.maxSeed) {
+        refuse(`seed must be a whole number from ${BRIDGE_LIMITS.minSeed} to ${BRIDGE_LIMITS.maxSeed}`);
+      }
+      return step(s, { type: "setSeed", seed: edit.seed });
+    case "setBackground": {
+      const patch: Partial<EditorState["background"]> = {};
+      for (const key of ["hue", "saturation", "lightness"] as const) {
+        const v = edit[key];
+        if (v === undefined) continue;
+        if (!Number.isFinite(v)) refuse(`${key} must be a finite number`);
+        patch[key] = v;
+      }
+      return step(s, { type: "setBackground", patch });
+    }
+  }
+}
+
+export function applyEdits(state: EditorState, edits: readonly Edit[], step: Step): ApplyEditsResult {
+  const warnings: string[] = [];
+  let working = state;
+  let lastSliderOp = -1;
+  for (let i = 0; i < edits.length; i++) {
+    try {
+      working = applyOne(working, edits[i], step, warnings);
+    } catch (err) {
+      if (err instanceof Refusal) return { ok: false, errors: [{ index: i, message: err.message }] };
+      throw err;
+    }
+    if (edits[i].op.endsWith("Slider")) lastSliderOp = i;
+  }
+  // The net: whatever the pre-checks missed, the result must be a scene core accepts.
+  const preset = toPreset(working);
+  if (!preset.ok) {
+    return { ok: false, errors: preset.errors.map((message) => ({ index: /slider/i.test(message) ? lastSliderOp : -1, message })) };
+  }
+  if (sameContent(state, working)) {
+    return { ok: true, state, warnings: [...warnings, "The edits changed nothing: the scene already had these values."], applied: edits.length };
+  }
+  return { ok: true, state: working, warnings, applied: edits.length };
+}

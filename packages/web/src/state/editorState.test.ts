@@ -3,6 +3,7 @@ import { reducer, initialState, toSceneSpec, toSliderValues, parseSceneJson, typ
 import { PRESET_LIMITS, SHIPPED_PRESETS, type Preset } from "@gcc/core";
 import { computeFrame } from "../evaluate";
 import { toPreset } from "./toPreset";
+import type { Edit } from "@gcc/bridge";
 
 const start = (): EditorState => initialState();
 
@@ -551,6 +552,103 @@ describe("agent undo", () => {
     let s = withSlider();
     for (const p of SHIPPED_PRESETS) {
       s = pushPreset(s, p);
+      expect(s.agentUndo!.afterRevision).toBe(s.revision);
+    }
+  });
+});
+
+describe("applyAgentEdits", () => {
+  const edit = (state: EditorState, edits: Edit[], requestId = "e1", baseRevision?: number) =>
+    reducer(state, { type: "applyAgentEdits", requestId, edits, ...(baseRevision !== undefined ? { baseRevision } : {}) });
+  const seedTo = (n: number): Edit => ({ op: "setSeed", seed: n });
+
+  it("applies the batch with one revision bump, an outcome with the count, and an undo record", () => {
+    const s0 = reducer(start(), { type: "selectLayer", index: 1 });
+    const s = edit(s0, [seedTo(5), { op: "setFormula", layer: 0, property: "size", formula: "0.2" }, { op: "addLayer" }], "req-3");
+    expect(s.seed).toBe(5);
+    expect(s.layers).toHaveLength(3);
+    expect(s.revision).toBe(s0.revision + 1);
+    expect(s.agentOutcome).toEqual({ requestId: "req-3", ok: true, applied: 3, warnings: [] });
+    expect(s.agentUndo).toEqual({ before: content(s0), afterRevision: s.revision });
+    expect(s.selected).toBe(1); // the user's tab does not move
+    expect(s.loadCount).toBe(s0.loadCount);
+  });
+
+  it("with a stale baseRevision changes nothing but the outcome", () => {
+    const s0 = reducer(start(), { type: "setSeed", seed: 9 });
+    const s = edit(s0, [seedTo(5)], "r2", s0.revision - 1);
+    expect(s.layers).toBe(s0.layers);
+    expect(s.seed).toBe(9);
+    expect(s.revision).toBe(s0.revision);
+    expect(s.agentUndo).toBe(s0.agentUndo);
+    expect(s.agentOutcome).toMatchObject({ requestId: "r2", ok: false, code: "stale_revision", currentRevision: s0.revision });
+    expect(edit(s0, [seedTo(5)], "r3", s0.revision).agentOutcome).toMatchObject({ ok: true });
+  });
+
+  it("an invalid batch is rejected whole: layers identical by reference, invalid_edit with the index", () => {
+    const s0 = withSlider();
+    const s = edit(s0, [seedTo(5), { op: "addLayer" }, { op: "setGrid", cols: 101 }], "r4");
+    expect(s.layers).toBe(s0.layers);
+    expect(s.sliders).toBe(s0.sliders);
+    expect(s.seed).toBe(s0.seed);
+    expect(s.revision).toBe(s0.revision);
+    expect(s.agentUndo).toBe(s0.agentUndo);
+    expect(s.agentOutcome).toMatchObject({ requestId: "r4", ok: false, code: "invalid_edit", currentRevision: s0.revision });
+    const errors = (s.agentOutcome as { errors: { index?: number; message: string }[] }).errors;
+    expect(errors).toHaveLength(1);
+    expect(errors[0].index).toBe(2);
+  });
+
+  it("a batch that changes nothing makes no revision and no undo, and reports the applied count with a warning", () => {
+    const s0 = pushPreset(start(), SHIPPED_PRESETS[1]); // has an undo record
+    const s = edit(s0, [seedTo(s0.seed)], "r5");
+    expect(s.revision).toBe(s0.revision);
+    expect(s.layers).toBe(s0.layers);
+    expect(s.agentUndo).toBe(s0.agentUndo);
+    expect(s.agentOutcome).toEqual({ requestId: "r5", ok: true, applied: 1, warnings: ["The edits changed nothing: the scene already had these values."] });
+  });
+
+  it("coalesces with an agent preset: preset, then edits, then one undo restores the scene before the preset", () => {
+    const s0 = reducer(start(), { type: "setSeed", seed: 3 });
+    const a = pushPreset(s0, SHIPPED_PRESETS[1], "a");
+    const b = edit(a, [seedTo(8)], "b");
+    expect(b.agentUndo).toEqual({ before: content(s0), afterRevision: b.revision });
+    expect(b.revision).toBe(a.revision + 1);
+    const u = reducer(b, { type: "undoAgent" });
+    expect(content(u)).toEqual(content(s0));
+    expect(u.agentUndo).toBeNull();
+  });
+
+  it("does not coalesce across a user edit, and a user edit after the agent removes the undo", () => {
+    const a = edit(start(), [seedTo(8)], "a");
+    const typed = reducer(a, { type: "setSeed", seed: 77 });
+    expect(reducer(typed, { type: "undoAgent" })).toBe(typed);
+    const b = edit(typed, [seedTo(9)], "b");
+    expect(b.agentUndo!.before).toEqual(content(typed));
+  });
+
+  it("two edit batches in a row undo together; ids and nextId stay monotonic", () => {
+    const s0 = start();
+    const a = edit(s0, [{ op: "addLayer" }], "a");
+    const b = edit(a, [{ op: "addSlider", name: "k" }, { op: "addLayer" }], "b");
+    const ids = [...b.layers.map((l) => l.id), ...b.sliders.map((x) => x.id)];
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(b.nextId).toBe(s0.nextId + 3);
+    const u = reducer(b, { type: "undoAgent" });
+    expect(content(u)).toEqual(content(s0));
+    expect(u.nextId).toBe(b.nextId);
+  });
+
+  it("is pure: a frozen input is not mutated and the same input gives equal results", () => {
+    const s0 = deepFreeze(withSlider());
+    const edits = deepFreeze<Edit[]>([seedTo(5), { op: "setSlider", name: s0.sliders[0].name, value: 0.9 }]);
+    expect(edit(s0, edits)).toEqual(edit(s0, edits));
+  });
+
+  it("invariant: after a changing batch, agentUndo.afterRevision equals revision", () => {
+    let s = start();
+    for (let i = 0; i < 4; i++) {
+      s = edit(s, [seedTo(100 + i)], `r${i}`);
       expect(s.agentUndo!.afterRevision).toBe(s.revision);
     }
   });

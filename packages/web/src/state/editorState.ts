@@ -1,5 +1,7 @@
 import { DEFAULT_BACKGROUND, PRESET_LIMITS, SHIPPED_PRESETS, type Background, type Preset, type SceneSpec } from "@gcc/core";
+import type { Edit } from "@gcc/bridge";
 import { MAX_DIM, MIN_DIM } from "../evaluate";
+import { applyEdits } from "./agentEdits";
 
 export type GridKindChoice = "square" | "hex-flat" | "hex-pointy";
 
@@ -109,6 +111,7 @@ export type Action =
   | { type: "loadScene"; scene: SceneLoad }
   | { type: "loadPreset"; preset: Preset }
   | { type: "applyAgentPreset"; requestId: string; preset: Preset; baseRevision?: number }
+  | { type: "applyAgentEdits"; requestId: string; edits: Edit[]; baseRevision?: number }
   | { type: "undoAgent" };
 
 const clampIndex = (i: number, n: number) => (n === 0 ? 0 : Math.min(Math.max(i, 0), n - 1));
@@ -149,21 +152,23 @@ export function reducer(state: EditorState, action: Action): EditorState {
 // A function, not a constant: evaluate.ts and this file import each other, so MAX_DIM may not exist yet when this module is first run.
 const gridClampWarning = () => `The editor shows grids up to ${MAX_DIM} x ${MAX_DIM}, so the grid is drawn at that size.`;
 
+function staleOutcome(state: EditorState, requestId: string, baseRevision: number): EditorState {
+  return {
+    ...state,
+    agentOutcome: {
+      requestId,
+      ok: false,
+      code: "stale_revision",
+      errors: [{ message: `The scene is at revision ${state.revision}, not ${baseRevision}.` }],
+      currentRevision: state.revision,
+    },
+  };
+}
+
 function reduceOne(state: EditorState, action: Action): EditorState {
   switch (action.type) {
     case "applyAgentPreset": {
-      if (action.baseRevision !== undefined && action.baseRevision !== state.revision) {
-        return {
-          ...state,
-          agentOutcome: {
-            requestId: action.requestId,
-            ok: false,
-            code: "stale_revision",
-            errors: [{ message: `The scene is at revision ${state.revision}, not ${action.baseRevision}.` }],
-            currentRevision: state.revision,
-          },
-        };
-      }
+      if (action.baseRevision !== undefined && action.baseRevision !== state.revision) return staleOutcome(state, action.requestId, action.baseRevision);
       const next = step(state, { type: "loadPreset", preset: action.preset });
       const clamped = action.preset.grid.cols > MAX_DIM || action.preset.grid.rows > MAX_DIM;
       // Consecutive agent requests with nothing from the user in between keep the first snapshot.
@@ -176,6 +181,22 @@ function reduceOne(state: EditorState, action: Action): EditorState {
         // loadPreset always makes new layers and sliders arrays, so the wrapper bumps the revision by exactly one
         agentUndo: { before, afterRevision: state.revision + 1 },
       };
+    }
+    case "applyAgentEdits": {
+      if (action.baseRevision !== undefined && action.baseRevision !== state.revision) return staleOutcome(state, action.requestId, action.baseRevision);
+      const result = applyEdits(state, action.edits, step);
+      if (!result.ok) {
+        return {
+          ...state,
+          agentOutcome: { requestId: action.requestId, ok: false, code: "invalid_edit", errors: result.errors, currentRevision: state.revision },
+        };
+      }
+      const outcome: AgentOutcome = { requestId: action.requestId, ok: true, applied: result.applied, warnings: result.warnings };
+      // Nothing changed (applyEdits hands back the same state): no new revision, no undo entry, the old undo stays.
+      if (result.state === state) return { ...state, agentOutcome: outcome };
+      const before = state.agentUndo?.afterRevision === state.revision ? state.agentUndo.before : pickContent(state);
+      // applyEdits changed content, so the wrapper bumps the revision by exactly one. selected, loadCount: untouched by design.
+      return { ...result.state, agentOutcome: outcome, agentUndo: { before, afterRevision: state.revision + 1 } };
     }
     case "undoAgent": {
       if (!state.agentUndo || state.agentUndo.afterRevision !== state.revision) return state;
@@ -192,7 +213,7 @@ function reduceOne(state: EditorState, action: Action): EditorState {
   }
 }
 
-type StepAction = Exclude<Action, { type: "applyAgentPreset" | "undoAgent" }>;
+export type StepAction = Exclude<Action, { type: "applyAgentPreset" | "applyAgentEdits" | "undoAgent" }>;
 
 /** The reducer of the editor's own actions (UI, import); exported for the agent edit code of Phase 5c-2. */
 export function step(state: EditorState, action: StepAction): EditorState {
