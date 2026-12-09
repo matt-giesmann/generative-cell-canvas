@@ -83,7 +83,7 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
       }
       right={
         <aside className="flex flex-col gap-4">
-          <AgentPanel key={arrived.n} bridge={bridge} initialLink={arrived.link} />
+          <AgentPanel key={`link-${arrived.n}`} bridge={bridge} initialLink={arrived.link} />
           <GridPanel state={state} dispatch={dispatch} />
           <BackgroundPanel state={state} dispatch={dispatch} />
           <LayerTabs state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />
@@ -91,7 +91,7 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
           <SlidersPanel state={state} dispatch={dispatch} />
           <PresetsPanel state={state} dispatch={dispatch} store={store} name={name} onNameChange={setName} startupNotice={draft.notice} autosaveNote={autosaveNote} />
           <ExportPanel input={input} result={result} pending={pending} name={name} storage={exportStorage} />
-          <ScenePanel key={state.loadCount} state={state} dispatch={dispatch} />
+          <ScenePanel key={`scene-${state.loadCount}`} state={state} dispatch={dispatch} />
         </aside>
       }
     />

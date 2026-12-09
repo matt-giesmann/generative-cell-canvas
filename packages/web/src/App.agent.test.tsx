@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { buildLink } from "@gcc/bridge";
@@ -82,6 +82,20 @@ describe("nothing connects by itself", () => {
     expect(FakeSocket.instances).toHaveLength(0); // still nothing connects until Connect
     await ctx.user.click(screen.getByRole("button", { name: "Connect" }));
     expect(FakeSocket.last().url).toBe(`ws://127.0.0.1:${PORT}/gcc-bridge`);
+  });
+
+  it("remounting the panel for a link that arrives later does not give two siblings the same React key", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      mount();
+      act(() => {
+        window.history.pushState(null, "", `/${HASH}`);
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+      expect(errors.mock.calls.map((c) => String(c[0]))).not.toContainEqual(expect.stringContaining("same key"));
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("a later hash change that is not a bridge link is left alone", () => {
