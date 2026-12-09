@@ -22,6 +22,8 @@ import { SlidersPanel } from "./components/SlidersPanel";
 import { PresetsPanel } from "./components/PresetsPanel";
 import { ScenePanel } from "./components/ScenePanel";
 import { SplitPane } from "./components/SplitPane";
+import { LogPanel } from "./components/LogPanel";
+import { useChangeLog } from "./useChangeLog";
 import { AgentPanel } from "./components/AgentPanel";
 import { AgentBadge } from "./components/AgentBadge";
 import { AGENT_ENABLED } from "./agentFlag";
@@ -39,6 +41,8 @@ interface AppProps {
   bridgeSocket?: (url: string) => SocketLike;
   /** Whether the agent options (link panel, badge, hash link) are available. Defaults to the VITE_ENABLE_AGENT build flag. */
   agentEnabled?: boolean;
+  /** Milliseconds without a further edit before your changes are logged as one entry. Defaults to 1000. */
+  logSettleMs?: number;
 }
 
 const BRIDGE_HASH = "#bridge=";
@@ -48,7 +52,7 @@ function readHashLink(): ParsedLink | null {
   return window.location.hash.startsWith(BRIDGE_HASH) ? parseLink(window.location.hash) : null;
 }
 
-export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSocket, agentEnabled = AGENT_ENABLED }: AppProps) {
+export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSocket, agentEnabled = AGENT_ENABLED, logSettleMs = 1000 }: AppProps) {
   const [store] = useState(() => injected ?? createPresetStore());
   const [draft] = useState(() => store.loadDraft());
   const [name, setName] = useState(() => draft.preset?.name ?? "");
@@ -69,6 +73,8 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
   useEffect(() => {
     if (result.ok) setFrame(result.frame);
   }, [result]);
+
+  const changeLog = useChangeLog(state, result, { settleMs: logSettleMs });
 
   const [tab, setTab] = useState("gen");
   const bridge = useAgentBridge({ state, dispatch, result, pending, name, createSocket: bridgeSocket });
@@ -143,6 +149,11 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
                     <ExportImport state={state} dispatch={dispatch} name={name} onImported={(preset) => setName(preset.name ?? "")} />
                   </>
                 ),
+              },
+              {
+                id: "log",
+                label: "Log",
+                content: <LogPanel entries={changeLog.entries} onClear={changeLog.clear} />,
               },
             ]}
           />
