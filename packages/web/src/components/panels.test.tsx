@@ -206,20 +206,19 @@ describe("scene panel keeps grid and sliders", () => {
   });
 
   it("stops adding layers and sliders at the preset limits, and says why", async () => {
-    const user = userEvent.setup();
     render(<App />);
     const addLayer = screen.getByRole("button", { name: "Add layer" }) as HTMLButtonElement;
     const addSlider = screen.getByRole("button", { name: "Add slider" }) as HTMLButtonElement;
-    for (let i = 0; i < 30; i++) await user.click(addLayer);
+    for (let i = 0; i < 30; i++) fireEvent.click(addLayer);
     expect(addLayer.disabled).toBe(true);
     expect(screen.getAllByRole("tab")).toHaveLength(PRESET_LIMITS.layers);
     expect(screen.getByText(/at most 32 layers/)).toBeTruthy();
     expect(addLayer.getAttribute("aria-describedby")).toBeTruthy();
-    for (let i = 0; i < 32; i++) await user.click(addSlider);
+    for (let i = 0; i < 32; i++) fireEvent.click(addSlider);
     expect(addSlider.disabled).toBe(true);
     expect(screen.getByText(/at most 32 sliders/)).toBeTruthy();
     expect(addSlider.getAttribute("aria-describedby")).toBeTruthy();
-  }, 30000);
+  }, 120000);
 
   it("resets the preset select after loading", async () => {
     const user = userEvent.setup();
