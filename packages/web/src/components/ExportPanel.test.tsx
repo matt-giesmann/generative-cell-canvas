@@ -151,6 +151,24 @@ describe("export panel: PNG", () => {
     expect(await readFileText(blobs[0])).toBe("fake-png 2160x2160 image/png");
   });
 
+  it("shows the preset name in the file name field and lets the user name the export instead", async () => {
+    const { user } = mount();
+    openTab("Setup");
+    await user.type(screen.getByLabelText("Preset name"), "My scene");
+    openTab("Export");
+    const field = panel().getByLabelText("File name") as HTMLInputElement;
+    expect(field.value).toBe("My scene");
+    await user.clear(field);
+    await user.type(field, "poster v2");
+    await user.click(pngButton());
+    await waitFor(() => expect(clicks).toEqual(["poster-v2.png"]));
+    // Once the user has named the export, later preset-name edits no longer change it.
+    openTab("Setup");
+    await user.type(screen.getByLabelText("Preset name"), " again");
+    openTab("Export");
+    expect((panel().getByLabelText("File name") as HTMLInputElement).value).toBe("poster v2");
+  });
+
   it("exports a hex grid at its own aspect", async () => {
     const { user } = mount();
     await user.selectOptions(screen.getByLabelText("Grid"), "hex-pointy");

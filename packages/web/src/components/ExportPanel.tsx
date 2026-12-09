@@ -45,6 +45,9 @@ export function ExportPanel({ input, result, pending, name, storage }: Props) {
   const [busy, setBusy] = useState<"png" | "svg" | null>(null);
   const busyRef = useRef(false); // synchronous guard: two clicks in one tick cannot start two exports
   const [message, setMessage] = useState<Message | null>(null);
+  // null: the file name follows the preset name; a string: the user typed their own for the exports.
+  const [fileOverride, setFileOverride] = useState<string | null>(null);
+  const fileName = fileOverride ?? name;
 
   const parsed = choice === CUSTOM ? parseExportWidth(customText) : ({ ok: true, width: Number(choice) } as const);
   const width = parsed.ok ? parsed.width : null;
@@ -66,7 +69,7 @@ export function ExportPanel({ input, result, pending, name, storage }: Props) {
   // An "Exported ..." message describes the scene and name it was made from; drop it when either changes.
   useEffect(() => {
     setMessage((m) => (m?.tone === "info" && m.text.startsWith("Exported ") ? null : m));
-  }, [input, name]);
+  }, [input, name, fileName]);
 
   const choose = (value: string) => {
     setMessage(null);
@@ -78,7 +81,7 @@ export function ExportPanel({ input, result, pending, name, storage }: Props) {
     if (busyRef.current || width === null) return;
     busyRef.current = true;
     // Everything the export uses is captured now, so edits made while it runs do not change it.
-    const snapshot = { input, result, pending, width, transparent, name: name.trim() };
+    const snapshot = { input, result, pending, width, transparent, name: name.trim(), fileName: fileName.trim() };
     setBusy(kind);
     setMessage({ tone: "info", text: `Creating the ${kind.toUpperCase()}...` });
     try {
@@ -87,12 +90,12 @@ export function ExportPanel({ input, result, pending, name, storage }: Props) {
       if (!current.ok) throw new ExportError(`Cannot export: ${current.error}`);
       if (kind === "png") {
         const png = await renderPng(current.frame, { widthPx: snapshot.width, transparent: snapshot.transparent });
-        const filename = safeFileName(snapshot.name, ".png", "image");
+        const filename = safeFileName(snapshot.fileName, ".png", "image");
         downloadBlob(filename, png.blob);
         setMessage({ tone: "info", text: `Exported ${filename} (${png.width} x ${png.height} px).` });
       } else {
         const svg = buildSvg(current.frame, { widthPx: snapshot.width, transparent: snapshot.transparent, title: snapshot.name });
-        const filename = safeFileName(snapshot.name, ".svg", "image");
+        const filename = safeFileName(snapshot.fileName, ".svg", "image");
         downloadBlob(filename, svg.blob);
         setMessage({ tone: "info", text: `Exported ${filename} (${svg.bytes.toLocaleString("en-US")} bytes).` });
       }
@@ -130,6 +133,14 @@ export function ExportPanel({ input, result, pending, name, storage }: Props) {
       )}
       {!parsed.ok && <p id="export-width-error" role="alert" className="text-red-400">{parsed.error}</p>}
       <p id="export-width-note" className="text-neutral-400">The height follows the grid. An SVG scales to any size; the width sets its nominal size.</p>
+      <div className="flex items-center gap-2">
+        <label htmlFor="export-file-name">File name</label>
+        <input id="export-file-name" type="text" autoComplete="off" placeholder="image" className={`${box} flex-1`}
+          value={fileName} onChange={(e) => { setMessage(null); setFileOverride(e.target.value); }} />
+      </div>
+      <p id="export-file-note" className="text-neutral-400">
+        Defaults to the preset name until you type here. The extension (.png or .svg) is added for you.
+      </p>
       <div className="flex items-center gap-2">
         <input id="export-transparent" type="checkbox" checked={transparent}
           onChange={(e) => { setMessage(null); setTransparent(e.target.checked); }} />
