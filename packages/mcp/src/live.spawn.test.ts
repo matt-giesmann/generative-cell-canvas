@@ -74,11 +74,11 @@ const until = async (cond: () => boolean | Promise<boolean>, ms = 10_000) => {
 };
 
 describe("live link, built server, fake tab", () => {
-  it("1. live_connect_link: a parseable link on the web URL, an open loopback port, eleven tools, no secret in stderr", async () => {
+  it("1. live_connect_link: a parseable link on the web URL, an open loopback port, twelve tools, no secret in stderr", async () => {
     const { c, link, port, token } = await start({ args: ["--bridge-port", "0"] });
     expect(link.startsWith("http://localhost:5173/#bridge=")).toBe(true);
     expect(await portAccepts(port)).toBe(true);
-    expect((await c.client.listTools()).tools).toHaveLength(11);
+    expect((await c.client.listTools()).tools).toHaveLength(12);
     expect(c.stderr()).toContain("listening");
     expect(c.stderr()).not.toContain(token);
     expect(c.stderr()).not.toContain(link);
@@ -292,5 +292,30 @@ describe("live link, built server, fake tab", () => {
     expect(quick.isError).toBeFalsy();
     expect(quickMs).toBeLessThan(350);
     expect((await slow).isError).toBeFalsy();
+  });
+  it("13. apply_edits: the scripted tab reply reaches the agent, a revision conflict is told, and 101 edits are refused at the MCP boundary without the tab seeing anything", async () => {
+    const { c, token, base } = await start();
+    const tab = newTab();
+    tab.onRequest("apply_edits", () => ({ revision: 5, applied: 2, warnings: [], frame: { ok: true, cols: 2, rows: 2, cellLayers: 4, warnings: [] } }));
+    expect((await tab.connect({ base, origin: DEFAULT_ORIGIN, token })).kind).toBe("welcome");
+
+    const edits = [{ op: "setFormula", layer: 0, property: "size", formula: "0.4" }, { op: "setSeed", seed: 7 }];
+    const ok = await call(c, "live_apply_edits", { edits, baseRevision: 4 });
+    expect(ok.isError).toBeFalsy();
+    expect(text(ok)).toContain("Applied 2 edits. Revision 5.");
+    expect(ok.structuredContent).toMatchObject({ revision: 5, applied: 2, frame: { ok: true } });
+    expect(tab.received().filter((r) => r.method === "apply_edits")).toHaveLength(1);
+    expect(tab.received()[0].params).toEqual({ edits, baseRevision: 4 });
+
+    tab.onRequest("apply_edits", () => new ReplyError({ code: "invalid_edit", message: "Operation 1 of 2 (setFormula): layer 9 does not exist; the scene has 2 layers (0 to 1)" }));
+    const bad = await call(c, "live_apply_edits", { edits });
+    expect(bad.isError).toBe(true);
+    expect(text(bad)).toBe("Nothing was applied. Operation 1 of 2 (setFormula): layer 9 does not exist; the scene has 2 layers (0 to 1)");
+
+    const before = tab.received().length;
+    const tooMany = await call(c, "live_apply_edits", { edits: Array.from({ length: 101 }, (_, i) => ({ op: "setSeed", seed: i })) });
+    expect(tooMany.isError).toBe(true);
+    expect(text(tooMany)).toMatch(/edits|100/);
+    expect(tab.received()).toHaveLength(before);
   });
 });

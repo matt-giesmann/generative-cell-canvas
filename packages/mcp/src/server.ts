@@ -1,3 +1,5 @@
+import { applyEditsParamsSchema, BRIDGE_LIMITS, EDIT_OPS } from "@gcc/bridge";
+import { PRESET_LIMITS } from "@gcc/core";
 import { MAX_SEED, MIN_SEED } from "@gcc/node";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -12,7 +14,7 @@ import { presetSourceShape } from "./source";
 import { handleListShipped } from "./tools/list";
 import { handleReference, REFERENCE_TOPICS } from "./tools/reference";
 import { handleRender } from "./tools/render";
-import { handleConnectLink, handleLiveScreenshot, handleLiveSetPreset, handleLiveState } from "./tools/live";
+import { handleConnectLink, handleLiveApplyEdits, handleLiveScreenshot, handleLiveSetPreset, handleLiveState } from "./tools/live";
 import { handleSave } from "./tools/save";
 import { handleListSaved, handleLoad } from "./tools/saved";
 import { handleValidate } from "./tools/validate";
@@ -23,7 +25,7 @@ const INSTRUCTIONS = [
   "Workflow: get_formula_reference (what formulas may use) or list_shipped_presets with include_json (complete examples), write or adapt a preset, validate_preset, render_preset to look at the result, adjust, then save_preset to keep it.",
   "Earlier work: list_saved_presets shows what is in the preset folder and load_preset returns one saved preset's JSON to continue from (both need the preset folder to be configured).",
   "A preset is JSON; render_preset and validate_preset take it as 'preset' (object or JSON text) or a shipped preset as 'shipped'.",
-  "Live link: live_connect_link gives a link the user opens to connect their browser tab; then live_get_state, live_screenshot, live_set_preset work on what they see.",
+  "Live link: live_connect_link gives a link the user opens to connect their browser tab; then live_get_state, live_screenshot, live_set_preset and live_apply_edits (small typed changes, several at once) work on what they see.",
 ].join(" ");
 
 /** The shape every handler result must have for the SDK (typed output is checked at run time, so the cast only silences compile-time narrowing). */
@@ -282,6 +284,21 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
       annotations: { title: "Replace the scene in the browser", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
     guarded("live_set_preset", (args: Parameters<typeof handleLiveSetPreset>[0]) => handleLiveSetPreset(args, liveDeps))
+  );
+
+  server.registerTool(
+    "live_apply_edits",
+    {
+      title: "Edit the scene in the browser",
+      description: `Edit the scene in the user’s tab with a list of typed operations, applied all or none (at most ${BRIDGE_LIMITS.maxEditsPerBatch}). Ops: ${EDIT_OPS.join(", ")} (fields in the schema; formula "" clears a property; at and to are layer indices; sliders go by name). Limits: grid 1 to ${BRIDGE_LIMITS.maxGridSide} per side (more is refused), ${PRESET_LIMITS.layers} layers, ${PRESET_LIMITS.sliders} sliders, formula ${PRESET_LIMITS.formulaLength} characters, seed ${MIN_SEED.toLocaleString("en-US")} to ${MAX_SEED.toLocaleString("en-US")}. Example: {"edits":[{"op":"setFormula","layer":0,"property":"size","formula":"0.4 + 0.3 * sin(x)"},{"op":"setSeed","seed":7}],"baseRevision":12}. A formula that fails to compile is still applied and reported. ${watchNote} Pass baseRevision (from live_get_state or the last reply) so the user’s own edits are not overwritten; without it the last writer wins. Refused while paused; the user can undo. ${layerNote} ${noTabNote}`,
+      inputSchema: z.object({
+        edits: applyEditsParamsSchema.shape.edits.describe(`1 to ${BRIDGE_LIMITS.maxEditsPerBatch} operations, applied in order; later ones see the effect of earlier ones.`),
+        baseRevision: applyEditsParamsSchema.shape.baseRevision.describe("The revision you based this on. If the scene has changed since, nothing is applied and you get the new revision."),
+      }),
+      outputSchema: z.looseObject({ revision: z.number(), applied: z.number(), warnings: z.array(z.string()) }),
+      annotations: { title: "Edit the scene in the browser", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    guarded("live_apply_edits", (args: unknown) => handleLiveApplyEdits(args, liveDeps))
   );
 
   return server;

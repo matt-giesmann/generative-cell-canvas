@@ -1,10 +1,10 @@
-import { BRIDGE_LIMITS, ERROR_CODES, type BridgeReply, type ErrorBody, type Method } from "@gcc/bridge";
+import { applyEditsParamsSchema, BRIDGE_LIMITS, ERROR_CODES, type BridgeReply, type ErrorBody, type Method } from "@gcc/bridge";
 import { MAX_SEED, MIN_SEED, renderPresetToPng } from "@gcc/node";
 import { makePreset } from "@gcc/node/testing";
 import { describe, expect, it } from "vitest";
 import { LiveDisabledError, type BridgeLike, type BridgeStatus, type LinkInfo } from "../bridge/live";
 import { MCP_DEFAULT_WIDTH, MCP_MAX_PNG_BYTES, MCP_MAX_PRESET_CHARS, MCP_MAX_WIDTH } from "../limits";
-import { describeBridgeError, handleConnectLink, handleLiveScreenshot, handleLiveSetPreset, handleLiveState, NO_TAB_TEXT } from "./live";
+import { describeBridgeError, handleConnectLink, handleLiveApplyEdits, handleLiveScreenshot, handleLiveSetPreset, handleLiveState, NO_TAB_TEXT } from "./live";
 
 class FakeBridge implements BridgeLike {
   started: Array<{ renew?: boolean } | undefined> = [];
@@ -266,6 +266,117 @@ describe("handleLiveSetPreset", () => {
   });
 });
 
+describe("handleLiveApplyEdits", () => {
+  const edits = [
+    { op: "setFormula", layer: 0, property: "size", formula: "0.4" },
+    { op: "setSeed", seed: 7 },
+  ];
+  const applied = (over: Record<string, unknown> = {}) => ({ revision: 13, applied: 2, warnings: [] as string[], frame: okFrame, ...over });
+
+  it("forwards edits and baseRevision unchanged and reports the count and the new revision", async () => {
+    const b = new FakeBridge();
+    b.reply = ok(applied());
+    const r = await handleLiveApplyEdits({ edits, baseRevision: 12 }, { bridge: b });
+    expect(b.requests).toEqual([{ method: "apply_edits", params: { edits, baseRevision: 12 } }]);
+    expect(r.isError).toBeUndefined();
+    expect(text(r)).toContain("Applied 2 edits. Revision 13.");
+    expect(r.structuredContent).toMatchObject({ revision: 13, applied: 2, warnings: [], frame: { ok: true } });
+  });
+
+  it("omits baseRevision when none is given, and says 1 edit for one", async () => {
+    const b = new FakeBridge();
+    b.reply = ok(applied({ applied: 1 }));
+    const r = await handleLiveApplyEdits({ edits: [edits[1]] }, { bridge: b });
+    expect(b.requests[0].params).toEqual({ edits: [edits[1]] });
+    expect(text(r)).toContain("Applied 1 edit. Revision 13.");
+  });
+
+  it("prints warnings and tells the agent to chain with the new revision", async () => {
+    const b = new FakeBridge();
+    b.reply = ok(applied({ warnings: ["Slider k: the value was moved into the new range."] }));
+    const t = text(await handleLiveApplyEdits({ edits }, { bridge: b }));
+    expect(t).toContain("Slider k: the value was moved into the new range.");
+    expect(t).toContain("revision 13 as baseRevision");
+  });
+
+  it("a formula error after the edits is a LOUD paragraph but NOT an error (the edits are applied)", async () => {
+    const b = new FakeBridge();
+    const frame = { ok: false as const, error: "Unexpected end of expression", layerIndex: 0, property: "size", start: 3, end: 8 };
+    b.reply = ok(applied({ frame }));
+    const r = await handleLiveApplyEdits({ edits }, { bridge: b });
+    expect(r.isError).toBeUndefined();
+    expect(text(r)).toContain(
+      "The scene now has a formula error: layer index 0 (layer 1 in the app), property size: Unexpected end of expression (characters 3-8). The canvas still shows the last good picture; fix the formula with another edit."
+    );
+    expect(r.structuredContent).toMatchObject({ frame });
+  });
+
+  it("a formula error without a location is still told", async () => {
+    const b = new FakeBridge();
+    b.reply = ok(applied({ frame: { ok: false, error: "Columns must be a number" } }));
+    expect(text(await handleLiveApplyEdits({ edits }, { bridge: b }))).toContain("The scene now has a formula error: Columns must be a number");
+  });
+
+  it.each([
+    ["no edits", { edits: [] }],
+    ["101 edits", { edits: Array.from({ length: BRIDGE_LIMITS.maxEditsPerBatch + 1 }, () => ({ op: "setSeed", seed: 1 })) }],
+    ["an unknown op", { edits: [{ op: "explode" }] }],
+    ["an extra field", { edits: [{ op: "setSeed", seed: 1, extra: true }] }],
+    ["seed 3000000000", { edits: [{ op: "setSeed", seed: 3000000000 }] }],
+    ["cols 101", { edits: [{ op: "setGrid", cols: 101 }] }],
+    ["a negative layer", { edits: [{ op: "removeLayer", layer: -1 }] }],
+    ["missing edits", {}],
+    ["baseRevision -1", { edits, baseRevision: -1 }],
+    ["not an object", "oops"],
+  ])("refuses %s before anything is sent", async (_name, args) => {
+    const b = new FakeBridge();
+    const r = await handleLiveApplyEdits(args, { bridge: b });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toMatch(/^Nothing was sent to the browser/);
+    expect(b.requests).toEqual([]);
+  });
+
+  it("names the path of the problem in the refusal text", async () => {
+    const b = new FakeBridge();
+    const t = text(await handleLiveApplyEdits({ edits: [{ op: "setSeed", seed: 1 }, { op: "setGrid", cols: 101 }] }, { bridge: b }));
+    expect(t).toContain("edits[1].cols");
+    expect(t).toContain("at most 100");
+  });
+
+  it("when live is switched off, says so and sends nothing", async () => {
+    const b = new FakeBridge();
+    b.state = { ...b.state, enabled: false };
+    const r = await handleLiveApplyEdits({ edits }, { bridge: b });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain("switched off");
+    expect(b.requests).toEqual([]);
+  });
+
+  it("invalid_edit says nothing was applied and carries the tab's Operation text", async () => {
+    const b = new FakeBridge();
+    b.reply = fail("invalid_edit", "Operation 2 of 2 (setFormula): layer 5 does not exist; the scene has 3 layers (0 to 2)");
+    const r = await handleLiveApplyEdits({ edits }, { bridge: b });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toBe("Nothing was applied. Operation 2 of 2 (setFormula): layer 5 does not exist; the scene has 3 layers (0 to 2)");
+  });
+
+  it("maps stale_revision, paused, rate_limited, busy, timeout and no_tab to their sentences", async () => {
+    const b = new FakeBridge();
+    const run = async (reply: BridgeReply<unknown>) => {
+      b.reply = reply;
+      const r = await handleLiveApplyEdits({ edits }, { bridge: b });
+      expect(r.isError).toBe(true);
+      return text(r);
+    };
+    expect(await run(fail("stale_revision", "x", { currentRevision: 21 }))).toContain("revision 21 now");
+    expect(await run(fail("paused", "x"))).toContain("the user has paused agent control; ask them to press Resume");
+    expect(await run(fail("rate_limited", "x", { retryAfterMs: 400 }))).toContain("wait 400 ms");
+    expect(await run(fail("busy", "x"))).toMatch(/busy/);
+    expect(await run(fail("timeout", "x"))).toContain("did not answer in time");
+    expect(await run(fail("no_tab", "x"))).toBe(NO_TAB_TEXT);
+  });
+});
+
 describe("describeBridgeError", () => {
   it("has a non-empty, distinct sentence for every error code", () => {
     const seen = new Set<string>();
@@ -291,6 +402,10 @@ describe("describeBridgeError", () => {
     else expect(s).toMatch(expected);
   });
 
+  it("invalid_edit says nothing was applied", () => {
+    expect(describeBridgeError({ code: "invalid_edit", message: "DETAIL" })).toBe("Nothing was applied. DETAIL");
+  });
+
   it.each(["invalid_preset", "invalid_edit", "formula_error", "bad_request", "export_failed", "internal", "too_large"] as const)("%s carries the tab's message", (code) => {
     expect(describeBridgeError({ code, message: "DETAIL" })).toContain("DETAIL");
   });
@@ -304,5 +419,13 @@ describe("limits tie to the bridge package (drift guards)", () => {
     expect(BRIDGE_LIMITS.maxPresetChars).toBe(MCP_MAX_PRESET_CHARS);
     expect(BRIDGE_LIMITS.minSeed).toBe(MIN_SEED);
     expect(BRIDGE_LIMITS.maxSeed).toBe(MAX_SEED);
+  });
+
+  it("the edit batch and grid limits are the ones the schema enforces", () => {
+    expect(BRIDGE_LIMITS.maxEditsPerBatch).toBe(100);
+    expect(BRIDGE_LIMITS.maxGridSide).toBe(100);
+    const batch = (n: number) => ({ edits: Array.from({ length: n }, () => ({ op: "setSeed", seed: 1 })) });
+    expect(applyEditsParamsSchema.safeParse(batch(BRIDGE_LIMITS.maxEditsPerBatch)).success).toBe(true);
+    expect(applyEditsParamsSchema.safeParse(batch(BRIDGE_LIMITS.maxEditsPerBatch + 1)).success).toBe(false);
   });
 });

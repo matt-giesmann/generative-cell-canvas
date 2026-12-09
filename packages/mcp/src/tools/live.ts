@@ -1,4 +1,4 @@
-import type { ErrorBody, FrameInfo, ScreenshotResult, SetPresetResult, StateResult } from "@gcc/bridge";
+import { applyEditsParamsSchema, type ApplyEditsResult, type ErrorBody, type FrameInfo, type ScreenshotResult, type SetPresetResult, type StateResult } from "@gcc/bridge";
 import { serializePreset } from "@gcc/core";
 import { readPngHeader } from "@gcc/node";
 import { LiveDisabledError, type BridgeLike } from "../bridge/live";
@@ -29,7 +29,7 @@ export function describeBridgeError(error: Pick<ErrorBody, "code" | "message" | 
     case "stale_revision":
       return `Not applied: the scene in the tab has changed since the baseRevision you passed${data?.currentRevision !== undefined ? ` (it is revision ${data.currentRevision} now)` : ""}. Call live_get_state, look at what changed, and try again with the new revision.`;
     case "invalid_edit":
-      return `The tab refused the edit: ${message}`;
+      return `Nothing was applied. ${message}`;
     case "invalid_preset":
       return `The tab refused the preset (nothing was changed): ${message}`;
     case "formula_error":
@@ -139,6 +139,43 @@ export async function handleLiveScreenshot(args: { width?: number; transparent?:
     content: [image, { type: "text", text: `Screenshot of the tab: ${r.width} x ${r.height} px, ${r.bytes} bytes, revision ${r.revision}.` }],
     structuredContent: { width: r.width, height: r.height, bytes: r.bytes, revision: r.revision },
   };
+}
+
+/** Where a zod issue is, the way an agent wrote it: edits[1].cols */
+function issuePath(path: ReadonlyArray<PropertyKey>): string {
+  if (path.length === 0) return "arguments";
+  return path.map((k, i) => (typeof k === "number" ? `[${k}]` : i === 0 ? String(k) : `.${String(k)}`)).join("");
+}
+
+/** The paragraph for a scene that does not draw after the edits: they ARE applied, so this is not an error. */
+function editFormulaError(frame: Extract<FrameInfo, { ok: false }>): string {
+  const where =
+    frame.layerIndex !== undefined
+      ? `layer index ${frame.layerIndex} (layer ${frame.layerIndex + 1} in the app)${frame.property ? `, property ${frame.property}` : ""}: `
+      : "";
+  const range = frame.start !== undefined && frame.end !== undefined ? ` (characters ${frame.start}-${frame.end})` : "";
+  return `The scene now has a formula error: ${where}${frame.error}${range}. The canvas still shows the last good picture; fix the formula with another edit.`;
+}
+
+/** `args` is `unknown` on purpose: the batch is validated here with the same schema the tab uses, before anything is sent. */
+export async function handleLiveApplyEdits(args: unknown, deps: LiveDeps): Promise<ToolResult> {
+  const parsed = applyEditsParamsSchema.safeParse(args);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.slice(0, 5).map((i) => `${issuePath(i.path)}: ${i.message}`);
+    return errorResult(`Nothing was sent to the browser: the arguments are not valid. ${problems.join("; ")}`);
+  }
+  if (!deps.bridge.status().enabled) return errorResult(LIVE_OFF_TEXT);
+  const { edits, baseRevision } = parsed.data;
+  const params: Record<string, unknown> = { edits };
+  if (baseRevision !== undefined) params.baseRevision = baseRevision;
+  const reply = await deps.bridge.request("apply_edits", params);
+  if (!reply.ok) return replyError(deps.bridge, reply.error);
+  const r = reply.result as ApplyEditsResult;
+  const lines = [`Applied ${r.applied} edit${r.applied === 1 ? "" : "s"}. Revision ${r.revision}.`];
+  if (r.warnings.length) lines.push(`Warnings: ${r.warnings.join(" ")}`);
+  lines.push(r.frame.ok ? frameLine(r.frame) : editFormulaError(r.frame));
+  lines.push(`Use revision ${r.revision} as baseRevision for your next change. The user can undo with the Undo button.`);
+  return textResult(lines.join("\n"), r as unknown as Record<string, unknown>);
 }
 
 export async function handleLiveSetPreset(args: PresetSourceArgs & { baseRevision?: number }, deps: LiveDeps): Promise<ToolResult> {

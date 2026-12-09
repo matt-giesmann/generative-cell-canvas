@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
-import { parseLink } from "@gcc/bridge";
-import { exportSize, renderSceneToSvg, serializePreset } from "@gcc/core";
+import { BRIDGE_LIMITS, EDIT_OPS, parseLink } from "@gcc/bridge";
+import { exportSize, PRESET_LIMITS, renderSceneToSvg, serializePreset } from "@gcc/core";
 import { findShippedPreset, listShippedPresets, parsePresetText, readPngHeader } from "@gcc/node";
 import { closeTo, decodePng, evaluateDirect, hslToRgb, makePreset, pixelAt } from "@gcc/node/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -16,6 +16,9 @@ type Block = { type: string; text?: string; data?: string; mimeType?: string };
 const blocks = (r: { content?: unknown }) => (r.content ?? []) as Block[];
 const textOf = (r: { content?: unknown }) => blocks(r).filter((b) => b.type === "text").map((b) => b.text).join("\n");
 const asObject = (p: ReturnType<typeof makePreset>) => JSON.parse(serializePreset(p)) as Record<string, unknown>;
+
+/** What tools/list may cost in total (5c-1 measured 19,905 bytes with eleven tools; with live_apply_edits it is 25,180: the operation schemas are 3.6 KB of that). */
+const TOOLS_LIST_BUDGET_BYTES = 25_500;
 
 let running: Connected | undefined;
 let temp: string | undefined;
@@ -96,23 +99,24 @@ describe("standard output carries only protocol messages", () => {
 });
 
 describe("tools over stdio", () => {
-  it("lists exactly the eleven tools, each with a description, schema descriptions and annotations", async () => {
+  it("lists exactly the twelve tools, each with a description, schema descriptions and annotations", async () => {
     running = await connect();
     const { tools } = await running.client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
-      "get_formula_reference", "list_saved_presets", "list_shipped_presets", "live_connect_link", "live_get_state", "live_screenshot", "live_set_preset",
+      "get_formula_reference", "list_saved_presets", "list_shipped_presets", "live_apply_edits", "live_connect_link", "live_get_state", "live_screenshot", "live_set_preset",
       "load_preset", "render_preset", "save_preset", "validate_preset",
     ]);
     for (const name of ["live_get_state", "live_screenshot"]) expect(tools.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
-    expect(tools.find((t) => t.name === "live_set_preset")!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    for (const name of ["live_set_preset", "live_apply_edits"]) expect(tools.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: true });
     expect(tools.find((t) => t.name === "live_connect_link")!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     for (const t of tools.filter((x) => x.name.startsWith("live_"))) {
       const props = (t.inputSchema as { properties?: Record<string, { description?: string }> }).properties ?? {};
       for (const [prop, schema] of Object.entries(props)) expect(schema.description, `${t.name}.${prop}`).toBeTruthy();
       expect(t.description!.length, t.name).toBeLessThan(1200);
     }
-    for (const name of ["live_get_state", "live_set_preset"]) expect(tools.find((t) => t.name === name)!.description, name).toMatch(/0-based/);
+    for (const name of ["live_get_state", "live_set_preset", "live_apply_edits"]) expect(tools.find((t) => t.name === name)!.description, name).toMatch(/0-based/);
     expect(running.client.getInstructions()).toContain("live_connect_link");
+    expect(running.client.getInstructions()).toContain("live_apply_edits");
     for (const name of ["list_saved_presets", "load_preset"]) {
       expect(tools.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
     }
@@ -128,6 +132,30 @@ describe("tools over stdio", () => {
     expect(render.description).toContain("smoothstep");
     expect(tools.find((t) => t.name === "render_preset")!.annotations).toMatchObject({ readOnlyHint: true });
     expect(tools.find((t) => t.name === "save_preset")!.annotations).toMatchObject({ readOnlyHint: false });
+  });
+
+  it("live_apply_edits: the schema and the description carry the limits from the bridge package (drift guard), the size of tools/list stays in budget", async () => {
+    running = await connect();
+    const { tools } = await running.client.listTools();
+    const tool = tools.find((t) => t.name === "live_apply_edits")!;
+    const schema = tool.inputSchema as { required?: string[]; properties: Record<string, { description?: string; maxItems?: number; minItems?: number; minimum?: number }> };
+    expect(schema.required).toEqual(["edits"]);
+    expect(schema.properties.edits.maxItems).toBe(BRIDGE_LIMITS.maxEditsPerBatch);
+    expect(schema.properties.edits.minItems).toBe(1);
+    expect(schema.properties.baseRevision.minimum).toBe(0);
+    const json = JSON.stringify(schema);
+    expect(json).toContain(`"maximum":${BRIDGE_LIMITS.maxGridSide}`);
+    expect(json).toContain(`"maximum":${BRIDGE_LIMITS.maxSeed}`);
+    expect(json).toContain(`"minimum":${BRIDGE_LIMITS.minSeed}`);
+    for (const op of EDIT_OPS) expect(tool.description, op).toContain(op);
+    for (const n of [BRIDGE_LIMITS.maxEditsPerBatch, BRIDGE_LIMITS.maxGridSide, PRESET_LIMITS.layers, PRESET_LIMITS.sliders, PRESET_LIMITS.formulaLength]) {
+      expect(tool.description, String(n)).toContain(String(n));
+    }
+    expect(tool.description).toContain(`${BRIDGE_LIMITS.minSeed.toLocaleString("en-US")}`);
+    expect(tool.description!.length).toBeLessThan(1800);
+    // The whole tools/list answer is paid for in every chat that uses this server: keep the new tool small.
+    const listBytes = JSON.stringify({ tools }).length;
+    expect(listBytes, `tools/list is ${listBytes} bytes`).toBeLessThan(TOOLS_LIST_BUDGET_BYTES);
   });
 
   it("renders a shipped preset: image block, summary, structured content; the PNG matches the library", async () => {
