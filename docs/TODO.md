@@ -5,7 +5,7 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 ## Required to finish MVP 1
 
-- [ ] **Set up a remote git repository.** The repo has no remote yet (everything is local on `master`).
+- [x] **Set up a remote git repository.** DONE: origin is github.com/matt-giesmann/generative-cell-canvas (master pushed; CI workflow added, verify the first run). The repo has no remote yet (everything is local on `master`).
   - Create the remote (host to be decided), add it as `origin`, push `master`.
   - Check what must not be pushed first: `.npmrc` points at the public registry on purpose; the lockfile was regenerated
     against `registry.npmjs.org`.
