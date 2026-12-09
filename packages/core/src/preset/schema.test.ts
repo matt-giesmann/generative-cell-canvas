@@ -170,6 +170,47 @@ describe("serializePreset", () => {
   });
 });
 
+describe("layer names", () => {
+  const withLayers = (layers: unknown[]) => ({ ...GOOD(), layers });
+
+  it("accepts and trims a layer name", () => {
+    const r = parsePreset(withLayers([{ shape: "circle", name: "  Eyes  " }, { shape: "polygon" }]));
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.preset.layers[0]).toEqual({ shape: "circle", name: "Eyes", formulas: {} });
+      expect("name" in r.preset.layers[1]!).toBe(false);
+    }
+  });
+
+  it("rejects an empty or whitespace-only name", () => {
+    expect(errorsOf(withLayers([{ shape: "circle", name: "" }]))).toEqual(["layers[0].name: must not be empty"]);
+    expect(errorsOf(withLayers([{ shape: "circle", name: "   " }]))).toEqual(["layers[0].name: must not be empty"]);
+  });
+
+  it("limits the name length", () => {
+    expect(PRESET_LIMITS.layerNameLength).toBe(40);
+    expect(parsePreset(withLayers([{ shape: "circle", name: "x".repeat(40) }])).ok).toBe(true);
+    expect(errorsOf(withLayers([{ shape: "circle", name: "x".repeat(41) }]))).toEqual([
+      `layers[0].name: is too long (the limit is ${PRESET_LIMITS.layerNameLength} characters)`,
+    ]);
+    expect(errorsOf(withLayers([{ shape: "circle", name: 5 }]))).toEqual(["layers[0].name: must be text"]);
+  });
+
+  it("leaves a preset without names exactly as before", () => {
+    const r = parsePreset(GOOD());
+    if (!r.ok) throw new Error("fixture must be valid");
+    expect(r.preset.layers.every((l) => !("name" in l))).toBe(true);
+  });
+
+  it("serializes the name after the shape and round-trips it", () => {
+    const r = parsePreset(withLayers([{ shape: "circle", name: "Eyes", formulas: { size: "1" } }]));
+    if (!r.ok) throw new Error("fixture must be valid");
+    const text = serializePreset(r.preset);
+    expect(Object.keys(JSON.parse(text).layers[0])).toEqual(["shape", "name", "formulas"]);
+    expect(parsePreset(JSON.parse(text))).toEqual(r);
+  });
+});
+
 describe("migratePreset", () => {
   const add = (d: Record<string, unknown>) => ({ ...d, added: true });
   it("runs each step from the file's version up to the target", () => {

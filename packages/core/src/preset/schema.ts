@@ -8,13 +8,15 @@ import type { Background } from "../scene";
 export const PRESET_VERSION = 1 as const;
 
 /** Upper bounds that keep a hand-edited or generated file from being absurd. */
-export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, formulaLength: 2000, cellLayers: 4_000_000 });
+export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, formulaLength: 2000, layerNameLength: 40, cellLayers: 4_000_000 });
 
 export type PresetGridKind = "square" | "hex-flat" | "hex-pointy";
 const GRID_KINDS = ["square", "hex-flat", "hex-pointy"] as const;
 
 export interface PresetLayer {
   shape: string;
+  /** Optional display name (1 to `PRESET_LIMITS.layerNameLength` characters). Ignored by rendering. */
+  name?: string;
   /** Property name to formula text. Missing or blank means the property default. */
   formulas: Record<string, string>;
 }
@@ -88,6 +90,12 @@ const layerSchema = z.strictObject({
   shape: z.string("must be text").refine((s) => getShape(s) !== undefined, {
     error: (issue) => `unknown shape '${String(issue.input)}' (known: ${listShapes().map((s) => s.name).join(", ")})`,
   }),
+  name: z
+    .string("must be text")
+    .trim()
+    .min(1, "must not be empty")
+    .max(PRESET_LIMITS.layerNameLength, `is too long (the limit is ${PRESET_LIMITS.layerNameLength} characters)`)
+    .optional(),
   formulas: formulasSchema,
 });
 
@@ -219,7 +227,7 @@ export function serializePreset(preset: Preset): string {
       saturation: preset.background.saturation,
       lightness: preset.background.lightness,
     },
-    layers: preset.layers.map((l) => ({ shape: l.shape, formulas: { ...l.formulas } })),
+    layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...l.formulas } })),
     sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
   };
   return `${JSON.stringify(ordered, null, 2)}\n`;
