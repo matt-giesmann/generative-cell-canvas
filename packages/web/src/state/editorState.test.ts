@@ -87,7 +87,7 @@ describe("loadPreset", () => {
   it("gives every layer and slider a fresh unique id and advances nextId", () => {
     const before = start();
     const s = reducer(before, { type: "loadPreset", preset });
-    const ids = [...s.layers.map((l) => l.id), ...s.sliders.map((x) => x.id)];
+    const ids = [...s.layers.map((l) => l.id), ...s.sliders.map((x) => x.id), ...s.equations.map((x) => x.id)];
     expect(new Set(ids).size).toBe(3);
     expect(Math.min(...ids)).toBeGreaterThanOrEqual(before.nextId);
     expect(s.nextId).toBe(Math.max(...ids) + 1);
@@ -397,7 +397,7 @@ describe("parseSceneJson with a __proto__ formula key", () => {
   });
 });
 
-const CONTENT_KEYS = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders"] as const;
+const CONTENT_KEYS = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders", "equations"] as const;
 const content = (s: EditorState) => Object.fromEntries(CONTENT_KEYS.map((k) => [k, s[k]]));
 const deepFreeze = <T,>(o: T): T => {
   if (o && typeof o === "object") {

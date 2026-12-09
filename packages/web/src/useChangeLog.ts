@@ -24,7 +24,7 @@ export const LOG_MAX_ENTRIES = 200;
 
 const pick = (s: EditorState): Content => ({
   gridKind: s.gridKind, colsText: s.colsText, rowsText: s.rowsText, seed: s.seed,
-  background: s.background, layers: s.layers, sliders: s.sliders,
+  background: s.background, layers: s.layers, sliders: s.sliders, equations: s.equations,
 });
 const errorOf = (r: FrameResult) => (r.ok ? undefined : r.error);
 

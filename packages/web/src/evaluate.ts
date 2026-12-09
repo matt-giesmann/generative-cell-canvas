@@ -5,7 +5,7 @@ import {
 import { toSceneSpec, toSliderValues, type EditorState } from "./state/editorState";
 
 /** The part of the editor state that decides the image. `selected` and `nextId` are deliberately absent. */
-export type FrameInput = Pick<EditorState, "gridKind" | "colsText" | "rowsText" | "seed" | "background" | "layers" | "sliders">;
+export type FrameInput = Pick<EditorState, "gridKind" | "colsText" | "rowsText" | "seed" | "background" | "layers" | "sliders" | "equations">;
 
 export const SIZE = 600;
 export const MIN_DIM = 1;
@@ -24,11 +24,12 @@ export interface Frame {
   warnings: string[];
 }
 
-export interface FormulaDetail { message: string; start: number; end: number }
+/** Where a formula failed; `equation` is set when it is an equation's formula rather than a layer property's. */
+export interface FormulaDetail { message: string; start: number; end: number; equation?: string }
 
 export type FrameResult =
   | { ok: true; frame: Frame }
-  | { ok: false; error: string; layerIndex?: number; property?: string; formula?: FormulaDetail };
+  | { ok: false; error: string; layerIndex?: number; property?: string; equation?: string; formula?: FormulaDetail };
 
 /** Parses a dimension input. Returns null for empty or non-numeric text, otherwise the value clamped to 1..100. */
 export function parseDim(raw: string): { value: number; clamped: boolean; rounded: boolean } | null {
@@ -51,15 +52,19 @@ export function canvasSize(grid: Pick<Grid, "width" | "height">, targetWidth: nu
 }
 
 /** Turn any error from core into a message and, when known, the layer and property it came from. */
-export function describeError(err: unknown): { error: string; layerIndex?: number; property?: string; formula?: FormulaDetail } {
+export function describeError(err: unknown): { error: string; layerIndex?: number; property?: string; equation?: string; formula?: FormulaDetail } {
   if (err instanceof FormulaError) {
     const where = err.start === err.end ? `at char ${err.start}` : `chars ${err.start}-${err.end}`;
+    if (err.equation !== undefined) {
+      return { error: `equation ${err.equation}: ${err.message} (${where})`, equation: err.equation, formula: { message: err.message, start: err.start, end: err.end, equation: err.equation } };
+    }
     const place = [err.layerIndex !== undefined ? `layer ${err.layerIndex + 1}` : null, err.property ?? null]
       .filter(Boolean)
       .join(", ");
     return { error: `${place ? `${place}: ` : ""}${err.message} (${where})`, layerIndex: err.layerIndex, property: err.property, formula: { message: err.message, start: err.start, end: err.end } };
   }
   if (err instanceof PipelineError) {
+    if (err.kind === "equation") return { error: err.message, ...(err.propertyName !== undefined ? { equation: err.propertyName } : {}) };
     const property = err.kind === "property" || err.kind === "formulas" ? err.propertyName : undefined;
     return {
       error:
@@ -93,6 +98,7 @@ export function computeFrame(state: FrameInput, targetWidth: number = SIZE): Fra
     const scene = evaluateScene(grid, toSceneSpec(state), {
       seed: state.seed,
       sliders: toSliderValues(state.sliders),
+      onEquationNonFinite: (name, count, total) => warnings.push(`equation ${name}: ${count} of ${total} cells were not finite numbers`),
       onNonFinite: (layer, property, count, total) =>
         warnings.push(`layer ${layer + 1} ${property}: ${count} of ${total} cells were not finite numbers; the default is used there`),
     });

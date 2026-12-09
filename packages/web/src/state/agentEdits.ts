@@ -1,6 +1,6 @@
 import { listProperties, listShapes, PRESET_LIMITS } from "@gcc/core";
 import { BRIDGE_LIMITS, type Edit } from "@gcc/bridge";
-import type { EditorState, LayerState, SliderState, StepAction } from "./editorState";
+import type { EditorState, EquationState, LayerState, SliderState, StepAction } from "./editorState";
 import { toPreset } from "./toPreset";
 
 /**
@@ -76,11 +76,13 @@ const sameLayers = (a: LayerState[], b: LayerState[]) =>
   });
 const sameSliders = (a: SliderState[], b: SliderState[]) =>
   a.length === b.length && a.every((x, i) => (Object.keys(x) as (keyof SliderState)[]).every((k) => x[k] === b[i][k]));
+const sameEquations = (a: EquationState[], b: EquationState[]) =>
+  a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name && x.formula === b[i].formula);
 function sameContent(a: EditorState, b: EditorState): boolean {
   return (
     a.gridKind === b.gridKind && a.colsText === b.colsText && a.rowsText === b.rowsText && a.seed === b.seed &&
     a.background.hue === b.background.hue && a.background.saturation === b.background.saturation && a.background.lightness === b.background.lightness &&
-    sameLayers(a.layers, b.layers) && sameSliders(a.sliders, b.sliders)
+    sameLayers(a.layers, b.layers) && sameSliders(a.sliders, b.sliders) && sameEquations(a.equations, b.equations)
   );
 }
 

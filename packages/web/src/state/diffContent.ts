@@ -1,4 +1,4 @@
-import type { Content, LayerState, SliderState } from "./editorState";
+import type { Content, EquationState, LayerState, SliderState } from "./editorState";
 
 /** One line of the change log: a field and its before/after as display text (both empty for add, remove and move). */
 export interface Change {
@@ -83,7 +83,41 @@ function sliderChanges(prev: SliderState[], next: SliderState[]): Change[] {
   return out;
 }
 
-/** What changed between two scenes, as display strings. Layers are matched by id, sliders by id then name. */
+function equationChanges(prev: EquationState[], next: EquationState[]): Change[] {
+  const out: Change[] = [];
+  const shownName = (e: EquationState) => (e.name.trim() === "" ? "(unnamed)" : e.name);
+  // Pair by id first (so a rename is a rename), then by name (a preset reload gives every equation a new id).
+  const pairs: [EquationState, EquationState][] = [];
+  const usedPrev = new Set<EquationState>();
+  const added: EquationState[] = [];
+  const unmatched: EquationState[] = [];
+  for (const n of next) {
+    const p = prev.find((e) => e.id === n.id);
+    if (p) {
+      pairs.push([p, n]);
+      usedPrev.add(p);
+    } else unmatched.push(n);
+  }
+  for (const n of unmatched) {
+    const p = prev.find((e) => !usedPrev.has(e) && e.name === n.name);
+    if (p) {
+      pairs.push([p, n]);
+      usedPrev.add(p);
+    } else added.push(n);
+  }
+  for (const p of prev) if (!usedPrev.has(p)) out.push(note(`Equation ${shownName(p)} removed`));
+  for (const n of added) out.push(note(`Equation ${shownName(n)} added`));
+  for (const [p, n] of pairs) {
+    if (p === n) continue;
+    if (p.name !== n.name) out.push({ label: `Equation ${shownName(p)} -> ${shownName(n)}`, before: p.name, after: n.name });
+    if (p.formula !== n.formula && !(p.formula.trim() === "" && n.formula.trim() === "")) {
+      out.push({ label: `Equation ${shownName(n)}`, before: shown(p.formula), after: shown(n.formula) });
+    }
+  }
+  return out;
+}
+
+/** What changed between two scenes, as display strings. Layers are matched by id, sliders and equations by id then name. */
 export function diffContent(prev: Content, next: Content): Change[] {
   const out: Change[] = [];
   const nextIds = new Set(next.layers.map((l) => l.id));
@@ -98,7 +132,7 @@ export function diffContent(prev: Content, next: Content): Change[] {
       out.push({ label: `Background ${k}`, before: String(prev.background[k]), after: String(next.background[k]) });
     }
   }
-  out.push(...layerChanges(prev.layers, next.layers, replaced), ...sliderChanges(prev.sliders, next.sliders));
+  out.push(...layerChanges(prev.layers, next.layers, replaced), ...sliderChanges(prev.sliders, next.sliders), ...equationChanges(prev.equations, next.equations));
   if (out.length <= MAX_CHANGES) return out;
   return [...out.slice(0, MAX_CHANGES), note(`...and ${out.length - MAX_CHANGES} more`)];
 }

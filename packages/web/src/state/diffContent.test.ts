@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { diffContent } from "./diffContent";
-import type { Content, LayerState, SliderState } from "./editorState";
+import type { Content, EquationState, LayerState, SliderState } from "./editorState";
 
 const layer = (id: number, shape = "polygon", formulas: Record<string, string> = {}, name?: string): LayerState => ({ id, shape, formulas, ...(name !== undefined ? { name } : {}) });
 const slider = (id: number, name: string, value = 0.5): SliderState => ({ id, name, value, min: 0, max: 10, step: 0.1 });
+const eq = (id: number, name: string, formula = "u"): EquationState => ({ id, name, formula });
 const base = (over: Partial<Content> = {}): Content => ({
   gridKind: "square",
   colsText: "20",
@@ -12,6 +13,7 @@ const base = (over: Partial<Content> = {}): Content => ({
   background: { hue: 10, saturation: 20, lightness: 30 },
   layers: [layer(1), layer(2)],
   sliders: [slider(10, "scale", 4)],
+  equations: [],
   ...over,
 });
 
@@ -122,5 +124,34 @@ describe("diffContent layer names", () => {
 
   it("treats a blank name as none", () => {
     expect(diffContent(base(), base({ layers: [layer(1, "polygon", {}, "  "), layer(2)] }))).toEqual([]);
+  });
+
+  describe("equations", () => {
+    it("reports an added and a removed equation", () => {
+      expect(diffContent(base(), base({ equations: [eq(1, "n")] }))).toEqual([{ label: "Equation n added", before: "", after: "" }]);
+      expect(diffContent(base({ equations: [eq(1, "n")] }), base())).toEqual([{ label: "Equation n removed", before: "", after: "" }]);
+    });
+
+    it("reports a formula change as Equation n with before and after", () => {
+      expect(diffContent(base({ equations: [eq(1, "n", "u")] }), base({ equations: [eq(1, "n", "u * 2")] }))).toEqual([
+        { label: "Equation n", before: "u", after: "u * 2" },
+      ]);
+      expect(diffContent(base({ equations: [eq(1, "n", "u")] }), base({ equations: [eq(1, "n", " ")] }))).toEqual([
+        { label: "Equation n", before: "u", after: "(none)" },
+      ]);
+    });
+
+    it("reports a rename (matched by id) as Equation a -> b", () => {
+      expect(diffContent(base({ equations: [eq(1, "a")] }), base({ equations: [eq(1, "b")] }))).toEqual([
+        { label: "Equation a -> b", before: "a", after: "b" },
+      ]);
+    });
+
+    it("matches by name when every id is new (a reload) and sees no change when equal", () => {
+      expect(diffContent(base({ equations: [eq(1, "n")] }), base({ equations: [eq(7, "n")] }))).toEqual([]);
+      expect(diffContent(base({ equations: [eq(1, "n", "u")] }), base({ equations: [eq(7, "n", "v")] }))).toEqual([
+        { label: "Equation n", before: "u", after: "v" },
+      ]);
+    });
   });
 });

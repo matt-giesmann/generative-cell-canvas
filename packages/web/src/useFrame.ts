@@ -19,10 +19,10 @@ export const IMMEDIATE_CELLS = 2500;
  * `selected` (the layer tab) is deliberately not part of it, so switching tabs does not redraw.
  */
 export function useFrameInput(state: EditorState): FrameInput {
-  const { gridKind, colsText, rowsText, seed, background, layers, sliders } = state;
+  const { gridKind, colsText, rowsText, seed, background, layers, sliders, equations } = state;
   return useMemo(
-    () => ({ gridKind, colsText, rowsText, seed, background, layers, sliders }),
-    [gridKind, colsText, rowsText, seed, background, layers, sliders]
+    () => ({ gridKind, colsText, rowsText, seed, background, layers, sliders, equations }),
+    [gridKind, colsText, rowsText, seed, background, layers, sliders, equations]
   );
 }
 
@@ -31,12 +31,13 @@ const shallowEqual = (a: object, b: object) => {
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === (b as typeof a)[k]);
 };
 
-/** Whether two inputs draw the same picture: everything but the layer names (names are content, not image). */
+/** Whether two inputs draw the same picture: everything but the layer names (names are content, not image; equation names and formulas are image). */
 function sameImage(a: FrameInput, b: FrameInput): boolean {
   return (
     a.gridKind === b.gridKind && a.colsText === b.colsText && a.rowsText === b.rowsText && a.seed === b.seed &&
     shallowEqual(a.background, b.background) &&
     a.sliders.length === b.sliders.length && a.sliders.every((x, i) => x === b.sliders[i] || shallowEqual(x, b.sliders[i])) &&
+    a.equations.length === b.equations.length && a.equations.every((x, i) => x === b.equations[i] || (x.name === b.equations[i].name && x.formula === b.equations[i].formula)) &&
     a.layers.length === b.layers.length &&
     a.layers.every((l, i) => {
       const m = b.layers[i];

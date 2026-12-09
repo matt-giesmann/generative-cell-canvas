@@ -1,4 +1,4 @@
-import { DEFAULT_BACKGROUND, PRESET_LIMITS, SHIPPED_PRESETS, type Background, type Preset, type SceneSpec } from "@gcc/core";
+import { checkEquationName, DEFAULT_BACKGROUND, PipelineError, PRESET_LIMITS, renameVariable, SHIPPED_PRESETS, type Background, type Preset, type SceneSpec } from "@gcc/core";
 import type { Edit } from "@gcc/bridge";
 import { MAX_DIM, MIN_DIM } from "../evaluate";
 import { applyEdits } from "./agentEdits";
@@ -22,6 +22,13 @@ export interface SliderState {
   step: number;
 }
 
+/** A named shared formula: evaluated once per cell, readable by every formula as a variable. */
+export interface EquationState {
+  id: number;
+  name: string;
+  formula: string;
+}
+
 /** Who made the latest content change: the user's own edit, an agent push, a preset or imported scene, or an agent undo. */
 export type ChangeSource = "user" | "agent" | "load" | "undo";
 
@@ -36,10 +43,11 @@ export interface EditorState {
   /** Index of the layer shown in the editor (0 when there are no layers). */
   selected: number;
   sliders: SliderState[];
+  equations: EquationState[];
   nextId: number;
   /** Bumped by every loadScene/loadPreset, so views holding a local draft of the scene can start over. */
   loadCount: number;
-  /** Bumped by every action that changes any of the 7 image-deciding fields (see CONTENT). Lets an agent detect that the user edited. */
+  /** Bumped by every action that changes any of the 8 image-deciding fields (see CONTENT). Lets an agent detect that the user edited. */
   revision: number;
   /** One level of undo for what an agent pushed; null when there is nothing to undo. */
   agentUndo: AgentUndo | null;
@@ -49,11 +57,11 @@ export interface EditorState {
   lastSource: ChangeSource;
 }
 
-/** The fields that decide the image (the same seven as the frame input). */
-const CONTENT = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders"] as const;
+/** The fields that decide the image (the same eight as the frame input). */
+const CONTENT = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders", "equations"] as const;
 export type Content = Pick<EditorState, (typeof CONTENT)[number]>;
 const pickContent = (s: EditorState): Content => ({
-  gridKind: s.gridKind, colsText: s.colsText, rowsText: s.rowsText, seed: s.seed, background: s.background, layers: s.layers, sliders: s.sliders,
+  gridKind: s.gridKind, colsText: s.colsText, rowsText: s.rowsText, seed: s.seed, background: s.background, layers: s.layers, sliders: s.sliders, equations: s.equations,
 });
 const contentChanged = (a: EditorState, b: EditorState) => CONTENT.some((k) => a[k] !== b[k]);
 
@@ -73,6 +81,8 @@ export interface SceneLoad {
   rows?: number;
   background: Background;
   layers: { shape: string; name?: string; formulas?: Record<string, string> }[];
+  /** The scene's equations; absent means none (equations belong to the scene, unlike sliders). */
+  equations?: { name: string; formula: string }[];
 }
 
 /** The editor-state fields a preset sets, without ids (the reducer assigns those). */
@@ -84,6 +94,7 @@ export interface PresetLoad {
   background: Background;
   layers: { shape: string; name?: string; formulas: Record<string, string> }[];
   sliders: Omit<SliderState, "id">[];
+  equations: Omit<EquationState, "id">[];
 }
 
 /** Map a preset onto the editor's vocabulary, copying everything. */
@@ -97,6 +108,7 @@ export function presetToLoad(preset: Preset): PresetLoad {
     background: { ...preset.background },
     layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...l.formulas } })),
     sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
+    equations: (preset.equations ?? []).map((e) => ({ name: e.name, formula: e.formula })),
   };
 }
 
@@ -116,6 +128,10 @@ export type Action =
   | { type: "addSlider" }
   | { type: "updateSlider"; id: number; patch: Partial<Omit<SliderState, "id">> }
   | { type: "removeSlider"; id: number }
+  | { type: "addEquation" }
+  | { type: "updateEquation"; id: number; patch: Partial<Omit<EquationState, "id">> }
+  | { type: "removeEquation"; id: number }
+  | { type: "renameEquation"; id: number; name: string }
   | { type: "loadScene"; scene: SceneLoad }
   | { type: "loadPreset"; preset: Preset }
   | { type: "applyAgentPreset"; requestId: string; preset: Preset; baseRevision?: number }
@@ -140,6 +156,7 @@ export function initialState(preset: Preset = SHIPPED_PRESETS[0]): EditorState {
       layers: [],
       selected: 0,
       sliders: [],
+      equations: [],
       nextId: 1,
       loadCount: 0,
       revision: 0,
@@ -295,9 +312,51 @@ export function step(state: EditorState, action: StepAction): EditorState {
       return { ...state, sliders: state.sliders.map((s) => (s.id === action.id ? applySliderPatch(s, action.patch) : s)) };
     case "removeSlider":
       return { ...state, sliders: state.sliders.filter((s) => s.id !== action.id) };
+    case "addEquation": {
+      if (state.equations.length >= PRESET_LIMITS.equations) return state;
+      const used = new Set([...state.equations.map((e) => e.name), ...state.sliders.map((x) => x.name)]);
+      let n = 1;
+      while (used.has(`eq${n}`) || !isValidEquationName(`eq${n}`)) n++;
+      return { ...state, equations: [...state.equations, { id: state.nextId, name: `eq${n}`, formula: "" }], nextId: state.nextId + 1 };
+    }
+    case "updateEquation": {
+      const current = state.equations.find((e) => e.id === action.id);
+      if (!current) return state;
+      const name = action.patch.name ?? current.name;
+      const formula = action.patch.formula ?? current.formula;
+      if (name === current.name && formula === current.formula) return state;
+      return { ...state, equations: state.equations.map((e) => (e === current ? { ...e, name, formula } : e)) };
+    }
+    case "removeEquation":
+      return state.equations.some((e) => e.id === action.id) ? { ...state, equations: state.equations.filter((e) => e.id !== action.id) } : state;
+    case "renameEquation": {
+      if (validateEquationName(state, action.id, action.name) !== null) return state;
+      const current = state.equations.find((e) => e.id === action.id)!;
+      if (current.name === action.name) return state;
+      const from = current.name;
+      const to = action.name;
+      const rewrite = (text: string) => (from.trim() === "" ? text : renameVariable(text, from, to));
+      return {
+        ...state,
+        equations: state.equations.map((e) => {
+          const formula = rewrite(e.formula);
+          return e === current ? { ...e, name: to, formula } : formula === e.formula ? e : { ...e, formula };
+        }),
+        layers: state.layers.map((l) => {
+          let changed = false;
+          const formulas: Record<string, string> = {};
+          for (const [prop, text] of Object.entries(l.formulas)) {
+            formulas[prop] = rewrite(text);
+            if (formulas[prop] !== text) changed = true;
+          }
+          return changed ? { ...l, formulas } : l;
+        }),
+      };
+    }
     case "loadScene": {
       const s = action.scene;
       const layers = layersFrom(s, state.nextId);
+      const equations: EquationState[] = (s.equations ?? []).map((e, i) => ({ id: state.nextId + layers.length + i, name: e.name, formula: e.formula }));
       return {
         ...state,
         gridKind: s.gridKind ?? state.gridKind,
@@ -306,7 +365,8 @@ export function step(state: EditorState, action: StepAction): EditorState {
         background: { ...s.background },
         layers,
         selected: 0,
-        nextId: state.nextId + layers.length,
+        equations,
+        nextId: state.nextId + layers.length + equations.length,
         loadCount: state.loadCount + 1,
       };
     }
@@ -314,6 +374,7 @@ export function step(state: EditorState, action: StepAction): EditorState {
       const p = presetToLoad(action.preset);
       const layers: LayerState[] = p.layers.map((l, i) => ({ id: state.nextId + i, shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: l.formulas }));
       const sliders: SliderState[] = p.sliders.map((s, i) => ({ id: state.nextId + layers.length + i, ...s }));
+      const equations: EquationState[] = p.equations.map((e, i) => ({ id: state.nextId + layers.length + sliders.length + i, ...e }));
       return {
         ...state,
         gridKind: p.gridKind,
@@ -324,7 +385,8 @@ export function step(state: EditorState, action: StepAction): EditorState {
         layers,
         selected: 0,
         sliders,
-        nextId: state.nextId + layers.length + sliders.length,
+        equations,
+        nextId: state.nextId + layers.length + sliders.length + equations.length,
         loadCount: state.loadCount + 1,
       };
     }
@@ -349,8 +411,38 @@ function updateLayer(state: EditorState, index: number, change: (l: LayerState) 
   return { ...state, layers: state.layers.map((l, i) => (i === index ? change(l) : l)) };
 }
 
-/** The scene as core's SceneSpec: blank formulas are omitted, everything is copied. */
-export function toSceneSpec(state: Pick<EditorState, "background" | "layers">): SceneSpec {
+function isValidEquationName(name: string): boolean {
+  try {
+    checkEquationName(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why `name` cannot be the name of equation `id` (core's name rules, then uniqueness among the other equations and the
+ * sliders), or null when it can, including when it is the equation's current name. Shown by the Equations panel.
+ */
+export function validateEquationName(state: Pick<EditorState, "equations" | "sliders">, id: number, name: string): string | null {
+  const current = state.equations.find((e) => e.id === id);
+  if (!current) return "There is no such equation";
+  if (name === current.name) return null;
+  if (name === "") return "The name cannot be empty";
+  try {
+    checkEquationName(name);
+  } catch (err) {
+    if (err instanceof PipelineError) return err.message;
+    throw err;
+  }
+  if (state.equations.some((e) => e.id !== id && e.name === name)) return `Another equation is already named '${name}'`;
+  if (state.sliders.some((x) => x.name === name)) return `A slider is already named '${name}'`;
+  return null;
+}
+
+/** The scene as core's SceneSpec: blank formulas are omitted, everything is copied. Equations with a blank name or formula are skipped; an empty list is left out. */
+export function toSceneSpec(state: Pick<EditorState, "background" | "layers"> & { equations?: EquationState[] }): SceneSpec {
+  const equations = (state.equations ?? []).filter((e) => e.name.trim() !== "" && e.formula.trim() !== "").map((e) => ({ name: e.name, formula: e.formula }));
   return {
     background: { ...state.background },
     layers: state.layers.map((l) => ({
@@ -358,6 +450,7 @@ export function toSceneSpec(state: Pick<EditorState, "background" | "layers">): 
       ...(l.name !== undefined && l.name.trim() !== "" ? { name: l.name.trim() } : {}),
       formulas: Object.fromEntries(Object.entries(l.formulas).filter(([, text]) => text.trim() !== "")),
     })),
+    ...(equations.length > 0 ? { equations } : {}),
   };
 }
 
@@ -382,7 +475,7 @@ export function parseSceneJson(text: string): ParseResult {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     return { ok: false, error: "Scene must be an object with a 'layers' array" };
   }
-  const obj = data as { background?: unknown; layers?: unknown };
+  const obj = data as { background?: unknown; layers?: unknown; equations?: unknown };
   if (!Array.isArray(obj.layers)) return { ok: false, error: "Scene must have a 'layers' array" };
 
   let background: Background = { ...DEFAULT_BACKGROUND };
@@ -416,5 +509,18 @@ export function parseSceneJson(text: string): ParseResult {
     }
     layers.push({ shape: layer.shape, ...(layer.name !== undefined ? { name: layer.name } : {}), formulas });
   }
-  return { ok: true, scene: { background, layers } };
+
+  let equations: { name: string; formula: string }[] | undefined;
+  if (obj.equations !== undefined) {
+    if (!Array.isArray(obj.equations)) return { ok: false, error: "Scene 'equations' must be a list of { name, formula }" };
+    equations = [];
+    for (let i = 0; i < obj.equations.length; i++) {
+      const eq = obj.equations[i] as { name?: unknown; formula?: unknown } | null;
+      if (eq === null || typeof eq !== "object" || Array.isArray(eq)) return { ok: false, error: `Equation ${i + 1} must be an object` };
+      if (typeof eq.name !== "string") return { ok: false, error: `Equation ${i + 1}: name must be text` };
+      if (typeof eq.formula !== "string") return { ok: false, error: `Equation ${i + 1}: formula must be text` };
+      equations.push({ name: eq.name, formula: eq.formula });
+    }
+  }
+  return { ok: true, scene: { background, layers, ...(equations ? { equations } : {}) } };
 }

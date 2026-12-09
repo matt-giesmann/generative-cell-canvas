@@ -4,7 +4,7 @@ import type { SliderState } from "./editorState";
 
 /**
  * The working scene as a validated preset. The grid size is the clamped value that is on screen; blank formulas
- * and blank slider names are dropped, and a later duplicate slider wins, exactly as evaluation treats them, so
+ * blank slider names and equations with a blank name or formula are dropped, and a later duplicate slider wins, exactly as evaluation treats them, so
  * the saved image equals the shown image. Ends with `parsePreset`, so anything returned as ok is storable and
  * exportable; a state that cannot be a valid preset comes back as readable errors.
  */
@@ -16,6 +16,7 @@ export function toPreset(state: FrameInput, name?: string): ParsePresetResult {
   }
   const byName = new Map<string, SliderState>();
   for (const s of state.sliders) if (s.name.trim() !== "") byName.set(s.name, s);
+  const equations = state.equations.filter((e) => e.name.trim() !== "" && e.formula.trim() !== "").map((e) => ({ name: e.name, formula: e.formula }));
   return parsePreset({
     version: PRESET_VERSION,
     ...(name !== undefined ? { name } : {}),
@@ -28,5 +29,6 @@ export function toPreset(state: FrameInput, name?: string): ParsePresetResult {
       formulas: Object.fromEntries(Object.entries(l.formulas).filter(([, text]) => text.trim() !== "")),
     })),
     sliders: [...byName.values()].map(({ name: n, value, min, max, step }) => ({ name: n, value, min, max, step })),
+    ...(equations.length > 0 ? { equations } : {}),
   });
 }

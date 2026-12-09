@@ -60,3 +60,24 @@ describe("layer names and the frame", () => {
     expect(result.current.layers[0].name).toBe("Eyes");
   });
 });
+
+describe("equations and the frame", () => {
+  it("the frame input carries the equations", () => {
+    const s = reducer(initialState(), { type: "addEquation" });
+    const { result } = renderHook(() => useFrameInput(s));
+    expect(result.current.equations).toBe(s.equations);
+  });
+
+  it("an equation edit recomputes the picture (unlike a layer name)", () => {
+    let a = reducer(initialState(), { type: "addEquation" });
+    a = reducer(a, { type: "updateEquation", id: a.equations[0].id, patch: { name: "n", formula: "0.5" } });
+    a = reducer(a, { type: "setFormula", index: 0, property: "size", text: "n" });
+    const { result, rerender } = renderHook(({ s }) => useFrameState(s), { initialProps: { s: a } });
+    const first = result.current.result;
+    rerender({ s: reducer(a, { type: "updateEquation", id: a.equations[0].id, patch: { formula: "0.7" } }) });
+    expect(result.current.result).not.toBe(first);
+    const second = result.current.result;
+    rerender({ s: reducer(a, { type: "updateEquation", id: a.equations[0].id, patch: { formula: "0.7" } }) });
+    expect(result.current.result).toBe(second);
+  });
+});
