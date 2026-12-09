@@ -308,6 +308,13 @@ describe("batches", () => {
     expect(r.applied).toBe(3);
     expect(r.warnings).toEqual(["The edits changed nothing: the scene already had these values."]);
   });
+  it("clearing a property the layer does not have changes nothing", () => {
+    const s = scene();
+    const prop = ["size", "hue", "rotation", "opacity", "saturation", "lightness"].find((p) => !(p in s.layers[0].formulas)) ?? "__none__";
+    if (prop === "__none__") return;
+    const r = ok(s, [{ op: "setFormula", layer: 0, property: prop, formula: "" }]);
+    expect(r.state).toBe(s);
+  });
   it("does not mutate its input", () => {
     const s = scene();
     const frozen = JSON.stringify(s);

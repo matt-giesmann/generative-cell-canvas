@@ -52,7 +52,6 @@ The agent can read, photograph, replace and edit the scene in the browser tab th
 | `live_get_state` | none | The tab's preset JSON (exactly what Export JSON would write), `revision`, the first formula error (0-based layer index, property, character range), cell counts, `paused`, `undoAvailable`. |
 | `live_screenshot` | `width` (16 to 1600, default 800); `transparent` | PNG of what the tab would export, as an image block. Refused with the formula message while the scene has a formula error. |
 | `live_set_preset` | `preset` or `shipped`; `baseRevision` | Replaces the whole scene, like Import JSON (but the Presets name field is left alone). With `baseRevision` it is refused (`stale_revision`) if the user changed anything since. |
-
 | `live_apply_edits` | `edits` (1 to 100 operations); `baseRevision` | Applies a typed list of edit operations as ONE atomic batch (see below). |
 
 Flow: call `live_connect_link`, show the link to the user; they open it (or paste it into the Agent link box) and press **Connect** in the Agent panel; then the other four tools work. Without a connected tab they answer with an instruction to call `live_connect_link`.
