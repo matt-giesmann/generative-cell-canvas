@@ -87,6 +87,91 @@ describe("setShape", () => {
   });
 });
 
+describe("addLayer with a name", () => {
+  it("stores the trimmed name on the new layer", () => {
+    const s = scene();
+    const r = ok(s, [{ op: "addLayer", shape: "circle", name: "  Eyes " }]);
+    expect(r.state.layers[3]).toEqual({ id: s.nextId, shape: "circle", name: "Eyes", formulas: {} });
+  });
+  it("a blank name leaves the layer unnamed", () => {
+    expect(ok(scene(), [{ op: "addLayer", name: "   " }]).state.layers[3]).not.toHaveProperty("name");
+  });
+  it("refuses a name over the limit", () => {
+    const long = "x".repeat(PRESET_LIMITS.layerNameLength + 1);
+    expect(fails(scene(), [{ op: "addLayer", name: long }])).toEqual([
+      { index: 0, message: `the layer name is longer than ${PRESET_LIMITS.layerNameLength} characters` },
+    ]);
+  });
+  it("the name reaches the preset", () => {
+    const r = ok(scene(), [{ op: "addLayer", name: "Eyes" }]);
+    const p = toPreset(r.state);
+    expect(p.ok && p.preset.layers[3].name).toBe("Eyes");
+  });
+});
+
+describe("setLayerName", () => {
+  it("sets, trims and reaches the preset; the selection does not move", () => {
+    const s = scene();
+    const r = ok(s, [{ op: "setLayerName", layer: 1, name: "  Eyes  " }]);
+    expect(r.state.layers[1].name).toBe("Eyes");
+    expect(r.state.selected).toBe(1);
+    const p = toPreset(r.state);
+    expect(p.ok && p.preset.layers.map((l) => l.name)).toEqual([undefined, "Eyes", undefined]);
+  });
+  it("accepts a name of exactly the limit", () => {
+    const name = "x".repeat(PRESET_LIMITS.layerNameLength);
+    expect(ok(scene(), [{ op: "setLayerName", layer: 0, name }]).state.layers[0].name).toBe(name);
+  });
+  it('"" clears the name and the preset omits it', () => {
+    const named = ok(scene(), [{ op: "setLayerName", layer: 2, name: "Eyes" }]).state;
+    const r = ok(named, [{ op: "setLayerName", layer: 2, name: "" }]);
+    expect((r.state.layers[2].name ?? "").trim()).toBe("");
+    const p = toPreset(r.state);
+    expect(p.ok && p.preset.layers[2]).not.toHaveProperty("name");
+  });
+  it("refuses a name over the limit as a normal edit error (after trimming)", () => {
+    const long = "x".repeat(PRESET_LIMITS.layerNameLength + 1);
+    expect(fails(scene(), [{ op: "setLayerName", layer: 0, name: long }])).toEqual([
+      { index: 0, message: `the layer name is longer than ${PRESET_LIMITS.layerNameLength} characters` },
+    ]);
+    expect(ok(scene(), [{ op: "setLayerName", layer: 0, name: ` ${"x".repeat(PRESET_LIMITS.layerNameLength)} ` }]).state.layers[0].name).toHaveLength(PRESET_LIMITS.layerNameLength);
+  });
+  it("validates the layer index like the other ops", () => {
+    expect(fails(scene(), [{ op: "setLayerName", layer: 3, name: "a" }])[0].message).toBe("layer 3 does not exist; the scene has 3 layers (0 to 2)");
+  });
+  it("is atomic: a later failure discards the rename", () => {
+    const errors = fails(scene(), [{ op: "setLayerName", layer: 0, name: "Eyes" }, { op: "setLayerName", layer: 9, name: "x" }]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].index).toBe(1);
+  });
+  it("a following op addresses the renamed layer by index as before", () => {
+    const r = ok(scene(), [{ op: "setLayerName", layer: 0, name: "A" }, { op: "moveLayer", layer: 0, to: 2 }]);
+    expect(r.state.layers.map((l) => l.name)).toEqual([undefined, undefined, "A"]);
+  });
+  it("the same name changes nothing (state returned as is, with the warning)", () => {
+    const named = ok(scene(), [{ op: "setLayerName", layer: 0, name: "Eyes" }]).state;
+    const r = ok(named, [{ op: "setLayerName", layer: 0, name: "Eyes" }]);
+    expect(r.state).toBe(named);
+    expect(r.warnings).toEqual(["The edits changed nothing: the scene already had these values."]);
+  });
+  it("clearing an unnamed layer, or the same name with other spacing, changes nothing", () => {
+    const s = scene();
+    expect(ok(s, [{ op: "setLayerName", layer: 0, name: "" }]).state).toBe(s);
+    expect(ok(s, [{ op: "setLayerName", layer: 0, name: "   " }]).state).toBe(s);
+    const named = ok(s, [{ op: "setLayerName", layer: 0, name: "Eyes" }]).state;
+    expect(ok(named, [{ op: "setLayerName", layer: 0, name: " Eyes " }]).state).toBe(named);
+  });
+  it("a rename that is part of a bigger batch is a change (sameLayers compares names)", () => {
+    const named = ok(scene(), [{ op: "setLayerName", layer: 0, name: "Eyes" }]).state;
+    const r = ok(named, [{ op: "setLayerName", layer: 0, name: "Nose" }]);
+    expect(r.state).not.toBe(named);
+    expect(r.warnings).toEqual([]);
+    // rename and back in one batch ends where it began
+    const back = ok(named, [{ op: "setLayerName", layer: 0, name: "Nose" }, { op: "setLayerName", layer: 0, name: "Eyes" }]);
+    expect(back.state).toBe(named);
+  });
+});
+
 describe("addLayer", () => {
   it("appends and does not move the selected layer tab", () => {
     const s = scene();

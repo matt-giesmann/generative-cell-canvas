@@ -11,7 +11,7 @@ import { BRIDGE_LIMITS as L } from "./limits";
  */
 
 export const EDIT_OPS = [
-  "setFormula", "setShape", "addLayer", "removeLayer", "moveLayer",
+  "setFormula", "setShape", "setLayerName", "addLayer", "removeLayer", "moveLayer",
   "addSlider", "setSlider", "removeSlider", "setGrid", "setSeed", "setBackground",
 ] as const;
 export type EditOp = (typeof EDIT_OPS)[number];
@@ -20,6 +20,7 @@ const NAME_MAX = 64;
 const layerIndex = z.number().int().min(0);
 const name = z.string().min(1).max(NAME_MAX);
 const text = z.string().max(PRESET_LIMITS.formulaLength, `is too long (the limit is ${PRESET_LIMITS.formulaLength} characters)`);
+const layerName = z.string().max(PRESET_LIMITS.layerNameLength, `is too long (the limit is ${PRESET_LIMITS.layerNameLength} characters)`);
 const side = z.number().int().min(1, "must be at least 1").max(L.maxGridSide, `must be at most ${L.maxGridSide}`);
 const formulaMap = z
   .record(z.string().min(1).max(NAME_MAX), text)
@@ -35,11 +36,17 @@ export const setFormulaSchema = z.strictObject({
   formula: text.describe('Formula text; "" clears the property to its default'),
 });
 export const setShapeSchema = z.strictObject({ op: z.literal("setShape"), layer: layerIndex, shape: name });
+export const setLayerNameSchema = z.strictObject({
+  op: z.literal("setLayerName"),
+  layer: layerIndex,
+  name: layerName.describe('Layer name shown in the app and saved in the preset; "" clears it'),
+});
 export const addLayerSchema = z.strictObject({
   op: z.literal("addLayer"),
   shape: name.optional(),
   formulas: formulaMap.optional(),
   at: layerIndex.optional(),
+  name: layerName.optional().describe("Optional layer name"),
 });
 export const removeLayerSchema = z.strictObject({ op: z.literal("removeLayer"), layer: layerIndex });
 export const moveLayerSchema = z.strictObject({ op: z.literal("moveLayer"), layer: layerIndex, to: layerIndex });
@@ -87,7 +94,7 @@ export const setBackgroundSchema = z
 export const editSchema = z.discriminatedUnion(
   "op",
   [
-    setFormulaSchema, setShapeSchema, addLayerSchema, removeLayerSchema, moveLayerSchema, addSliderSchema,
+    setFormulaSchema, setShapeSchema, setLayerNameSchema, addLayerSchema, removeLayerSchema, moveLayerSchema, addSliderSchema,
     setSliderSchema, removeSliderSchema, setGridSchema, setSeedSchema, setBackgroundSchema,
   ],
   { error: (issue) => `unknown or missing "op" (${JSON.stringify(issue.input === undefined ? null : (issue.input as { op?: unknown })?.op ?? null)}); the valid ops are ${EDIT_OPS.join(", ")}` },

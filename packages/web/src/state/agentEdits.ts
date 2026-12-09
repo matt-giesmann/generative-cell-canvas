@@ -44,6 +44,12 @@ function checkShape(name: string): void {
 function checkFormula(text: string): void {
   if (text.length > PRESET_LIMITS.formulaLength) refuse(`the formula is longer than ${PRESET_LIMITS.formulaLength} characters`);
 }
+/** The name as stored: trimmed. Over the limit is refused (the UI's field caps it; the agent gets told). */
+function checkedLayerName(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length > PRESET_LIMITS.layerNameLength) refuse(`the layer name is longer than ${PRESET_LIMITS.layerNameLength} characters`);
+  return trimmed;
+}
 function checkSide(label: "cols" | "rows", n: number): void {
   const max = BRIDGE_LIMITS.maxGridSide;
   if (!Number.isInteger(n) || n < 1 || n > max) refuse(`${label} must be a whole number from 1 to ${max} (the editor draws at most ${max} x ${max}), not ${n}`);
@@ -90,6 +96,9 @@ function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): E
       checkLayer(s, edit.layer);
       checkShape(edit.shape);
       return step(s, { type: "setShape", index: edit.layer, shape: edit.shape });
+    case "setLayerName":
+      checkLayer(s, edit.layer);
+      return step(s, { type: "setLayerName", index: edit.layer, name: checkedLayerName(edit.name) });
     case "addLayer": {
       if (s.layers.length >= PRESET_LIMITS.layers) {
         refuse(`the scene already has the most layers allowed (at most ${PRESET_LIMITS.layers} layers)`);
@@ -104,8 +113,9 @@ function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): E
         checkFormula(text);
         formulas[property] = text;
       }
+      const layerName = checkedLayerName(edit.name ?? "");
       const layers = [...s.layers];
-      layers.splice(at, 0, { id: s.nextId, shape, formulas });
+      layers.splice(at, 0, { id: s.nextId, shape, ...(layerName !== "" ? { name: layerName } : {}), formulas });
       // The user's tab stays on the same layer; it only shifts when the new layer goes in front of it.
       const selected = s.layers.length > 0 && at <= s.selected ? s.selected + 1 : s.selected;
       return { ...s, layers, selected, nextId: s.nextId + 1 };

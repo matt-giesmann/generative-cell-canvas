@@ -26,6 +26,36 @@ export function useFrameInput(state: EditorState): FrameInput {
   );
 }
 
+const shallowEqual = (a: object, b: object) => {
+  const ka = Object.keys(a) as (keyof typeof a)[];
+  return ka.length === Object.keys(b).length && ka.every((k) => a[k] === (b as typeof a)[k]);
+};
+
+/** Whether two inputs draw the same picture: everything but the layer names (names are content, not image). */
+function sameImage(a: FrameInput, b: FrameInput): boolean {
+  return (
+    a.gridKind === b.gridKind && a.colsText === b.colsText && a.rowsText === b.rowsText && a.seed === b.seed &&
+    shallowEqual(a.background, b.background) &&
+    a.sliders.length === b.sliders.length && a.sliders.every((x, i) => x === b.sliders[i] || shallowEqual(x, b.sliders[i])) &&
+    a.layers.length === b.layers.length &&
+    a.layers.every((l, i) => {
+      const m = b.layers[i];
+      return l === m || (l.id === m.id && l.shape === m.shape && shallowEqual(l.formulas, m.formulas));
+    })
+  );
+}
+
+/**
+ * The frame input as far as the picture is concerned: keeps the identity of the previous one when only a layer
+ * name changed, so renaming a layer does not recompute the canvas. (The input handed to export and the agent
+ * still has the names; this one only keys the computation.)
+ */
+function useImageInput(input: FrameInput): FrameInput {
+  const [stable, setStable] = useState(input);
+  if (stable !== input && !sameImage(stable, input)) setStable(input);
+  return sameImage(stable, input) ? stable : input;
+}
+
 /** Cells in the grid the input describes; 0 when the size text is invalid (that is a cheap error). */
 function cellCount(input: FrameInput): number {
   const cols = parseDim(input.colsText);
@@ -41,7 +71,7 @@ function cellCount(input: FrameInput): number {
  * `targetWidth` is the picture width to compute at; a change recomputes at once (the caller debounces it).
  */
 export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_WAIT_MS, targetWidth: number = SIZE): { result: FrameResult; pending: boolean } {
-  const input = useFrameInput(state);
+  const input = useImageInput(useFrameInput(state));
   const cells = useMemo(() => cellCount(input), [input]);
   const immediate = delayMs <= 0 || cells <= IMMEDIATE_CELLS;
 

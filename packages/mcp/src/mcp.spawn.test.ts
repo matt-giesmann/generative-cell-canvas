@@ -17,8 +17,8 @@ const blocks = (r: { content?: unknown }) => (r.content ?? []) as Block[];
 const textOf = (r: { content?: unknown }) => blocks(r).filter((b) => b.type === "text").map((b) => b.text).join("\n");
 const asObject = (p: ReturnType<typeof makePreset>) => JSON.parse(serializePreset(p)) as Record<string, unknown>;
 
-/** What tools/list may cost in total (5c-1 measured 19,905 bytes with eleven tools; with live_apply_edits it is 25,180: the operation schemas are 3.6 KB of that). */
-const TOOLS_LIST_BUDGET_BYTES = 25_500;
+/** What tools/list may cost in total (5c-1 measured 19,905 bytes with eleven tools; with live_apply_edits it is 25,180: the operation schemas are 3.6 KB of that; setLayerName and addLayer's name brought it to 25,601). */
+const TOOLS_LIST_BUDGET_BYTES = 26_000;
 
 let running: Connected | undefined;
 let temp: string | undefined;
@@ -148,6 +148,11 @@ describe("tools over stdio", () => {
     expect(json).toContain(`"maximum":${BRIDGE_LIMITS.maxSeed}`);
     expect(json).toContain(`"minimum":${BRIDGE_LIMITS.minSeed}`);
     for (const op of EDIT_OPS) expect(tool.description, op).toContain(op);
+    expect(EDIT_OPS).toHaveLength(12);
+    expect(tool.description).toContain(`Ops: ${EDIT_OPS.join(", ")} (`);
+    expect(tool.description).toContain("setLayerName");
+    expect(json).toContain('"const":"setLayerName"');
+    expect(json).toContain(`"maxLength":${PRESET_LIMITS.layerNameLength}`);
     for (const n of [BRIDGE_LIMITS.maxEditsPerBatch, BRIDGE_LIMITS.maxGridSide, PRESET_LIMITS.layers, PRESET_LIMITS.sliders, PRESET_LIMITS.formulaLength]) {
       expect(tool.description, String(n)).toContain(String(n));
     }

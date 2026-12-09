@@ -22,6 +22,17 @@ describe("summarizeEdits", () => {
     ).toBe("4 edits: add slider k, slider k, remove slider j, grid");
   });
 
+  it("says what a rename did, layers 1-based", () => {
+    expect(summarizeEdits([{ op: "setLayerName", layer: 1, name: "Eyes" }])).toBe("1 edit: renamed layer 2 to Eyes");
+    expect(summarizeEdits([{ op: "setLayerName", layer: 1, name: "" }])).toBe("1 edit: cleared the name of layer 2");
+    expect(summarizeEdits([{ op: "setLayerName", layer: 1, name: "  " }])).toBe("1 edit: cleared the name of layer 2");
+    expect(summarizeEdits([{ op: "setLayerName", layer: 0, name: " Eyes " }, { op: "addLayer", name: "x" }])).toBe("2 edits: renamed layer 1 to Eyes, add layer");
+  });
+
+  it("shortens a long layer name like other names", () => {
+    expect(summarizeEdits([{ op: "setLayerName", layer: 0, name: "n".repeat(40) }])).toBe(`1 edit: renamed layer 1 to ${"n".repeat(17)}...`);
+  });
+
   it("lists a repeated target once but still counts every edit", () => {
     expect(summarizeEdits([f(0, "size"), f(0, "size"), { op: "setSeed", seed: 1 }, { op: "setSeed", seed: 2 }])).toBe("4 edits: layer 1 size, seed");
   });

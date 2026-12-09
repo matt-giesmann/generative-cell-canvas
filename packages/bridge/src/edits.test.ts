@@ -7,7 +7,8 @@ import { applyEditsResultSchema, METHODS, MUTATING, PARAMS, RESULTS } from "./pr
 const valid: Record<string, unknown> = {
   setFormula: { op: "setFormula", layer: 0, property: "size", formula: "0.4 + 0.3 * sin(x)" },
   setShape: { op: "setShape", layer: 1, shape: "circle" },
-  addLayer: { op: "addLayer", shape: "circle", formulas: { size: "0.5" }, at: 0 },
+  setLayerName: { op: "setLayerName", layer: 1, name: "Eyes" },
+  addLayer: { op: "addLayer", shape: "circle", formulas: { size: "0.5" }, at: 0, name: "Eyes" },
   removeLayer: { op: "removeLayer", layer: 2 },
   moveLayer: { op: "moveLayer", layer: 0, to: 3 },
   addSlider: { op: "addSlider", name: "k1", value: 0.5, min: 0, max: 1, step: 0.01 },
@@ -25,7 +26,7 @@ const messageOf = (value: unknown): string => {
 };
 
 describe("edit operations", () => {
-  it("lists exactly the plan's eleven operations", () => {
+  it("lists exactly the twelve operations", () => {
     expect([...EDIT_OPS]).toEqual(Object.keys(valid));
   });
 
@@ -43,7 +44,7 @@ describe("edit operations", () => {
 
   it.each([
     ["setFormula", "layer"], ["setFormula", "property"], ["setFormula", "formula"],
-    ["setShape", "layer"], ["setShape", "shape"],
+    ["setShape", "layer"], ["setShape", "shape"], ["setLayerName", "layer"], ["setLayerName", "name"],
     ["removeLayer", "layer"], ["moveLayer", "layer"], ["moveLayer", "to"],
     ["addSlider", "name"], ["setSlider", "name"], ["removeSlider", "name"], ["setSeed", "seed"],
   ])("%s without %s fails", (op, field) => {
@@ -63,6 +64,26 @@ describe("edit operations", () => {
     // not an object, or no op at all
     expect(editSchema.safeParse("setSeed").success).toBe(false);
     expect(messageOf({ seed: 1 })).toContain("setSeed");
+  });
+
+  it("setLayerName accepts an empty name (clears) and one of exactly the limit, and rejects a longer one", () => {
+    const parse = (name: string) => editSchema.safeParse({ op: "setLayerName", layer: 0, name });
+    expect(parse("").success).toBe(true);
+    expect(parse("x".repeat(PRESET_LIMITS.layerNameLength)).success).toBe(true);
+    expect(parse("x".repeat(PRESET_LIMITS.layerNameLength + 1)).success).toBe(false);
+    expect(messageOf({ op: "setLayerName", layer: 0, name: "x".repeat(PRESET_LIMITS.layerNameLength + 1) })).toContain(`the limit is ${PRESET_LIMITS.layerNameLength} characters`);
+    expect(editSchema.safeParse({ op: "setLayerName", layer: 0, name: 5 }).success).toBe(false);
+  });
+
+  it("setLayerName needs a whole layer index from 0", () => {
+    for (const layer of [-1, 1.5, "0", null]) expect(editSchema.safeParse({ op: "setLayerName", layer, name: "a" }).success).toBe(false);
+  });
+
+  it("addLayer takes an optional name with the same limit", () => {
+    expect(editSchema.safeParse({ op: "addLayer", name: "Eyes" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "addLayer", name: "" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "addLayer", name: "x".repeat(PRESET_LIMITS.layerNameLength + 1) }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addLayer", name: 3 }).success).toBe(false);
   });
 
   it("layer indices must be whole numbers from 0", () => {

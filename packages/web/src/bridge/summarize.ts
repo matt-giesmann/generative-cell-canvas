@@ -11,6 +11,8 @@ function target(e: Edit): string {
       return `layer ${e.layer + 1} ${short(e.property)}`;
     case "setShape":
       return `layer ${e.layer + 1} shape`;
+    case "setLayerName":
+      return e.name.trim() === "" ? `cleared the name of layer ${e.layer + 1}` : `renamed layer ${e.layer + 1} to ${short(e.name.trim())}`;
     case "addLayer":
       return "add layer";
     case "removeLayer":

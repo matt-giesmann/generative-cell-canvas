@@ -436,6 +436,22 @@ describe("apply_edits", () => {
     expect(r.warnings.join(" ")).toMatch(/changed nothing/);
   });
 
+  it("applies setLayerName and a named addLayer, and get_state shows the names", async () => {
+    const h = harness();
+    const r = (await h.handler("apply_edits", { edits: [{ op: "setLayerName", layer: 0, name: "Base" }, { op: "addLayer", name: "Eyes" }] })) as { applied: number };
+    expect(r.applied).toBe(2);
+    expect(h.state.layers[0].name).toBe("Base");
+    expect(h.state.layers[h.state.layers.length - 1].name).toBe("Eyes");
+    const st = (await h.handler("get_state", {})) as { preset: { layers: { name?: string }[] } };
+    expect(st.preset.layers[0].name).toBe("Base");
+    expect(st.preset.layers[st.preset.layers.length - 1].name).toBe("Eyes");
+  });
+
+  it("refuses a too long layer name with a normal edit error", async () => {
+    const f = await failure(harness().handler("apply_edits", { edits: [{ op: "setLayerName", layer: 0, name: "x".repeat(41) }] }));
+    expect(f.code).toBe("invalid_edit");
+  });
+
   it("does not move the selected layer tab", async () => {
     const h = harness();
     const selected = h.state.selected;
