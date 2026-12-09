@@ -310,8 +310,8 @@ describe("batches", () => {
   });
   it("clearing a property the layer does not have changes nothing", () => {
     const s = scene();
-    const prop = ["size", "hue", "rotation", "opacity", "saturation", "lightness"].find((p) => !(p in s.layers[0].formulas)) ?? "__none__";
-    if (prop === "__none__") return;
+    const prop = ["strokeAlign", "strokeWidth", "strokeHue", "sides", "visible", "rotation"].find((p) => !(p in s.layers[0].formulas)) ?? "__none__";
+    expect(prop).not.toBe("__none__");
     const r = ok(s, [{ op: "setFormula", layer: 0, property: prop, formula: "" }]);
     expect(r.state).toBe(s);
   });
