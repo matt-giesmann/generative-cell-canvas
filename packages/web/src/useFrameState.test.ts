@@ -178,4 +178,13 @@ describe("useFrameState", () => {
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("computes at the target width and recomputes at once when it changes", () => {
+    const a = initialState();
+    const { result, rerender } = renderHook(({ w }) => useFrameState(a, DELAY, MAX_WAIT_MS, w), { initialProps: { w: 600 } });
+    expect(result.current.result.ok && result.current.result.frame.width).toBe(600);
+    rerender({ w: 1000 });
+    expect(result.current.result.ok && result.current.result.frame.width).toBe(1000);
+    expect(result.current.pending).toBe(false);
+  });
 });

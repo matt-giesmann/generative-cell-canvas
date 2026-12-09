@@ -54,7 +54,6 @@ describe("nothing connects by itself", () => {
 
   it("with no link at all: no socket, Connect disabled", () => {
     mount();
-    openTab("Setup");
     expect(FakeSocket.instances).toHaveLength(0);
     expect((screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -117,7 +116,6 @@ describe("nothing connects by itself", () => {
 
   it("a link made by buildLink works pasted into a page that was opened without one", async () => {
     const ctx = mount();
-    openTab("Setup");
     await ctx.user.click(screen.getByLabelText("Link from the agent"));
     await ctx.user.paste(buildLink("http://localhost:5173", PORT, TOKEN));
     expect(FakeSocket.instances).toHaveLength(0);
@@ -232,7 +230,6 @@ describe("an agent at work", () => {
     const socket = await connect(ctx);
     openTab("Gen config");
     const before = { seed: seed(), tabs: tabs() };
-    openTab("Setup");
     await ctx.user.click(screen.getByRole("button", { name: "Pause" }));
     expect(screen.getByText("Agent connected (paused)")).toBeTruthy();
     send(socket, "r1", "set_preset", { preset: preset(3) });
@@ -241,7 +238,6 @@ describe("an agent at work", () => {
     expect(seed()).toBe(before.seed);
     openTab("Gen config");
     expect(tabs()).toEqual(before.tabs);
-    openTab("Setup");
     send(socket, "r2", "get_state", {});
     await waitFor(() => expect(responses(socket)).toHaveLength(2));
     expect(responses(socket)[1]).toMatchObject({ ok: true, result: { paused: true } });

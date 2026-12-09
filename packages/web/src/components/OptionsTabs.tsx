@@ -10,10 +10,13 @@ export function OptionsTabs({
   tabs,
   selected,
   onSelect,
+  before,
 }: {
   tabs: OptionsTab[];
   selected: string;
   onSelect: (id: string) => void;
+  /** Always-visible content pinned above the tab strip (it stays put while the panels scroll). */
+  before?: ReactNode;
 }) {
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const go = (to: number) => {
@@ -31,7 +34,9 @@ export function OptionsTabs({
   };
   return (
     <div className="flex flex-col gap-3">
-      <div role="tablist" aria-label="Options" className="sticky top-0 z-10 flex gap-1 bg-neutral-950 pb-2">
+      <div className="sticky top-0 z-10 flex flex-col gap-2 bg-neutral-950 pb-2">
+      {before}
+      <div role="tablist" aria-label="Options" className="flex gap-1">
         {tabs.map((tab, i) => (
           <button
             key={tab.id}
@@ -51,6 +56,7 @@ export function OptionsTabs({
             {tab.label}
           </button>
         ))}
+      </div>
       </div>
       {tabs.map((tab) => (
         <div

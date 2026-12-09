@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { computeFrame, parseDim, type FrameInput, type FrameResult } from "./evaluate";
+import { computeFrame, SIZE, parseDim, type FrameInput, type FrameResult } from "./evaluate";
 import type { EditorState } from "./state/editorState";
 
 /** Trailing wait before a large grid is recomputed after an edit. */
@@ -38,8 +38,9 @@ function cellCount(input: FrameInput): number {
  * With a delay, edits to a grid above IMMEDIATE_CELLS wait until `delayMs` after the last change; meanwhile
  * `result` stays the result for the last computed input (the previous frame, or the previous error) and
  * `pending` is true. While edits keep arriving, a result is still computed at least every `maxWaitMs`.
+ * `targetWidth` is the picture width to compute at; a change recomputes at once (the caller debounces it).
  */
-export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_WAIT_MS): { result: FrameResult; pending: boolean } {
+export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_WAIT_MS, targetWidth: number = SIZE): { result: FrameResult; pending: boolean } {
   const input = useFrameInput(state);
   const cells = useMemo(() => cellCount(input), [input]);
   const immediate = delayMs <= 0 || cells <= IMMEDIATE_CELLS;
@@ -68,7 +69,7 @@ export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_W
     return () => clearTimeout(id);
   }, [input, immediate, shown, delayMs, maxWaitMs]);
 
-  const result = useMemo(() => computeFrame(effective), [effective]);
+  const result = useMemo(() => computeFrame(effective, targetWidth), [effective, targetWidth]);
   return { result, pending: effective !== input };
 }
 

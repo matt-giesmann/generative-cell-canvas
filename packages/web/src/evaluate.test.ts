@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeFrame, parseDim, canvasSize, MAX_CANVAS_HEIGHT, SIZE } from "./evaluate";
+import { computeFrame, parseDim, canvasSize, MAX_CANVAS_HEIGHT, MAX_PREVIEW_WIDTH, MIN_PREVIEW_WIDTH, SIZE } from "./evaluate";
 import { initialState, reducer, type EditorState } from "./state/editorState";
 
 const base = (): EditorState => initialState();
@@ -45,7 +45,33 @@ describe("canvasSize", () => {
   });
 });
 
+describe("canvasSize with a target width", () => {
+  it("uses the target width instead of SIZE", () => {
+    expect(canvasSize({ width: 20, height: 10 }, 1000)).toEqual({ width: 1000, height: 500, capped: false });
+    expect(canvasSize({ width: 20, height: 10 }, SIZE)).toEqual(canvasSize({ width: 20, height: 10 }));
+  });
+  it("clamps the target to 200..2000", () => {
+    expect(MIN_PREVIEW_WIDTH).toBe(200);
+    expect(MAX_PREVIEW_WIDTH).toBe(2000);
+    expect(canvasSize({ width: 10, height: 10 }, 50).width).toBe(200);
+    expect(canvasSize({ width: 10, height: 10 }, 9000).width).toBe(2000);
+  });
+  it("still caps the height and narrows the width", () => {
+    expect(canvasSize({ width: 1, height: 100 }, 2000)).toEqual({ width: 40, height: MAX_CANVAS_HEIGHT, capped: true });
+  });
+});
+
 describe("computeFrame", () => {
+  it("computes at the target width when one is given, and at SIZE otherwise", () => {
+    const r = computeFrame(base(), 1000);
+    const d = computeFrame(base());
+    expect(r.ok && r.frame.width).toBe(1000);
+    expect(d.ok && d.frame.width).toBe(SIZE);
+  });
+  it("keeps the height-cap warning with a target width", () => {
+    const r = computeFrame({ ...base(), colsText: "1", rowsText: "100" }, 2000);
+    expect(r.ok && r.frame.warnings.join()).toMatch(/canvas height limited to 4000/);
+  });
   it("shows a single warning for 200.5 columns", () => {
     const r = computeFrame({ ...base(), colsText: "200.5" });
     expect(r.ok && r.frame.warnings).toEqual(["columns limited to 100"]);

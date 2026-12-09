@@ -102,33 +102,35 @@ describe("options tabs", () => {
     expect((screen.getByLabelText("Scene JSON") as HTMLTextAreaElement).value).toBe('{ "my": "draft');
   });
 
-  it("puts the Agent link panel in Setup when the agent is enabled", () => {
+  it("keeps the Agent link panel out of Setup, in the top strip when the agent is enabled", () => {
     render(<App agentEnabled />);
-    expect(heading("Agent link")).toBeNull();
     openTab("Setup");
+    expect(within(screen.getByRole("tabpanel", { name: "Setup" })).queryByRole("heading", { name: "Agent link" })).toBeNull();
     expect(heading("Agent link")).toBeTruthy();
   });
 
   it("leaves the Agent link panel out when the agent is disabled", () => {
     render(<App agentEnabled={false} />);
+    expect(heading("Agent link")).toBeNull();
     openTab("Setup");
     expect(heading("Agent link")).toBeNull();
   });
 
-  it("opens Setup when a link arrives in the address bar of the open page", () => {
+  it("shows a link that arrives in the address bar of the open page in the strip and leaves the tab alone", () => {
     render(<App agentEnabled />);
     expect(selectedTab()).toBe("Gen config");
     act(() => {
       window.history.pushState(null, "", "/#bridge=4321&token=tok_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
-    expect(selectedTab()).toBe("Setup");
+    expect(selectedTab()).toBe("Gen config");
     expect(heading("Agent link")).toBeTruthy();
   });
 
-  it("opens Setup at load when the page was opened with a link", () => {
+  it("leaves the tab alone when the page was opened with a link", () => {
     window.history.replaceState(null, "", "/#bridge=4321&token=tok_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
     render(<App agentEnabled />);
-    expect(selectedTab()).toBe("Setup");
+    expect(selectedTab()).toBe("Gen config");
+    expect(heading("Agent link")).toBeTruthy();
   });
 });

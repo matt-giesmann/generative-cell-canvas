@@ -11,6 +11,9 @@ export const SIZE = 600;
 export const MIN_DIM = 1;
 export const MAX_DIM = 100;
 export const MAX_CANVAS_HEIGHT = 4000;
+/** Bounds for a requested picture width (sharp preview). */
+export const MIN_PREVIEW_WIDTH = 200;
+export const MAX_PREVIEW_WIDTH = 2000;
 
 export interface Frame {
   grid: Grid;
@@ -36,13 +39,14 @@ export function parseDim(raw: string): { value: number; clamped: boolean; rounde
   return { value, clamped: value !== n, rounded: value === n && n !== Number(raw) };
 }
 
-/** Canvas bitmap size for a grid: SIZE wide with the grid's aspect, shrunk if the height would exceed the cap. */
-export function canvasSize(grid: Pick<Grid, "width" | "height">): { width: number; height: number; capped: boolean } {
-  const scale = Math.min(SIZE / grid.width, MAX_CANVAS_HEIGHT / grid.height);
+/** Canvas bitmap size for a grid: `targetWidth` (default SIZE, clamped to 200..2000) wide with the grid's aspect, shrunk if the height would exceed the cap. */
+export function canvasSize(grid: Pick<Grid, "width" | "height">, targetWidth: number = SIZE): { width: number; height: number; capped: boolean } {
+  const wide = Math.min(MAX_PREVIEW_WIDTH, Math.max(MIN_PREVIEW_WIDTH, targetWidth));
+  const scale = Math.min(wide / grid.width, MAX_CANVAS_HEIGHT / grid.height);
   return {
     width: Math.max(1, Math.round(grid.width * scale)),
     height: Math.max(1, Math.round(grid.height * scale)),
-    capped: scale < SIZE / grid.width,
+    capped: scale < wide / grid.width,
   };
 }
 
@@ -70,7 +74,7 @@ export function describeError(err: unknown): { error: string; layerIndex?: numbe
 }
 
 /** Evaluate the whole editor state. Never throws: errors come back as `{ ok: false }`. */
-export function computeFrame(state: FrameInput): FrameResult {
+export function computeFrame(state: FrameInput, targetWidth: number = SIZE): FrameResult {
   const cols = parseDim(state.colsText);
   const rows = parseDim(state.rowsText);
   if (!cols || !rows) {
@@ -92,7 +96,7 @@ export function computeFrame(state: FrameInput): FrameResult {
       onNonFinite: (layer, property, count, total) =>
         warnings.push(`layer ${layer + 1} ${property}: ${count} of ${total} cells were not finite numbers; the default is used there`),
     });
-    const size = canvasSize(grid);
+    const size = canvasSize(grid, targetWidth);
     if (size.capped) warnings.push(`canvas height limited to ${MAX_CANVAS_HEIGHT} px; width reduced to ${size.width} px`);
     return { ok: true, frame: { grid, scene, width: size.width, height: size.height, warnings } };
   } catch (err) {
