@@ -44,7 +44,7 @@ pnpm dev
 
 Open http://localhost:5173. The app starts with a preset.
 
-The options pane on the right has three tabs (switch with the mouse, or Left/Right/Home/End on the focused tab strip).
+The options pane on the right has four tabs (switch with the mouse, or Left/Right/Home/End on the focused tab strip).
 The tab strip stays in view while the panel below it scrolls; every panel keeps its state when you switch tabs, and the
 status bar under the picture shows formula errors on every tab.
 
@@ -66,6 +66,13 @@ status bar under the picture shows formula errors on every tab.
 **Export**
 - **Export image**: PNG at a chosen size (transparent background optional) or SVG (large grids are refused for SVG).
 - **Export JSON** / import give you the preset as a file.
+
+**Log**
+- A list of what changed in the scene, newest first: the time, who made the change (You, Agent, Preset or import,
+  Undo), a one-line summary and, when you expand it, each field's before and after. A run of edits to the scene is one
+  entry once it has been still for a second, so typing a formula gives one entry, not one per key. If the settled
+  formulas do not compile, the entry shows the error. **Clear** empties the list. The log lives in the page only: a
+  reload clears it, and it keeps at most 200 entries.
 
 **Render bar** (above the picture, left pane):
 - **Preview** sets how the picture is drawn: **Fit** (default) stretches the 600 px render to the pane, **Sharp**

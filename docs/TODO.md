@@ -73,3 +73,11 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   self-intersecting polygons (fill rule); limits on vertex count for evaluation and SVG size; preset schema and
   version bump with `migratePreset`, and the same surfaces as the other new shapes (SVG export, CLI, MCP, live-link edit
   operations for adding and moving points).
+
+## Ideas (change log)
+
+- [ ] **Persist the change log across reloads.** The Log tab is in memory only. Keep it in the browser (with the draft
+  autosave, bounded size, cleared with Clear) so a reload does not lose the history.
+- [ ] **Revert or jump back to an earlier state from the log.** Each entry knows only the diff; going back needs either
+  stored scene snapshots or replaying inverse diffs, and a decision on how a revert is itself logged (new entry,
+  source "undo").

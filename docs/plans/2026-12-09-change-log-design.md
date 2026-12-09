@@ -51,3 +51,31 @@ Pixel diffs, revert from the log, export of the log, persistence across reloads,
 Unit tests for `diffContent` (each field kind, add, remove, move, replace, no-op), the reducer's `lastSource`, the
 hook with fake timers (debounce, flush on agent edit, cap, no-op skipped, error annotation), component tests for the
 Log tab, an App test (edit a formula, advance 1 s, entry appears under the Log tab), and a real-browser check.
+
+## As built
+
+Built as designed; the Log tab, `diffContent`, the reducer's `lastSource` and `useChangeLog` match the sections above.
+
+- **Deviations.** None in behaviour. `App` takes a `logSettleMs` prop (default 1000 ms) so tests can shorten the settle
+  time. An entry's time is the moment it was recorded: for a settled user edit that is about a second after the last
+  keystroke, and for a user edit flushed by an agent edit, preset load or undo it is the flush time (the same instant
+  as the entry that forced it, less than a second after the edit).
+- **Tests.** Web suite: 722 tests (677 before this work); core 325, bridge 86, node 64, cli 76, mcp 268 (3 skipped).
+  Root `pnpm test` and `pnpm typecheck` green.
+- **Real-browser check (Chromium via Playwright, Vite dev server, 1400 px and 480 px wide).**
+  - Typing `0.7 + 0.1 * u` into a formula key by key gave exactly one entry, You, `Layer 1 · fillSat: 0.6 → 0.7 + 0.1 * u`.
+  - Three slider moves in one burst gave one entry, `Slider k1: 1 → 0.5`. Add layer, move layer earlier, change shape
+    (`polygon → circle`) and remove layer each gave one entry (`Layer 3 added`, `Layers reordered`,
+    `Layer 2 · shape: polygon → circle`, `Layer 2 removed`).
+  - Loading "Honeycomb (flat-top hex grid)" from Presets gave a "Preset or import" entry, `Scene replaced and 7 more`,
+    with no error text.
+  - An invalid formula (`0.5 +* bogus(`) gave an entry with the compile error under it; fixing it gave an entry
+    without one. Typing a second invalid formula and loading a preset within the settle time gave two entries: the
+    flushed user entry with its own error, and the preset entry with no error (no stale error carried over).
+  - Clear emptied the list and disabled the button; entries survived switching between all four tabs; a reload gave an
+    empty log.
+  - The Log tab wraps long before/after text in a narrow pane. At 480 px wide the tab strip itself overflows (the Log
+    tab is reached by scrolling the strip sideways); that is the existing tab strip, not the Log panel.
+  - Minor: for an entry with a single change the summary and the expanded details show the same line.
+  - Not verified: a real agent edit or undo (covered by the App test through the fake socket only), a pending user edit
+    with the Log tab hidden for a long session, a devicePixelRatio other than 1.
