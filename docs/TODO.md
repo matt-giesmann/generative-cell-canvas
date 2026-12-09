@@ -19,6 +19,9 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 - [ ] **Outcome flag instead of warning-text match.** The web hook decides "the batch changed nothing" by matching the
   reducer's warning text; add a boolean to the agent outcome and use it.
 
+- [ ] **Undo of a deleted saved preset no longer clears after a JSON import** (Export JSON moved out of
+  PresetsPanel into the Export tab, so the import no longer tells PresetsPanel to drop its undo).
+
 ## After MVP 1
 
 - [ ] **Reference equations (shared, named formulas).** Several fields often need the same value, for example one noise
@@ -41,10 +44,10 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
     guide), and the live-link edit operations (add, change and remove a definition) all need to understand it.
   - **Performance.** Check how it interacts with the known ~300 ms recompute at 100 x 100 (the Web Worker follow-up).
 
-- [ ] **Reorganise the options pane into tabs.** Proposed tabs: Setup (grid, background, seed, sliders, presets),
+- [x] **Reorganise the options pane into tabs.** DONE (Setup / Gen config / Export; see the design doc "As built"). Proposed tabs: Setup (grid, background, seed, sliders, presets),
   Gen config (layers and formulas), Export (export/import). Needs a brainstorm: which panels go where, whether the
   layer tabs nest inside "Gen config", and keeping the status/error display visible on every tab.
-- [ ] **Show the agent options only when enabled.** The Agent panel and badge (live link) should be hidden unless
+- [x] **Show the agent options only when enabled.** DONE (`VITE_ENABLE_AGENT`; on in dev, off in production unless `=1`). The Agent panel and badge (live link) should be hidden unless
   switched on (build-time or runtime config, off by default for a public deployment), so a publicly hosted copy does
   not offer a link to a local MCP server. Decide the switch (env var at build time vs a URL/config flag) and make sure
   the bridge client code cannot run when it is off (no connect from a hash link either).

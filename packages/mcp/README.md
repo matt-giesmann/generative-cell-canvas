@@ -86,6 +86,8 @@ Rules:
 
 **Security.** The listener binds to `127.0.0.1` only, starts on the first `live_connect_link`, serves no HTTP content, checks Host, Origin (exact allow-list; no Origin or `null` is refused) and a per-run random token (sent in the first WebSocket message, compared in constant time, a failed hello closes that socket, and no wrong token from anyone ever locks the real tab out: waiting sockets are capped by closing the oldest one), and has size and rate limits. The token is in the link, so the agent and the chat transcript see it; mitigations are that it is per run, `renew` replaces it, and it only works on this computer from an allowed page origin. A tab never connects anywhere but `127.0.0.1`. No token, link or preset is logged. The bridge has no method that reads or writes files, saved presets or storage.
 
+**Web build flag.** The Agent link panel, badge and link handling exist only when the web app is built with the agent enabled: `pnpm dev` has it on, a production build (`pnpm --filter @gcc/web build`) needs `VITE_ENABLE_AGENT=1` for the live link to work (without it the page ignores `#bridge=...` links and never connects).
+
 Limits: Rendering runs in the tab, so a hidden or busy tab can answer slowly (timeouts 10 to 30 s); the dev server is the only thing that serves the web app today.
 
 ## Configuration

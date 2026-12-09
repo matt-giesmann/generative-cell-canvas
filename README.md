@@ -44,6 +44,17 @@ pnpm dev
 
 Open http://localhost:5173. The app starts with a preset.
 
+The options pane on the right has three tabs (switch with the mouse, or Left/Right/Home/End on the focused tab strip).
+The tab strip stays in view while the panel below it scrolls; every panel keeps its state when you switch tabs, and the
+status bar under the picture shows formula errors on every tab.
+
+**Setup**
+- **Agent link** (only when the agent is enabled, see below): paste the link from an agent and press Connect.
+- **Presets**: Save and Load keep presets in your browser; pick a shipped preset to start from a working example.
+- **Grid** and **Background**: grid kind (square or hex), columns and rows, seed, background colour.
+- **Scene**: the scene as JSON.
+
+**Gen config**
 - **Layers** (tabs above the editor): each layer has a shape (polygon or circle) and a formula per property. Add,
   remove and reorder layers; later layers draw on top.
 - **Formulas**: type an expression such as `0.8 + 0.2 * sin(u * 6)`. The editor completes names and underlines errors.
@@ -51,10 +62,21 @@ Open http://localhost:5173. The app starts with a preset.
   (angle), plus `q`, `s` on hex grids. Functions include `sin`, `cos`, `abs`, `floor`, `mod`, `noise(a, b)`,
   `mix(a, b, k)`, `clamp` and `smoothstep`. `pnpm gcc list functions` (after building the CLI) prints the full list.
 - **Sliders**: add named sliders (name, value, min, max, step) and use the name in any formula.
-- **Scene**: grid kind (square or hex), columns and rows, seed, background colour, plus the scene as JSON.
-- **Presets**: Save and Load keep presets in your browser; pick a shipped preset to start from a working example.
-  **Export JSON** / import give you the preset as a file.
+
+**Export**
 - **Export image**: PNG at a chosen size (transparent background optional) or SVG (large grids are refused for SVG).
+- **Export JSON** / import give you the preset as a file.
+
+**Render bar** (above the picture, left pane):
+- **Preview** sets how the picture is drawn: **Fit** (default) stretches the 600 px render to the pane, **Sharp**
+  redraws at the pane's width (times the screen's pixel ratio) a moment after you stop resizing, **Fixed** keeps it
+  600 px wide. The choice is remembered in your browser.
+- The **agent badge** appears here while an agent is connected.
+
+**Agent flag.** The agent link (panel, badge, and the `#bridge=...` link handling) is on in `pnpm dev` and off in
+production builds. Build with `VITE_ENABLE_AGENT=1` to include it (`VITE_ENABLE_AGENT=0` turns it off in dev). When it
+is off, no connection to a local MCP server is ever made and a `#bridge=` link in the address is left alone.
+
 - Your work is autosaved in the browser as a draft.
 
 ## Use the CLI
