@@ -32,13 +32,13 @@ export function LayerRow({
   );
   return (
     <section className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {/* The count is its own visible text: a native select can only show the text of its selected option. */}
         <span className="shrink-0 text-sm tabular-nums text-neutral-300">{`${none ? 0 : selected + 1} / ${layers.length}`}</span>
         <select
           id={LAYER_SELECT_ID}
           aria-label="Layer"
-          className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm"
+          className="min-w-[5rem] flex-1 rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-sm"
           value={none ? "" : String(selected)}
           disabled={none}
           aria-describedby={selectedHasError ? "layer-error-note" : undefined}

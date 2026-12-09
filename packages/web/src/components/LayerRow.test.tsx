@@ -116,15 +116,20 @@ describe("LayerRow", () => {
     expect(screen.getByText("Layers are drawn in order; later layers are on top.")).toBeTruthy();
   });
 
-  it("puts the select, count and four buttons on one flex row that lets the select shrink", () => {
+  it("puts the select, count and four buttons on one flex row", () => {
     show(three());
     const row = layerSelect().parentElement!;
     expect(row.className).toMatch(/\bflex\b/);
-    expect(row.className).not.toMatch(/flex-wrap/);
-    expect(layerSelect().className).toMatch(/min-w-0/);
     expect(layerSelect().className).toMatch(/flex-1/);
     expect(within(row).getAllByRole("button")).toHaveLength(4);
     for (const b of within(row).getAllByRole("button")) expect(b.className).toMatch(/shrink-0/);
     expect(within(row).getByText("2 / 3")).toBeTruthy();
+  });
+
+  it("wraps the buttons under the select, instead of overflowing the pane, when the pane is very narrow", () => {
+    show(three());
+    const row = layerSelect().parentElement!;
+    expect(row.className).toMatch(/flex-wrap/);
+    expect(layerSelect().className).toMatch(/min-w-\[5rem\]/);
   });
 });
