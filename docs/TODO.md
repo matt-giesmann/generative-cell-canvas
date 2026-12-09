@@ -40,3 +40,33 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   - **Other surfaces.** CLI `validate` and `render`, `@gcc/node`, the MCP tools and descriptions (including the formula
     guide), and the live-link edit operations (add, change and remove a definition) all need to understand it.
   - **Performance.** Check how it interacts with the known ~300 ms recompute at 100 x 100 (the Web Worker follow-up).
+
+- [ ] **Reorganise the options pane into tabs.** Proposed tabs: Setup (grid, background, seed, sliders, presets),
+  Gen config (layers and formulas), Export (export/import). Needs a brainstorm: which panels go where, whether the
+  layer tabs nest inside "Gen config", and keeping the status/error display visible on every tab.
+- [ ] **Show the agent options only when enabled.** The Agent panel and badge (live link) should be hidden unless
+  switched on (build-time or runtime config, off by default for a public deployment), so a publicly hosted copy does
+  not offer a link to a local MCP server. Decide the switch (env var at build time vs a URL/config flag) and make sure
+  the bridge client code cannot run when it is off (no connect from a hash link either).
+
+## MVP 2
+
+- [ ] **More shapes, starting with an oval (ellipse).** Today the shape registry (`packages/core/src/registry/shapes.ts`)
+  has only `polygon` and `circle`. An oval needs an aspect/eccentricity property (width:height ratio, maybe tied to
+  `rotation`) so it is not just a stretched circle. Other candidates to weigh in the brainstorm: star (points and inner
+  radius), rounded rectangle (corner radius), ring/annulus, cross/plus, heart, leaf/petal, line/arc segment.
+  Things each shape touches: the registry entry and any new properties, Canvas 2D drawing and SVG export
+  (`render/geometry.ts`, `render/scene.ts`, `export/svgRisk.ts`), the formula property list and completion, the shape
+  picker, the preset schema (new shape names and properties; old presets must still load and the shipped-preset
+  fingerprint tests stay unchanged), the MCP tool descriptions and the live-link `setShape` operation, and the
+  CLI/`@gcc/node` rendering. Later, WebGL parity if WebGL lands.
+
+- [ ] **Arbitrary polygons (user-defined vertex lists).** Beyond the regular `polygon` (which only has `sides`), allow a
+  shape defined by its own points, e.g. a list of (x, y) vertices in cell-local coordinates. Questions for the
+  brainstorm: where the points live (preset-level named shape definitions that layers reference, or inline per layer);
+  whether vertices can be formulas (so they can vary per cell with `x`, `y`, `r`, noise) or are fixed numbers;
+  coordinate space and scaling (unit square or unit circle, scaled by `size`, rotated by `rotation`); a point editor
+  in the UI (click to add, drag to move) versus typing a list; import from SVG path or polygon points; concave and
+  self-intersecting polygons (fill rule); limits on vertex count for evaluation and SVG size; preset schema and
+  version bump with `migratePreset`, and the same surfaces as the other new shapes (SVG export, CLI, MCP, live-link edit
+  operations for adding and moving points).
