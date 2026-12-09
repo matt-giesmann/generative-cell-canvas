@@ -77,3 +77,33 @@ Core: schema, ordering, cycles, clashes, evaluation equals the inlined formula (
 equations against the same scene with the expressions pasted in), non-finite handling, `renameVariable` cases
 (`n`, `n2`, `1e5`, `f(n)`, `sin(n)`, `n*n`, spacing). Web: reducer, `toPreset`, Log diff, panel, rename commit/cancel/
 invalid, completion. Bridge/MCP: ops and pinned lists. Real-browser check of the whole flow.
+
+## As built
+
+Implemented as designed (plan tasks 1-6). Deviations and notes:
+
+- Names: an empty name, an invalid name (`1x`), a reserved name (`sin`), another equation's name and a slider's name each
+  show their own inline message on the row and change nothing.
+- The Used-in line lists properties in property order (`layer 1 fillHue, layer 1 size`) and other equations
+  (`equation eq1`); a cycle shows `Circular reference: a -> b -> a` on the row and
+  `equation b: Circular reference ... (chars 0-2)` in the status bar.
+- Equations are evaluated per layer pass (properties of one layer share the result), so an equation used in several layers
+  costs as much as pasting the expression into each layer. Follow-up in `docs/TODO.md`.
+- Removing a row while its name draft is open commits the draft first (blur), then removes: no stuck draft.
+- Loading a preset (shipped or saved) replaces the equations; presets without `equations` load unchanged.
+- Test counts at the end: core 369, bridge 105, node 67, cli 76, mcp 270 (+3 skipped), web 837.
+  The root `pnpm test` hit the known flaky `useAgentBridge` canUndo test once; the web package alone passed (837).
+
+Real-browser check (Chromium via Playwright, own dev server):
+
+- Add equation, `noise(u*4, v*4)` used in `size` and `fillHue`: canvas changes; Used-in lists both.
+- Rename by Enter and by blur rewrites both uses; the canvas data was identical before and after; the Log shows ONE entry
+  (`... and 2 more`). Escape cancels; `1x`, `sin`, a duplicate equation, a slider name and an empty name are refused.
+- Cycle error on the row and in the status bar; deleting a used equation gives `Unknown variable` on the uses.
+- Completion lists equations (`equation` detail), orange token colour and `eq1: equation` hover; popup fits at 480 px.
+- Export JSON, Scene JSON contain `equations`; pasted import restores them; a shipped preset clears them.
+- 100 x 100 grid, one noise equation in 3 properties vs the expression pasted in (Apply JSON to canvas change, rough,
+  includes frame wait): equation about 220-280 ms, pasted about 240-330 ms; no slower.
+- Bug found and fixed: at a 480 px window the Remove button of an equation row was clipped (name field would not
+  shrink); the name input now has `min-w-0 shrink`.
+- Not checked: cell-level performance profile; the narrow pane itself still scrolls horizontally (tab strip clipped), as before.

@@ -65,6 +65,15 @@ status bar under the picture shows formula errors on every tab.
   (angle), plus `q`, `s` on hex grids. Functions include `sin`, `cos`, `abs`, `floor`, `mod`, `noise(a, b)`,
   `mix(a, b, k)`, `clamp` and `smoothstep`. `pnpm gcc list functions` (after building the CLI) prints the full list.
 - **Sliders**: add named sliders (name, value, min, max, step) and use the name in any formula.
+- **Equations**: name a formula once and use the name in any layer formula or in other equations (up to 32). Add one in
+  the Equations panel (after Sliders), type its formula, for example `wave` = `noise(u * 4, v * 4)`, then write
+  `0.3 + 0.5 * wave` in a layer's `size` and `wave * 360` in its `fillHue`. The equation is computed once per cell
+  and layer pass, and each row shows where it is used (`Used in: layer 1 size, layer 1 fillHue`) or `Unused`. Names
+  follow the slider rules and must be unique across sliders and equations. Edit the name and press Enter (or leave
+  the field) to rename: every use in layer formulas and other equations is rewritten in one step; Escape cancels, and
+  an invalid or duplicate name shows a message and changes nothing. A circular reference is an error on the row and in
+  the status bar. Removing an equation that is still used makes its uses report an unknown variable. Equations are
+  saved in presets, Export JSON and Scene JSON; loading a preset replaces them.
 
 **Export**
 - **Export image**: PNG at a chosen size (transparent background optional) or SVG (large grids are refused for SVG).
