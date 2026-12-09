@@ -20,6 +20,9 @@ export interface SliderState {
   step: number;
 }
 
+/** Who made the latest content change: the user's own edit, an agent push, a preset or imported scene, or an agent undo. */
+export type ChangeSource = "user" | "agent" | "load" | "undo";
+
 export interface EditorState {
   gridKind: GridKindChoice;
   /** Raw text of the columns/rows inputs, so typing is never fought by validation. */
@@ -40,6 +43,8 @@ export interface EditorState {
   agentUndo: AgentUndo | null;
   /** The answer to the latest agent request, read by the bridge hook from the committed state. */
   agentOutcome: AgentOutcome | null;
+  /** The source of the latest content change (set where revision is bumped); "load" for the initial scene. */
+  lastSource: ChangeSource;
 }
 
 /** The fields that decide the image (the same seven as the frame input). */
@@ -137,6 +142,7 @@ export function initialState(preset: Preset = SHIPPED_PRESETS[0]): EditorState {
       revision: 0,
       agentUndo: null,
       agentOutcome: null,
+      lastSource: "load",
     },
     { type: "loadPreset", preset }
   );
@@ -146,7 +152,22 @@ export function initialState(preset: Preset = SHIPPED_PRESETS[0]): EditorState {
 export function reducer(state: EditorState, action: Action): EditorState {
   const stepped = reduceOne(state, action);
   if (!contentChanged(state, stepped)) return stepped;
-  return { ...stepped, revision: state.revision + 1 };
+  return { ...stepped, revision: state.revision + 1, lastSource: sourceOf(action) };
+}
+
+function sourceOf(action: Action): ChangeSource {
+  switch (action.type) {
+    case "applyAgentPreset":
+    case "applyAgentEdits":
+      return "agent";
+    case "undoAgent":
+      return "undo";
+    case "loadPreset":
+    case "loadScene":
+      return "load";
+    default:
+      return "user";
+  }
 }
 
 // A function, not a constant: evaluate.ts and this file import each other, so MAX_DIM may not exist yet when this module is first run.

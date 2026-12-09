@@ -653,3 +653,42 @@ describe("applyAgentEdits", () => {
     }
   });
 });
+
+describe("lastSource", () => {
+  it("starts as load", () => {
+    expect(start().lastSource).toBe("load");
+  });
+
+  it("is user for the editor's own actions that change the content", () => {
+    const s = start();
+    expect(reducer(s, { type: "setSeed", seed: 5 }).lastSource).toBe("user");
+    expect(reducer(s, { type: "setFormula", index: 0, property: "size", text: "0.4" }).lastSource).toBe("user");
+    expect(reducer(s, { type: "addLayer" }).lastSource).toBe("user");
+    expect(reducer(withSlider(), { type: "setGridKind", kind: "hex-flat" }).lastSource).toBe("user");
+  });
+
+  it("is load for loadPreset and loadScene", () => {
+    const user = reducer(start(), { type: "setSeed", seed: 5 });
+    expect(reducer(user, { type: "loadPreset", preset: SHIPPED_PRESETS[1] }).lastSource).toBe("load");
+    expect(reducer(user, { type: "loadScene", scene: { background: { hue: 1, saturation: 2, lightness: 3 }, layers: [{ shape: "polygon" }] } }).lastSource).toBe("load");
+  });
+
+  it("is agent for applyAgentPreset and applyAgentEdits, and undo for undoAgent", () => {
+    const s0 = start();
+    const edited = reducer(s0, { type: "applyAgentEdits", requestId: "a", edits: [{ op: "setSeed", seed: 77 }] });
+    expect(edited.lastSource).toBe("agent");
+    expect(reducer(edited, { type: "undoAgent" }).lastSource).toBe("undo");
+    expect(reducer(start(), { type: "applyAgentPreset", requestId: "b", preset: SHIPPED_PRESETS[2] }).lastSource).toBe("agent");
+  });
+
+  it("is kept by a no-op, a selection, a stale agent request and a failed agent edit", () => {
+    const user = reducer(start(), { type: "setSeed", seed: 5 });
+    expect(reducer(user, { type: "setSeed", seed: 5 }).lastSource).toBe("user");
+    const agent = reducer(user, { type: "applyAgentEdits", requestId: "a", edits: [{ op: "setSeed", seed: 6 }] });
+    expect(reducer(agent, { type: "selectLayer", index: 1 }).lastSource).toBe("agent");
+    expect(reducer(agent, { type: "applyAgentEdits", requestId: "s", edits: [{ op: "setSeed", seed: 9 }], baseRevision: 0 }).lastSource).toBe("agent");
+    expect(reducer(agent, { type: "applyAgentEdits", requestId: "n", edits: [{ op: "setSeed", seed: 6 }] }).lastSource).toBe("agent");
+    expect(reducer(agent, { type: "undoAgent" }).lastSource).toBe("undo");
+    expect(reducer(user, { type: "undoAgent" }).lastSource).toBe("user"); // nothing to undo
+  });
+});
