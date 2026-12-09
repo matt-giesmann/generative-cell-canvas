@@ -1,6 +1,6 @@
 import { listProperties, listShapes, PRESET_LIMITS } from "@gcc/core";
 import { BRIDGE_LIMITS, type Edit } from "@gcc/bridge";
-import type { EditorState, EquationState, LayerState, SliderState, StepAction } from "./editorState";
+import { validateEquationName, type EditorState, type EquationState, type LayerState, type SliderState, type StepAction } from "./editorState";
 import { toPreset } from "./toPreset";
 
 /**
@@ -63,6 +63,17 @@ function checkSliderFields(name: string, f: { value: number; min: number; max: n
   if (!(f.min < f.max)) refuse(`slider '${name}': min (${f.min}) must be less than max (${f.max})`);
   if (!(f.step > 0)) refuse(`slider '${name}': step (${f.step}) must be greater than 0`);
   if (f.value < f.min || f.value > f.max) refuse(`slider '${name}': value (${f.value}) must be between min (${f.min}) and max (${f.max})`);
+}
+
+function findEquation(s: EditorState, name: string): EquationState {
+  const found = s.equations.find((x) => x.name === name);
+  if (!found) refuse(`no equation named '${name}'; ${s.equations.length ? `the equations are: ${s.equations.map((x) => x.name).join(", ")}` : "the scene has no equations"}`);
+  return found as EquationState;
+}
+/** The reasons come from the web's own rule (`validateEquationName`), so the agent and the panel never disagree. */
+function checkEquationName(s: EditorState, id: number, name: string): void {
+  const why = validateEquationName(s, id, name);
+  if (why !== null) refuse(why);
 }
 
 const sameLayers = (a: LayerState[], b: LayerState[]) =>
@@ -173,6 +184,29 @@ function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): E
     }
     case "removeSlider":
       return step(s, { type: "removeSlider", id: findSlider(s, edit.name).id });
+    case "addEquation": {
+      if (s.equations.length >= PRESET_LIMITS.equations) {
+        refuse(`the scene already has the most equations allowed (at most ${PRESET_LIMITS.equations} equations)`);
+      }
+      checkFormula(edit.formula);
+      // The name is checked as the panel would check a rename of a new, still unnamed equation.
+      checkEquationName({ ...s, equations: [...s.equations, { id: s.nextId, name: "", formula: "" }] }, s.nextId, edit.name);
+      const added = step(s, { type: "addEquation" });
+      return step(added, { type: "updateEquation", id: s.nextId, patch: { name: edit.name, formula: edit.formula } });
+    }
+    case "setEquation": {
+      const old = findEquation(s, edit.name);
+      if (edit.formula !== undefined) checkFormula(edit.formula);
+      let next = s;
+      if (edit.newName !== undefined) {
+        checkEquationName(s, old.id, edit.newName);
+        // The web's rename: it rewrites the uses in layer formulas and in the other equations.
+        next = step(next, { type: "renameEquation", id: old.id, name: edit.newName });
+      }
+      return edit.formula === undefined ? next : step(next, { type: "updateEquation", id: old.id, patch: { formula: edit.formula } });
+    }
+    case "removeEquation":
+      return step(s, { type: "removeEquation", id: findEquation(s, edit.name).id });
     case "setGrid": {
       let next = s;
       if (edit.kind !== undefined) next = step(next, { type: "setGridKind", kind: edit.kind });
@@ -208,6 +242,7 @@ export function applyEdits(state: EditorState, edits: readonly Edit[], step: Ste
   const warnings: string[] = [];
   let working = state;
   let lastSliderOp = -1;
+  let lastEquationOp = -1;
   for (let i = 0; i < edits.length; i++) {
     try {
       working = applyOne(working, edits[i], step, warnings);
@@ -216,11 +251,12 @@ export function applyEdits(state: EditorState, edits: readonly Edit[], step: Ste
       throw err;
     }
     if (edits[i].op.endsWith("Slider")) lastSliderOp = i;
+    if (edits[i].op.endsWith("Equation")) lastEquationOp = i;
   }
   // The net: whatever the pre-checks missed, the result must be a scene core accepts.
   const preset = toPreset(working);
   if (!preset.ok) {
-    return { ok: false, errors: preset.errors.map((message) => ({ index: /slider/i.test(message) ? lastSliderOp : -1, message })) };
+    return { ok: false, errors: preset.errors.map((message) => ({ index: /equation/i.test(message) ? lastEquationOp : /slider/i.test(message) ? lastSliderOp : -1, message })) };
   }
   if (sameContent(state, working)) {
     return { ok: true, state, warnings: [...warnings, "The edits changed nothing: the scene already had these values."], applied: edits.length };

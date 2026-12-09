@@ -7,12 +7,15 @@ export interface ReferenceArgs { topic?: ReferenceTopic }
 
 const num = (n: number | undefined) => (n === undefined ? "" : String(n));
 
+const EQUATIONS_NOTE =
+  "Equations: a preset may have an 'equations' list of { name, formula } (at most 32, names like slider names and not the same as a slider). An equation is evaluated once per cell and its name is then a variable in every layer formula and in other equations, in any order; a cycle is an error. Use one to share a value, for example { \"name\": \"n\", \"formula\": \"noise(u * 4, v * 4)\" } and then size = 0.2 + 0.6 * n.";
+
 function section(topic: Exclude<ReferenceTopic, "all">, ref: FormulaReference): string {
   switch (topic) {
     case "functions":
       return `Functions (arguments are numbers; there are no others):\n${ref.functions.map((f) => `- ${f.signature}: ${f.description}`).join("\n")}`;
     case "variables":
-      return `Variables:\n${ref.variables.map((v) => `- ${v.name}${v.hexOnly ? " (hex grids only; an error on a square grid)" : ""}: ${v.description}`).join("\n")}\n- plus the name of any slider in the preset`;
+      return `Variables:\n${ref.variables.map((v) => `- ${v.name}${v.hexOnly ? " (hex grids only; an error on a square grid)" : ""}: ${v.description}`).join("\n")}\n- plus the name of any slider in the preset, and of any equation\n\n${EQUATIONS_NOTE}`;
     case "constants":
       return `Constants:\n${ref.constants.map((c) => `- ${c.name} = ${c.value}: ${c.description}`).join("\n")}`;
     case "properties": {

@@ -25,6 +25,14 @@ function target(e: Edit): string {
       return `slider ${short(e.name)}`;
     case "removeSlider":
       return `remove slider ${short(e.name)}`;
+    case "addEquation":
+      return `added equation ${short(e.name)}`;
+    case "setEquation":
+      return e.newName !== undefined && e.newName !== e.name && e.formula === undefined
+        ? `renamed equation ${short(e.name)} to ${short(e.newName)}`
+        : `changed equation ${short(e.name)}`;
+    case "removeEquation":
+      return `removed equation ${short(e.name)}`;
     case "setGrid":
       return "grid";
     case "setSeed":

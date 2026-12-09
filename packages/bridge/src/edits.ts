@@ -5,14 +5,14 @@ import { BRIDGE_LIMITS as L } from "./limits";
 /**
  * The typed edit operations of `apply_edits` (Phase 5c-2). Schemas only: whether a layer index exists, a
  * property name is known or a slider range is valid depends on the scene and is decided in the web app, which
- * applies a batch atomically. `layer` is the 0-based index into `preset.layers`; sliders are addressed by name.
+ * applies a batch atomically. `layer` is the 0-based index into `preset.layers`; sliders and equations are addressed by name.
  *
  * This file must not import `protocol.ts` (which imports it).
  */
 
 export const EDIT_OPS = [
   "setFormula", "setShape", "setLayerName", "addLayer", "removeLayer", "moveLayer",
-  "addSlider", "setSlider", "removeSlider", "setGrid", "setSeed", "setBackground",
+  "addSlider", "setSlider", "removeSlider", "addEquation", "setEquation", "removeEquation", "setGrid", "setSeed", "setBackground",
 ] as const;
 export type EditOp = (typeof EDIT_OPS)[number];
 
@@ -70,6 +70,15 @@ export const setSliderSchema = z
   })
   .refine(needsOne(["newName", "value", "min", "max", "step"]), `${NOTHING} newName, value, min, max, step`);
 export const removeSliderSchema = z.strictObject({ op: z.literal("removeSlider"), name });
+export const addEquationSchema = z.strictObject({
+  op: z.literal("addEquation"),
+  name: name.describe("Equation name: a variable layer formulas and other equations can use"),
+  formula: text.describe("The equation's formula"),
+});
+export const setEquationSchema = z
+  .strictObject({ op: z.literal("setEquation"), name, newName: name.optional().describe("Rename; uses in formulas are rewritten"), formula: text.optional() })
+  .refine(needsOne(["newName", "formula"]), `${NOTHING} newName, formula`);
+export const removeEquationSchema = z.strictObject({ op: z.literal("removeEquation"), name });
 export const setGridSchema = z
   .strictObject({
     op: z.literal("setGrid"),
@@ -95,7 +104,7 @@ export const editSchema = z.discriminatedUnion(
   "op",
   [
     setFormulaSchema, setShapeSchema, setLayerNameSchema, addLayerSchema, removeLayerSchema, moveLayerSchema, addSliderSchema,
-    setSliderSchema, removeSliderSchema, setGridSchema, setSeedSchema, setBackgroundSchema,
+    setSliderSchema, removeSliderSchema, addEquationSchema, setEquationSchema, removeEquationSchema, setGridSchema, setSeedSchema, setBackgroundSchema,
   ],
   { error: (issue) => `unknown or missing "op" (${JSON.stringify(issue.input === undefined ? null : (issue.input as { op?: unknown })?.op ?? null)}); the valid ops are ${EDIT_OPS.join(", ")}` },
 );

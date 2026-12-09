@@ -24,7 +24,7 @@ A preset is given as `preset` (a JSON object or a string of JSON text) or `shipp
 | `validate_preset` | `preset` or `shipped` | `valid`, name, grid, layer and slider counts, `errors`, `warnings`. An invalid preset is a normal result with `valid: false`. |
 | `render_preset` | `preset` or `shipped`; `width` (1 to 1600, default 800); `transparent`; `seed` (whole number, this render only); `svg` | PNG as an image block, a text summary, and with `svg: true` the SVG markup as a third text block. |
 | `list_shipped_presets` | `include_json` | slug, name, grid, layers, sliders per shipped preset (with the full JSON on request: the best format example). |
-| `get_formula_reference` | `topic`: `functions`, `variables`, `constants`, `properties`, `shapes`, `all` (default) | The formula vocabulary, generated from the library. |
+| `get_formula_reference` | `topic`: `functions`, `variables`, `constants`, `properties`, `shapes`, `all` (default) | The formula vocabulary, generated from the library, with a note on equations. |
 | `save_preset` | `preset` or `shipped`; `fileName`; `overwrite` | Writes `<name>.gcc.json` in the preset folder and reports the full path. |
 | `list_saved_presets` | none | `*.json` and `*.gcc.json` files in the preset folder: file name, preset name, grid, layers, sliders, size. |
 | `load_preset` | `fileName` | The normalised preset JSON as text plus `structuredContent`. |
@@ -58,7 +58,7 @@ Flow: call `live_connect_link`, show the link to the user; they open it (or past
 
 ### live_apply_edits
 
-Twelve operations, each an object with an `op` field: `setGrid` (kind, cols, rows; each 1 to 100), `setSeed` (32-bit whole number), `setBackground` (hue, saturation, lightness; any subset), `addLayer` (shape, formulas, optional `at`, optional `name`), `removeLayer`, `moveLayer` (`layer`, `to`), `setShape`, `setLayerName` (`layer`, `name`; at most 40 characters, `""` clears it), `setFormula` (`layer`, `property`, `formula`), `addSlider` (name, value, min, max, step), `setSlider` (value, newName, range; any subset) and `removeSlider`. The exact fields and bounds are in the tool's input schema; layer numbers are 0-based.
+Fifteen operations, each an object with an `op` field: `setGrid` (kind, cols, rows; each 1 to 100), `setSeed` (32-bit whole number), `setBackground` (hue, saturation, lightness; any subset), `addLayer` (shape, formulas, optional `at`, optional `name`), `removeLayer`, `moveLayer` (`layer`, `to`), `setShape`, `setLayerName` (`layer`, `name`; at most 40 characters, `""` clears it), `setFormula` (`layer`, `property`, `formula`), `addSlider` (name, value, min, max, step), `setSlider` (value, newName, range; any subset), `removeSlider`, `addEquation` (`name`, `formula`), `setEquation` (`name`, then `newName` and/or `formula`) and `removeEquation`. Equations are named formulas shared by all layers (see below) and are addressed by name like sliders. The exact fields and bounds are in the tool's input schema; layer numbers are 0-based.
 
 ```json
 { "baseRevision": 3, "edits": [
@@ -67,16 +67,28 @@ Twelve operations, each an object with an `op` field: `setGrid` (kind, cols, row
   { "op": "setFormula", "layer": 0, "property": "size", "formula": "0.4 * k" } ] }
 ```
 
+An example with an equation: define `n` once, use it in two properties, then rename it. `setEquation` with `newName` rewrites the uses in layer formulas and other equations (exactly like renaming in the app); a `formula` given in the same operation is stored as written.
+
+```json
+{ "edits": [
+  { "op": "addEquation", "name": "n", "formula": "noise(u * 4, v * 4)" },
+  { "op": "setFormula", "layer": 0, "property": "size", "formula": "0.2 + 0.6 * n" },
+  { "op": "setFormula", "layer": 0, "property": "fillHue", "formula": "360 * n" },
+  { "op": "setEquation", "name": "n", "newName": "wave" } ] }
+```
+
+Equation names follow the slider rules and must differ from every slider and equation (at most 32 equations, 2,000 characters per formula); a bad name, a duplicate or the limit is refused with the operation's number. Removing an equation that is still used is allowed: the formulas that use it then report an unknown variable (applied, not refused, like any formula error).
+
 Rules:
 
 - **Atomic.** The whole batch is checked on a copy; if any operation fails, nothing is applied and the reply says which one: "Nothing was applied. Operation 3 of 3 (removeLayer): layer 7 does not exist; the scene has 3 layers (0 to 2)". A final check makes sure the resulting scene is a valid preset.
-- **Stricter than the UI.** The UI clamps out-of-range numbers; the agent is refused instead (a grid side of 101, a seed over 2,147,483,647, a slider value outside its range, a duplicate slider name, a formula over 2,000 characters, more than 32 layers, an unknown shape or property). Only an OMITTED slider value is moved into a new range, with a warning in the reply.
+- **Stricter than the UI.** The UI clamps out-of-range numbers; the agent is refused instead (a grid side of 101, a seed over 2,147,483,647, a slider value outside its range, a duplicate slider or equation name, a formula over 2,000 characters, more than 32 layers, an unknown shape or property). Only an OMITTED slider value is moved into a new range, with a warning in the reply.
 - **A formula error is applied, not refused.** The edits are kept, the reply is not an `isError`, and it carries a loud paragraph ("The scene now has a formula error: layer index 2 (layer 3 in the app), property size: ... The canvas still shows the last good picture; fix the formula with another edit."). `live_screenshot` then refuses until it is fixed. Formula text is never echoed back.
 - **Rate limit.** At most 10 changes per second across `live_apply_edits` and `live_set_preset`; the 11th within a second gets `rate_limited` with how long to wait. Every attempt that gets past the pause check counts, so a burst of 15 single edits applies 10 and refuses 5; send one batch instead.
 - **`baseRevision`.** The revision rises with every change, including the user's typing. With `baseRevision` the batch is refused ("Not applied: ... it is revision 4 now") if the scene moved on; without it the batch applies to whatever is there. Read it from `live_get_state` or from the last reply.
 - **Undo.** All agent changes since the user's last edit are one Undo step (the user's **Undo agent changes** button); it disappears once the user edits. A batch that changes nothing is reported ("The edits changed nothing") and does not replace the "Last change" line.
 - **Paused** or disconnected: refused with a message; nothing is queued.
-- `tools/list` is 25,180 bytes with all twelve tools (`live_apply_edits` is about 5.3 KB of it).
+- `tools/list` is about 26.9 KB with all twelve tools (`live_apply_edits` is about 6.6 KB of it); the test allows 27,000 bytes.
 
 **The link.** `<web url>#bridge=PORT&token=TOKEN`. A URL fragment is never sent to the web server. The page removes it from the address bar at once, keeps it in memory and connects only when the user presses Connect. The web address comes from `--web-url` / `GCC_WEB_URL` (default `http://localhost:5173`, the Vite dev server), never from a tool argument.
 

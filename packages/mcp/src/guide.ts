@@ -24,9 +24,10 @@ export function buildFormulaGuide(): string {
   const properties = describeProperties().map((p) => p.name).join(", ");
   return [
     "Formulas are math expressions evaluated once per cell, in a layer's 'formulas' object (property name to expression).",
-    `Variables: ${variables}, and the names of the preset's sliders. Constants: ${constants}.`,
+    `Variables: ${variables}, and the names of the preset's sliders and equations. Constants: ${constants}.`,
     `Functions: ${functions}. Arithmetic with + - * / and parentheses works.`,
     "There are NO comparison or logical operators (no <, >, ==, &&, ||, ?:) and no other functions: anything not listed is rejected. Build conditions from min, max, clamp, smoothstep, floor, mod and abs.",
+    "Equations: the preset's optional 'equations' list of { name, formula } defines shared values that layer formulas and other equations use by name (see get_formula_reference).",
     "A layer's 'mask' property shows the shape where its value is above 0.5; empty properties use their defaults.",
     `Properties: ${properties}. get_formula_reference gives the meaning, range and default of each.`,
     `Minimal valid preset: ${PRESET_SKELETON}`,

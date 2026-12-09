@@ -14,6 +14,9 @@ const valid: Record<string, unknown> = {
   addSlider: { op: "addSlider", name: "k1", value: 0.5, min: 0, max: 1, step: 0.01 },
   setSlider: { op: "setSlider", name: "k1", newName: "k2", value: 0.2, min: 0, max: 2, step: 0.1 },
   removeSlider: { op: "removeSlider", name: "k1" },
+  addEquation: { op: "addEquation", name: "n", formula: "noise(u * 4, v * 4)" },
+  setEquation: { op: "setEquation", name: "n", newName: "wave", formula: "sin(x)" },
+  removeEquation: { op: "removeEquation", name: "n" },
   setGrid: { op: "setGrid", kind: "hex-flat", cols: 10, rows: 12 },
   setSeed: { op: "setSeed", seed: 7 },
   setBackground: { op: "setBackground", hue: 200, saturation: 0.5, lightness: 0.2 },
@@ -26,7 +29,7 @@ const messageOf = (value: unknown): string => {
 };
 
 describe("edit operations", () => {
-  it("lists exactly the twelve operations", () => {
+  it("lists exactly the fifteen operations", () => {
     expect([...EDIT_OPS]).toEqual(Object.keys(valid));
   });
 
@@ -47,6 +50,7 @@ describe("edit operations", () => {
     ["setShape", "layer"], ["setShape", "shape"], ["setLayerName", "layer"], ["setLayerName", "name"],
     ["removeLayer", "layer"], ["moveLayer", "layer"], ["moveLayer", "to"],
     ["addSlider", "name"], ["setSlider", "name"], ["removeSlider", "name"], ["setSeed", "seed"],
+    ["addEquation", "name"], ["addEquation", "formula"], ["setEquation", "name"], ["removeEquation", "name"],
   ])("%s without %s fails", (op, field) => {
     const { [field]: _omitted, ...rest } = valid[op] as Record<string, unknown>;
     void _omitted;
@@ -64,6 +68,22 @@ describe("edit operations", () => {
     // not an object, or no op at all
     expect(editSchema.safeParse("setSeed").success).toBe(false);
     expect(messageOf({ seed: 1 })).toContain("setSeed");
+  });
+
+  it("setEquation needs at least one of newName and formula; the others accept their minimal forms", () => {
+    expect(editSchema.safeParse({ op: "setEquation", name: "n" }).success).toBe(false);
+    expect(messageOf({ op: "setEquation", name: "n" })).toContain("newName, formula");
+    expect(editSchema.safeParse({ op: "setEquation", name: "n", formula: "" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "setEquation", name: "n", newName: "m" }).success).toBe(true);
+  });
+
+  it("equation names and formulas are bounded like slider names and layer formulas", () => {
+    for (const op of ["addEquation", "setEquation", "removeEquation"]) expect(editSchema.safeParse({ op, name: "", formula: "1" }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addEquation", name: "x".repeat(65), formula: "1" }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "setEquation", name: "n", newName: "x".repeat(65) }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addEquation", name: "n", formula: "x".repeat(PRESET_LIMITS.formulaLength) }).success).toBe(true);
+    expect(messageOf({ op: "addEquation", name: "n", formula: "x".repeat(PRESET_LIMITS.formulaLength + 1) })).toContain(`the limit is ${PRESET_LIMITS.formulaLength} characters`);
+    expect(editSchema.safeParse({ op: "setEquation", name: "n", formula: "x".repeat(PRESET_LIMITS.formulaLength + 1) }).success).toBe(false);
   });
 
   it("setLayerName accepts an empty name (clears) and one of exactly the limit, and rejects a longer one", () => {

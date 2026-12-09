@@ -22,6 +22,14 @@ describe("summarizeEdits", () => {
     ).toBe("4 edits: add slider k, slider k, remove slider j, grid");
   });
 
+  it("names the equation operations", () => {
+    expect(summarizeEdits([{ op: "addEquation", name: "n", formula: "1" }])).toBe("1 edit: added equation n");
+    expect(summarizeEdits([{ op: "setEquation", name: "n", formula: "2" }])).toBe("1 edit: changed equation n");
+    expect(summarizeEdits([{ op: "setEquation", name: "n", newName: "wave" }])).toBe("1 edit: renamed equation n to wave");
+    expect(summarizeEdits([{ op: "setEquation", name: "n", newName: "n", formula: "2" }])).toBe("1 edit: changed equation n");
+    expect(summarizeEdits([{ op: "removeEquation", name: "n" }])).toBe("1 edit: removed equation n");
+  });
+
   it("says what a rename did, layers 1-based", () => {
     expect(summarizeEdits([{ op: "setLayerName", layer: 1, name: "Eyes" }])).toBe("1 edit: renamed layer 2 to Eyes");
     expect(summarizeEdits([{ op: "setLayerName", layer: 1, name: "" }])).toBe("1 edit: cleared the name of layer 2");

@@ -447,6 +447,22 @@ describe("apply_edits", () => {
     expect(st.preset.layers[st.preset.layers.length - 1].name).toBe("Eyes");
   });
 
+  it("applies the equation operations, get_state shows them, and an error names the op index", async () => {
+    const h = harness();
+    const r = (await h.handler("apply_edits", {
+      edits: [{ op: "addEquation", name: "n", formula: "sin(x)" }, { op: "setFormula", layer: 0, property: "size", formula: "n" }, { op: "setEquation", name: "n", newName: "wave" }],
+    })) as { applied: number };
+    expect(r.applied).toBe(3);
+    expect(h.state.equations.map((e) => e.name)).toEqual(["wave"]);
+    expect(h.state.layers[0].formulas.size).toBe("wave");
+    const st = (await h.handler("get_state", {})) as { preset: { equations?: { name: string }[] } };
+    expect(st.preset.equations?.map((e) => e.name)).toEqual(["wave"]);
+    const f = await failure(h.handler("apply_edits", { edits: [{ op: "setSeed", seed: 3 }, { op: "removeEquation", name: "zz" }] }));
+    expect(f.code).toBe("invalid_edit");
+    expect(f.message).toContain("Operation 2 of 2 (removeEquation)");
+    expect(f.message).toContain("no equation named 'zz'");
+  });
+
   it("refuses a too long layer name with a normal edit error", async () => {
     const f = await failure(harness().handler("apply_edits", { edits: [{ op: "setLayerName", layer: 0, name: "x".repeat(41) }] }));
     expect(f.code).toBe("invalid_edit");

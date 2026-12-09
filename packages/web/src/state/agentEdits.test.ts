@@ -305,6 +305,97 @@ describe("sliders", () => {
   });
 });
 
+describe("equations", () => {
+  /** scene() plus equations n (layer 0 size uses it) and m = n + 1. */
+  function withEq(): EditorState {
+    let s = scene();
+    s = step(s, { type: "addEquation" });
+    s = step(s, { type: "addEquation" });
+    s = step(s, { type: "updateEquation", id: s.equations[0].id, patch: { name: "n", formula: "sin(x)" } });
+    s = step(s, { type: "updateEquation", id: s.equations[1].id, patch: { name: "m", formula: "n + 1" } });
+    return step(s, { type: "setFormula", index: 0, property: "size", text: "n * 2" });
+  }
+  it("addEquation adds a named equation with its formula", () => {
+    const r = ok(scene(), [{ op: "addEquation", name: "n", formula: "noise(u, v)" }]);
+    expect(r.state.equations.map(({ name, formula }) => ({ name, formula }))).toEqual([{ name: "n", formula: "noise(u, v)" }]);
+    expect(r.warnings).toEqual([]);
+    expect(toPreset(r.state).ok).toBe(true);
+  });
+  it("addEquation refuses a duplicate, a slider clash, a reserved or invalid name and a 33rd, each with the op index", () => {
+    const s = withEq();
+    expect(fails(s, [{ op: "setSeed", seed: 1 }, { op: "addEquation", name: "n", formula: "1" }])).toEqual([{ index: 1, message: "Another equation is already named 'n'" }]);
+    expect(fails(s, [{ op: "addEquation", name: "a", formula: "1" }])[0].message).toBe("A slider is already named 'a'");
+    expect(fails(s, [{ op: "addEquation", name: "sin", formula: "1" }])[0].message).toMatch(/sin/);
+    expect(fails(s, [{ op: "addEquation", name: "x", formula: "1" }])[0].message).toMatch(/x/);
+    expect(fails(s, [{ op: "addEquation", name: "1abc", formula: "1" }])[0].message).toMatch(/1abc/);
+    let full = scene();
+    while (full.equations.length < PRESET_LIMITS.equations) full = step(full, { type: "addEquation" });
+    expect(fails(full, [{ op: "addEquation", name: "zz", formula: "1" }])[0].message).toBe(
+      `the scene already has the most equations allowed (at most ${PRESET_LIMITS.equations} equations)`,
+    );
+  });
+  it("addEquation refuses a formula over the limit", () => {
+    expect(fails(scene(), [{ op: "addEquation", name: "n", formula: "1".repeat(PRESET_LIMITS.formulaLength + 1) }])[0].message).toMatch(/longer than/);
+  });
+  it("a name added in the same batch can be used by a later formula, and a duplicate within the batch is refused at its index", () => {
+    const r = ok(scene(), [{ op: "addEquation", name: "n", formula: "sin(x)" }, { op: "setFormula", layer: 0, property: "size", formula: "n" }]);
+    expect(r.state.layers[0].formulas.size).toBe("n");
+    expect(fails(scene(), [{ op: "addEquation", name: "n", formula: "1" }, { op: "addEquation", name: "n", formula: "2" }])[0].index).toBe(1);
+  });
+  it("setEquation changes the formula", () => {
+    const s = withEq();
+    const r = ok(s, [{ op: "setEquation", name: "n", formula: "cos(x)" }]);
+    expect(r.state.equations[0]).toMatchObject({ name: "n", formula: "cos(x)" });
+    expect(r.state.layers[0].formulas.size).toBe("n * 2");
+  });
+  it("setEquation with newName equals the web rename (uses rewritten in layers and equations)", () => {
+    const s = withEq();
+    const r = ok(s, [{ op: "setEquation", name: "n", newName: "wave" }]);
+    expect(r.state).toEqual(step(s, { type: "renameEquation", id: s.equations[0].id, name: "wave" }));
+    expect(r.state.layers[0].formulas.size).toBe("wave * 2");
+    expect(r.state.equations[1].formula).toBe("wave + 1");
+  });
+  it("setEquation with newName and formula renames, then sets the formula as given", () => {
+    const r = ok(withEq(), [{ op: "setEquation", name: "n", newName: "wave", formula: "n + 3" }]);
+    expect(r.state.equations[0]).toMatchObject({ name: "wave", formula: "n + 3" });
+    expect(r.state.layers[0].formulas.size).toBe("wave * 2");
+  });
+  it("setEquation refuses an unknown name (listing the names), a duplicate, slider, reserved or invalid new name", () => {
+    const s = withEq();
+    expect(fails(s, [{ op: "setEquation", name: "zz", formula: "1" }])[0].message).toBe("no equation named 'zz'; the equations are: n, m");
+    expect(fails(scene(), [{ op: "setEquation", name: "zz", formula: "1" }])[0].message).toBe("no equation named 'zz'; the scene has no equations");
+    expect(fails(s, [{ op: "setEquation", name: "n", newName: "m" }])[0].message).toBe("Another equation is already named 'm'");
+    expect(fails(s, [{ op: "setEquation", name: "n", newName: "a" }])[0].message).toBe("A slider is already named 'a'");
+    expect(fails(s, [{ op: "setEquation", name: "n", newName: "sin" }])[0].message).toMatch(/sin/);
+    expect(fails(s, [{ op: "setEquation", name: "n", newName: "2x" }])[0].message).toMatch(/2x/);
+    expect(fails(s, [{ op: "setEquation", name: "n", formula: "1".repeat(PRESET_LIMITS.formulaLength + 1) }])[0].message).toMatch(/longer than/);
+  });
+  it("setEquation to identical values changes nothing", () => {
+    const s = withEq();
+    for (const edit of [{ op: "setEquation", name: "n", formula: "sin(x)" }, { op: "setEquation", name: "n", newName: "n" }] as Edit[]) {
+      const r = ok(s, [edit]);
+      expect(r.state).toBe(s);
+      expect(r.warnings).toEqual(["The edits changed nothing: the scene already had these values."]);
+    }
+  });
+  it("removeEquation removes it; the broken uses are applied, not refused", () => {
+    const s = withEq();
+    const r = ok(s, [{ op: "removeEquation", name: "n" }]);
+    expect(r.state.equations.map((e) => e.name)).toEqual(["m"]);
+    expect(r.state).toEqual(step(s, { type: "removeEquation", id: s.equations[0].id }));
+    expect(fails(s, [{ op: "removeEquation", name: "zz" }])[0].message).toBe("no equation named 'zz'; the equations are: n, m");
+  });
+  it("is atomic with the rest of the batch: a later failure applies nothing", () => {
+    const r = run(withEq(), [{ op: "setEquation", name: "n", newName: "wave" }, { op: "removeEquation", name: "zz" }]);
+    expect(r).toEqual({ ok: false, errors: [{ index: 1, message: "no equation named 'zz'; the equations are: wave, m" }] });
+  });
+  it("a batch that leaves a formula broken is applied", () => {
+    const r = ok(withEq(), [{ op: "setEquation", name: "n", formula: "sin(" }]);
+    expect(r.state.equations[0].formula).toBe("sin(");
+    expect(computeFrame(r.state).ok).toBe(false);
+  });
+});
+
 describe("grid, seed, background", () => {
   it("setGrid sets kind, cols and rows as text", () => {
     const r = ok(scene(), [{ op: "setGrid", kind: "hex-pointy", cols: 7, rows: 9 }]);

@@ -17,6 +17,10 @@ describe("buildFormulaGuide", () => {
     for (const v of describeVariables()) expect(guide, v.name).toContain(v.name);
   });
 
+  it("mentions equations", () => {
+    expect(guide).toMatch(/equations/);
+  });
+
   it("says there are no comparison or logical operators, and what to use instead", () => {
     expect(guide).toMatch(/no comparison/i);
     expect(guide).toContain("smoothstep");

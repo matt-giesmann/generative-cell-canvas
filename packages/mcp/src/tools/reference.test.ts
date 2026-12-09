@@ -30,6 +30,13 @@ describe("handleReference", () => {
     expect(text(handleReference({ topic: "variables" }))).toMatch(/\bq\b.*hex/i);
   });
 
+  it("says that equations are variables too, in the variables topic and in the full reference", () => {
+    expect(text(handleReference({ topic: "variables" }))).toMatch(/equation/i);
+    const all = text(handleReference({}));
+    expect(all).toMatch(/Equations/);
+    expect(all).toContain("equations");
+  });
+
   it("repeats the no-comparison-operators rule in the full reference", () => {
     expect(text(handleReference({}))).toMatch(/no comparison/i);
   });
