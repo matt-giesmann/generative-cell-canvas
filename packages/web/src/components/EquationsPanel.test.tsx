@@ -245,4 +245,11 @@ describe("equations panel", () => {
       expect(await names(other)).toContain("wave");
     });
   });
+
+  it("lets the name field shrink so the Remove button stays inside a narrow pane", () => {
+    setup();
+    add();
+    expect(nameField().className).toContain("min-w-0");
+    expect(nameField().className).toContain("shrink");
+  });
 });

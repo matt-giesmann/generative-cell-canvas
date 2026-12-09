@@ -53,7 +53,7 @@ function EquationRow({ state, eq, dispatch, error, context }: {
   return (
     <div role="group" aria-label={`Equation ${eq.name}`} className="flex flex-col gap-1 rounded border border-neutral-800 p-2">
       <div className="flex items-center gap-2">
-        <input type="text" aria-label="Equation name" className={`w-28 ${box} ${nameError ? "border-red-500" : ""}`}
+        <input type="text" aria-label="Equation name" className={`w-28 min-w-0 shrink ${box} ${nameError ? "border-red-500" : ""}`}
           value={shown}
           aria-invalid={nameError ? "true" : undefined} aria-describedby={nameError ? nameErrorId : undefined}
           onChange={(e) => setDraft(e.target.value)}
