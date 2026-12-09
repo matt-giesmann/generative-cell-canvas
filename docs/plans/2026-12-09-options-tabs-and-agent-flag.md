@@ -148,11 +148,25 @@ Decided after the plan was first written (user, 2026-12-09): the Agent link move
 
 ---
 
+### Task 4b: Rework: render bar above the image, Agent link back in Setup
+
+User correction (2026-12-09): Task 4 put the wrong things in the wrong place. The Preview options belong with the render: they go in a bar in the LEFT pane ABOVE the rendered image, together with the connected-agent display (`AgentBadge`). Nothing sits above the tabs in the options pane. The Agent link panel (`AgentPanel`) goes back to where it was in Task 3: the first panel in the Setup tab (rendered only when `agentEnabled`), full panel, not a disclosure.
+
+**Do:**
+- Delete `TopStrip.tsx` (+ test) and the `before` prop of `OptionsTabs` (and its use/tests); the sticky wrapper holds only the tablist again.
+- New `RenderBar` component (or reuse `PreviewMode` directly in a small wrapper) in the left `<main>`: first child above `CanvasView`, a compact row: the Preview radio group (Fit / Sharp / Fixed) and, when connected, the `AgentBadge` (move it from below the canvas to this bar; it renders nothing unless connected, and nothing at all when `agentEnabled` is false). The `usePreviewWidth` measurement still observes the left `<main>`.
+- `AgentPanel` back to the first panel of Setup, behind `agentEnabled`; restore the Task 3 behaviour "a link that arrives (at load or via hashchange) selects the Setup tab" and its tests (see commit 300739f for the original wording of those tests).
+- Keep everything else from Task 4 (modes, persistence, `canvasSize` target width, tests for them). Update tests that asserted the strip placement. Do not weaken assertions.
+
+**Verify:** web suite, root `pnpm test`, `pnpm typecheck` green. Commit `refactor(web): preview options and agent badge in a render bar above the image; agent link back in Setup`.
+
+---
+
 ### Task 5: Real-browser check, docs, finish
 
 **Files:** `README.md`, `packages/mcp/README.md`, `docs/TODO.md`, the design doc (findings), `docs/plans/2026-12-02-generative-cell-canvas-design.md` (one line under phases).
 
-**Step 1:** start `pnpm dev` (background), use Playwright MCP tools: the top strip and preview modes (fit stretches, sharp is crisp after the splitter stops, fixed stays 600 px), tabs switch with mouse and arrow keys, panels per tab, canvas still updates when a slider moves, a formula error shows in the status bar on every tab, narrow window still usable, tab strip stays pinned while scrolling. Screenshot each tab. Then `VITE_ENABLE_AGENT=0 pnpm dev` or a production `pnpm --filter @gcc/web build` + preview: no Agent link panel in Setup, no Agent badge, `#bridge=...` URL left untouched and no WebSocket request (check network). Then a build with `VITE_ENABLE_AGENT=1` shows it. Stop servers.
+**Step 1:** start `pnpm dev` (background), use Playwright MCP tools: the render bar (preview modes above the image, agent badge when connected), the Agent link in Setup (fit stretches, sharp is crisp after the splitter stops, fixed stays 600 px), tabs switch with mouse and arrow keys, panels per tab, canvas still updates when a slider moves, a formula error shows in the status bar on every tab, narrow window still usable, tab strip stays pinned while scrolling. Screenshot each tab. Then `VITE_ENABLE_AGENT=0 pnpm dev` or a production `pnpm --filter @gcc/web build` + preview: no Agent link panel in Setup, no Agent badge, `#bridge=...` URL left untouched and no WebSocket request (check network). Then a build with `VITE_ENABLE_AGENT=1` shows it. Stop servers.
 
 **Step 2:** docs: README "Use the web app" describes the three tabs and the flag; MCP README says a production build needs `VITE_ENABLE_AGENT=1`; TODO: tick off the two items (tabs, conditional agent options); design doc: add a short "As built" note (deviations, test counts).
 
