@@ -1,6 +1,6 @@
 # @gcc/mcp: the Generative Cell Canvas MCP server
 
-`gcc-canvas-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It lets a chat agent (Claude Code first) work with Generative Cell Canvas presets: check them, render them to PNG (and SVG), read the formula language reference, and save and reload presets in one configured folder. It is a thin shell over `@gcc/node` and `@gcc/core`. Four more tools (`live_*`, see "The live tools") work with the web app tab the user has open, through a local WebSocket the user starts by opening a link and pressing Connect.
+`gcc-canvas-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It lets a chat agent (Claude Code first) work with Generative Cell Canvas presets: check them, render them to PNG (and SVG), read the formula language reference, and save and reload presets in one configured folder. It is a thin shell over `@gcc/node` and `@gcc/core`. Five more tools (`live_*`, twelve in all; see "The live tools") work with the web app tab the user has open, through a local WebSocket the user starts by opening a link and pressing Connect.
 
 Built on the official MCP TypeScript SDK v2 (`@modelcontextprotocol/server` 2.4). Needs Node 22.12 or newer.
 
@@ -42,9 +42,9 @@ Typical replies (measured, see the design doc): `validate_preset` for a formula 
 
 The tool descriptions teach the formula language (variables, functions, properties, the rule that there are no comparison or logical operators, and a small valid preset), generated from the library, so an agent can usually write a valid preset without a separate lookup. The server `instructions` give the workflow: reference, validate, render, save, list and load earlier work. There are no MCP resources or prompts.
 
-## The live tools (Phase 5c-1)
+## The live tools (Phase 5c)
 
-The agent can read, photograph and replace the scene in the browser tab the user has open, while the user watches. Nothing connects by itself.
+The agent can read, photograph, replace and edit the scene in the browser tab the user has open, while the user watches. Nothing connects by itself.
 
 | Tool | Arguments | Result |
 |---|---|---|
@@ -53,7 +53,31 @@ The agent can read, photograph and replace the scene in the browser tab the user
 | `live_screenshot` | `width` (16 to 1600, default 800); `transparent` | PNG of what the tab would export, as an image block. Refused with the formula message while the scene has a formula error. |
 | `live_set_preset` | `preset` or `shipped`; `baseRevision` | Replaces the whole scene, like Import JSON (but the Presets name field is left alone). With `baseRevision` it is refused (`stale_revision`) if the user changed anything since. |
 
-Flow: call `live_connect_link`, show the link to the user; they open it (or paste it into the Agent link box) and press **Connect** in the Agent panel; then the other three tools work. Without a connected tab they answer with an instruction to call `live_connect_link`.
+| `live_apply_edits` | `edits` (1 to 100 operations); `baseRevision` | Applies a typed list of edit operations as ONE atomic batch (see below). |
+
+Flow: call `live_connect_link`, show the link to the user; they open it (or paste it into the Agent link box) and press **Connect** in the Agent panel; then the other four tools work. Without a connected tab they answer with an instruction to call `live_connect_link`.
+
+### live_apply_edits
+
+Eleven operations, each an object with an `op` field: `setGrid` (kind, cols, rows; each 1 to 100), `setSeed` (32-bit whole number), `setBackground` (hue, saturation, lightness; any subset), `addLayer` (shape, formulas, optional `at`), `removeLayer`, `moveLayer` (`layer`, `to`), `setShape`, `setFormula` (`layer`, `property`, `formula`), `addSlider` (name, value, min, max, step), `setSlider` (value, newName, range; any subset) and `removeSlider`. The exact fields and bounds are in the tool's input schema; layer numbers are 0-based.
+
+```json
+{ "baseRevision": 3, "edits": [
+  { "op": "setGrid", "kind": "hex-pointy", "cols": 24, "rows": 24 },
+  { "op": "addSlider", "name": "k", "value": 1.5, "min": 0, "max": 2 },
+  { "op": "setFormula", "layer": 0, "property": "size", "formula": "0.4 * k" } ] }
+```
+
+Rules:
+
+- **Atomic.** The whole batch is checked on a copy; if any operation fails, nothing is applied and the reply says which one: "Nothing was applied. Operation 3 of 3 (removeLayer): layer 7 does not exist; the scene has 3 layers (0 to 2)". A final check makes sure the resulting scene is a valid preset.
+- **Stricter than the UI.** The UI clamps out-of-range numbers; the agent is refused instead (a grid side of 101, a seed over 2,147,483,647, a slider value outside its range, a duplicate slider name, a formula over 2,000 characters, more than 32 layers, an unknown shape or property). Only an OMITTED slider value is moved into a new range, with a warning in the reply.
+- **A formula error is applied, not refused.** The edits are kept, the reply is not an `isError`, and it carries a loud paragraph ("The scene now has a formula error: layer index 2 (layer 3 in the app), property size: ... The canvas still shows the last good picture; fix the formula with another edit."). `live_screenshot` then refuses until it is fixed. Formula text is never echoed back.
+- **Rate limit.** At most 10 changes per second across `live_apply_edits` and `live_set_preset`; the 11th within a second gets `rate_limited` with how long to wait. Every attempt that gets past the pause check counts, so a burst of 15 single edits applies 10 and refuses 5; send one batch instead.
+- **`baseRevision`.** The revision rises with every change, including the user's typing. With `baseRevision` the batch is refused ("Not applied: ... it is revision 4 now") if the scene moved on; without it the batch applies to whatever is there. Read it from `live_get_state` or from the last reply.
+- **Undo.** All agent changes since the user's last edit are one Undo step (the user's **Undo agent changes** button); it disappears once the user edits. A batch that changes nothing is reported ("The edits changed nothing") and does not replace the "Last change" line.
+- **Paused** or disconnected: refused with a message; nothing is queued.
+- `tools/list` is 25,180 bytes with all twelve tools (`live_apply_edits` is about 5.3 KB of it).
 
 **The link.** `<web url>#bridge=PORT&token=TOKEN`. A URL fragment is never sent to the web server. The page removes it from the address bar at once, keeps it in memory and connects only when the user presses Connect. The web address comes from `--web-url` / `GCC_WEB_URL` (default `http://localhost:5173`, the Vite dev server), never from a tool argument.
 
@@ -168,8 +192,8 @@ In stdio MCP, stdout carries only protocol messages: one stray byte breaks the h
 
 ## Tests
 
-`pnpm --filter @gcc/mcp test` (240 tests and 3 skipped link tests; `live.spawn.test.ts` runs the live link end to end against the built bundle with a fake browser tab). A global setup builds the bundle; unit tests call the plain handler functions without any MCP machinery; spawn tests start the built `dist/mcp.js` and talk to it with the SDK client and a raw JSON-RPC session (stdout purity, exit code 0 when stdin closes). Mutation checks were run for path safety, no-overwrite, validation before mkdir, size caps, the listing filter, the stdout guard, and the limits (each broken on purpose, seen failing, restored).
+`pnpm --filter @gcc/mcp test` (268 tests and 3 skipped link tests; `live.spawn.test.ts` runs the live link end to end against the built bundle with a fake browser tab). A global setup builds the bundle; unit tests call the plain handler functions without any MCP machinery; spawn tests start the built `dist/mcp.js` and talk to it with the SDK client and a raw JSON-RPC session (stdout purity, exit code 0 when stdin closes). Mutation checks were run for path safety, no-overwrite, validation before mkdir, size caps, the listing filter, the stdout guard, and the limits (each broken on purpose, seen failing, restored).
 
 ## Known limits
 
-Rendering blocks the event loop for up to a few seconds; no cancellation or progress; Skia output is machine-specific; no resources or prompts; no way to delete or rename saved presets from the tools; live link: 5c-1 only (no fine-grained edits yet), one tab, the dev server address must match `--web-url`.
+Rendering blocks the event loop for up to a few seconds; no cancellation or progress; Skia output is machine-specific; no resources or prompts; no way to delete or rename saved presets from the tools; live link: one tab, one level of undo, switching a hex scene to `square` with `setGrid` makes formulas that use the hex variable `s` fail (reported, easy to trip over), only the first formula error is reported, the dev server address must match `--web-url`.

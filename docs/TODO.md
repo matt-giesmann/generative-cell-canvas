@@ -11,6 +11,14 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
     against `registry.npmjs.org`.
   - Decide on CI at the same time (at least `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`).
 
+## Small follow-ups (from Phase 5c-2)
+
+- [ ] **Formula-error location text.** `live_get_state` / `live_screenshot` still append "(characters a-b)" after an engine
+  message that already says "(at char 5)" or "(chars 0-44)". The `live_apply_edits` reply is already deduplicated;
+  share that logic.
+- [ ] **Outcome flag instead of warning-text match.** The web hook decides "the batch changed nothing" by matching the
+  reducer's warning text; add a boolean to the agent outcome and use it.
+
 ## After MVP 1
 
 - [ ] **Reference equations (shared, named formulas).** Several fields often need the same value, for example one noise

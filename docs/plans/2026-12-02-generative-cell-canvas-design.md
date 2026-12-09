@@ -88,7 +88,7 @@ Resizable split pane. Viewport with grid type, orientation, columns x rows, seed
 5a. (DONE 2026-12-05, branch phase-5a-cli; see "Phase 5a decisions (CLI)" and "Phase 5a findings (carry into 5b)") CLI: the gcc-canvas command (bin aliases gcc-canvas and gcc) with render (file, stdin, shipped preset by name, batch; PNG via @napi-rs/canvas, SVG via core; width, transparent and seed overrides), validate (schema plus formula dry run, --json) and list (presets and the formula vocabulary, --json), over a reusable @gcc/node library package.
 5b. (DONE 2026-12-06, branch phase-5b-mcp; see "Phase 5b decisions (MCP)" and "Phase 5b findings (carry into 5c)") MCP server (gcc-canvas-mcp, stdio, official SDK v2) over @gcc/node: validate_preset, render_preset (PNG image block, optional SVG text), list_shipped_presets, get_formula_reference, save_preset to a configured folder, list_saved_presets and load_preset to read saved presets back.
 5c-1. (DONE 2026-12-06, branch phase-5c-live-link; see "Phase 5c decisions" and "Phase 5c-1 findings") Live link: an authenticated WebSocket bridge on 127.0.0.1 between the MCP server and the open browser tab; Agent panel and badge (connect, pause, disconnect, undo); tools live_connect_link, live_get_state, live_screenshot, live_set_preset next to the 5b tools. Plan: docs/plans/2026-12-06-phase-5c-live-link.md.
-5c-2. (NEXT) Fine-grained live edits: one live_apply_edits tool with a typed, atomic list of operations (formula, shape, layers, sliders, grid, seed, background).
+5c-2. (DONE 2026-12-09, branch phase-5c2-live-edits; see "Phase 5c-2 decisions" and "Phase 5c-2 findings (carry forward)") Fine-grained live edits: one live_apply_edits tool with a typed, atomic list of eleven operations (formula, shape, layers, sliders, grid, seed, background). Phase 5 is complete.
 6. Later: animation with `t`, WebGL/GLSL, multi-layer UI, audio, cursor variables, double-buffered state, video capture.
 
 ## Open items
@@ -582,6 +582,33 @@ Known issues, documented not fixed:
 - **`validPng` checks the header only** (eight bytes), not the whole image; the agent gets what the tab sent.
 - **Tab error text is echoed to the agent** (capped at 4,000 characters; it comes from the user's own page).
 - **Worst-case wait.** A request queued behind eight others can wait about 8 x 30 s before it is answered or times out.
+
+## Phase 5c-2 decisions
+
+- **One tool, one atomic batch.** `live_apply_edits` takes 1 to 100 operations out of eleven (`setGrid`, `setSeed`, `setBackground`, `addLayer`, `removeLayer`, `moveLayer`, `setShape`, `setFormula`, `addSlider`, `setSlider`, `removeSlider`), defined once with zod in `@gcc/bridge` and validated on both sides. The batch is applied to a copy by pure code (`agentEdits.ts`); any failure applies nothing, and a final `toPreset` check is the last gate.
+- **Stricter than the UI.** No clamping for the agent: out-of-range grid sides, seeds, slider values, duplicate names, over-long formulas and too many layers are refused with "Operation N of M (op): ..." text. Only an omitted slider value is moved into a new range (with a warning).
+- **A formula error is applied, not refused.** The edits stay, the reply is not an `isError` and carries a loud paragraph; the screenshot tool refuses until it is fixed.
+- **Selection and undo.** `addLayer` and `moveLayer` keep the layer the user was looking at selected; agent actions never remount the Scene panel (no `loadCount` bump). All agent changes since the user's last edit are one undo step.
+- **Concurrency.** Optional `baseRevision` (stale gives a clear refusal); 10 mutations per second across both mutating methods; pause refuses before any dispatch.
+- **Tool size.** The description lists op names only; fields live in the input schema (description 1,080 characters).
+
+## Phase 5c-2 findings (carry forward)
+
+Real browser run (Playwright, Chromium, Vite dev server reused, built server driven by a scripted SDK client), all eleven operations, the refusals, conflicts, undo, autosave, a 100 x 100 hex grid and pause/disconnect checked.
+
+- **Counts at the end:** core 325, node 64, cli 76, bridge 86, web 615, mcp 268 (+3 skipped); typecheck clean.
+- **Measured.** An 8-operation batch 41 ms; refusals 1 to 17 ms; `setGrid` to 100 x 100 hex (30,000 cell-layers) reply 65 ms, "Updating..." visible about 110 ms afterwards, later formula edits 19 to 61 ms; screenshots of that scene 500 px 565 ms, 600 px 662 ms (1.27 MB), 1100 px 1.1 s, 1600 px refused as too large (5.3 MB, the message asks for a smaller width). `tools/list` 25,180 bytes with twelve tools (19,905 before); `live_apply_edits` is 5,274 bytes, 3,633 of them input schema. A possible saving is dropping the bridge schema's `.max(9007199254740991)` noise on integers or merging the two index fields; not done.
+- **Defect found and fixed.** The first link pasted into an already open page remounted the Agent panel with `key={arrived.n}` = 1 next to the Scene panel with `key={loadCount}` = 1 in the same parent, so React logged "two children with the same key". Keys are now `link-N` and `scene-N` (App test with a `console.error` spy failed first).
+- **Conflict behaviour seen.** Typing 60 digits in a formula field while an agent batch replaced it: focus stays, the agent text wins, the remaining keystrokes land near the start of the new text, no error, Undo gone.
+- **Known gaps and follow-ups.**
+  - Heartbeat and unclean death: only unit-tested. Killing the renderer processes was noticed in about 1.7 s with a clean 1001 close (the browser process closed the socket); the two-missed-pings path was not seen for real. Background-tab throttling was not tried either.
+  - Formula-error text repeats the location ("(at char 5) (characters 5-5)", "(chars 0-44) (characters 0-44)"). Fixed in the `live_apply_edits` reply for engine messages that already name the position (test first); the `live_get_state` and screenshot line still adds its own range.
+  - `setGrid` to `square` makes every formula using the hex variable `s` fail (correct and reported, easy for an agent to trip over).
+  - The "the edits changed nothing" case is detected by matching the reducer's warning text in the hook; an outcome flag would be sturdier.
+  - Screenshots after heavy work sometimes take 1 to 1.5 s (outliers, as in Task 10).
+  - A burst of 15 single edits consumes the rate limit: 10 apply, 5 get `rate_limited`; the agent should batch.
+  - Still open from 5b and 5c-1: rendering blocks the MCP server's event loop (delays pongs too); no live source for `render_preset`; the agent cannot read or write saved presets; one level of undo; only the first formula error is reported; reload or HMR drops the connection; the token is visible to the agent.
+- **What is next** (see `docs/TODO.md`): a remote repository and CI for MVP 1; reference equations (shared, named formulas); a Web Worker for recomputing big grids (also helps the blocked event loop idea on the tab side).
 
 ## Doc inconsistencies resolved
 
