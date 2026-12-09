@@ -326,6 +326,124 @@ describe("set_preset", () => {
 
 });
 
+describe("apply_edits", () => {
+  const setSize = (layer: number, formula: string) => ({ op: "setFormula" as const, layer, property: "size", formula });
+
+  it("dispatches one applyAgentEdits and replies with revision, applied, warnings and the frame of the committed scene", async () => {
+    const h = harness();
+    const r = (await h.handler("apply_edits", { edits: [setSize(0, "0.5"), { op: "setSeed", seed: 7 }] })) as {
+      revision: number; applied: number; warnings: string[]; frame: { ok: boolean };
+    };
+    expect(h.api.runAgent).toHaveBeenCalledTimes(1);
+    expect(h.calls[0]).toMatchObject({ type: "applyAgentEdits" });
+    expect(h.calls[0].baseRevision).toBeUndefined();
+    expect(r).toMatchObject({ revision: 1, applied: 2, warnings: [] });
+    expect(r.frame.ok).toBe(true);
+    expect(RESULTS.apply_edits.safeParse(r).success).toBe(true);
+    expect(h.state.seed).toBe(7);
+    expect(h.state.layers[0].formulas.size).toBe("0.5");
+  });
+
+  it("passes baseRevision through", async () => {
+    const h = harness();
+    await h.handler("apply_edits", { edits: [{ op: "setSeed", seed: 3 }], baseRevision: 0 });
+    expect(h.calls[0].baseRevision).toBe(0);
+  });
+
+  it("while paused: error 'paused', nothing dispatched", async () => {
+    const h = harness();
+    h.setPaused(true);
+    const f = await failure(h.handler("apply_edits", { edits: [{ op: "setSeed", seed: 3 }] }));
+    expect(f.code).toBe("paused");
+    expect(h.api.runAgent).not.toHaveBeenCalled();
+    expect(h.state.seed).toBe(1);
+  });
+
+  it("is rate limited together with set_preset: the 11th mutating request in a second is refused", async () => {
+    const h = harness();
+    for (let i = 0; i < BRIDGE_LIMITS.tabMutationsPerSecond; i++) {
+      await h.handler(i % 2 ? "apply_edits" : "set_preset", i % 2 ? { edits: [{ op: "setSeed", seed: i }] } : { preset: plainPreset() });
+      h.advance(10);
+    }
+    const f = await failure(h.handler("apply_edits", { edits: [{ op: "setSeed", seed: 99 }] }));
+    expect(f.code).toBe("rate_limited");
+    expect(f.data?.retryAfterMs).toBeGreaterThan(0);
+    expect(h.api.runAgent).toHaveBeenCalledTimes(BRIDGE_LIMITS.tabMutationsPerSecond);
+  });
+
+  it("a stale baseRevision is stale_revision with currentRevision and the scene is unchanged", async () => {
+    const h = harness(reducer(initialState(), { type: "setSeed", seed: 5 }));
+    const before = h.state;
+    const f = await failure(h.handler("apply_edits", { edits: [{ op: "setSeed", seed: 9 }], baseRevision: 0 }));
+    expect(f.code).toBe("stale_revision");
+    expect(f.data).toEqual({ currentRevision: 1 });
+    expect(h.state.layers).toBe(before.layers);
+    expect(h.state.seed).toBe(5);
+  });
+
+  it("an invalid operation is invalid_edit, names the operation (1-based) and its kind, and nothing is applied", async () => {
+    const h = harness();
+    const layers = h.state.layers;
+    const f = await failure(h.handler("apply_edits", { edits: [{ op: "setSeed", seed: 3 }, setSize(9, "1"), { op: "setSeed", seed: 4 }] }));
+    expect(f.code).toBe("invalid_edit");
+    expect(f.message).toMatch(/^Operation 2 of 3 \(setFormula\): layer 9 does not exist/);
+    expect(f.message).not.toMatch(/Operation 1/);
+    expect(h.state.seed).toBe(1);
+    expect(h.state.layers).toBe(layers);
+    expect(h.state.revision).toBe(0);
+  });
+
+  it("an error that belongs to the whole result (index -1) is told as such, without an operation number", async () => {
+    const h = harness(reducer(initialState(), { type: "setCols", text: "" }));
+    const f = await failure(h.handler("apply_edits", { edits: [{ op: "setSeed", seed: 3 }] }));
+    expect(f.code).toBe("invalid_edit");
+    expect(f.message).toMatch(/^The scene after these edits is not valid: .*Columns/);
+    expect(f.message).not.toMatch(/Operation/);
+  });
+
+  it("a formula that does not compile is applied: reply ok with applied n and frame.ok false with layer, property and range", async () => {
+    const h = harness();
+    const r = (await h.handler("apply_edits", { edits: [setSize(1, "nope("), { op: "setSeed", seed: 2 }] })) as {
+      applied: number; frame: { ok: boolean; layerIndex?: number; property?: string; start?: number; end?: number };
+    };
+    expect(r.applied).toBe(2);
+    expect(r.frame).toMatchObject({ ok: false, layerIndex: 1, property: "size" });
+    expect(typeof r.frame.start).toBe("number");
+    expect(typeof r.frame.end).toBe("number");
+    expect(RESULTS.apply_edits.safeParse(r).success).toBe(true);
+    expect(h.state.layers[1].formulas.size).toBe("nope(");
+  });
+
+  it("replies from the committed state: evaluates the CURRENT input even if the shown result is stale", async () => {
+    const h = harness(initialState(), { pending: true, stale: initialState() });
+    const r = (await h.handler("apply_edits", { edits: [{ op: "setGrid", cols: 7, rows: 9 }] })) as { frame: { cols: number; rows: number } };
+    expect([r.frame.cols, r.frame.rows]).toEqual([7, 9]);
+  });
+
+  it("a batch of 100 operations works", async () => {
+    const h = harness();
+    const edits = Array.from({ length: 100 }, (_, i) => ({ op: "setSeed" as const, seed: i + 10 }));
+    const r = (await h.handler("apply_edits", { edits })) as { applied: number };
+    expect(r.applied).toBe(100);
+    expect(h.state.seed).toBe(109);
+    expect(h.state.revision).toBe(1);
+  });
+
+  it("a batch that changes nothing is a success with the 'changed nothing' warning and no new revision", async () => {
+    const h = harness();
+    const r = (await h.handler("apply_edits", { edits: [{ op: "setSeed", seed: h.state.seed }] })) as { revision: number; warnings: string[] };
+    expect(r.revision).toBe(0);
+    expect(r.warnings.join(" ")).toMatch(/changed nothing/);
+  });
+
+  it("does not move the selected layer tab", async () => {
+    const h = harness();
+    const selected = h.state.selected;
+    await h.handler("apply_edits", { edits: [{ op: "addLayer" }] });
+    expect(h.state.selected).toBe(selected);
+  });
+});
+
 describe("unknown methods", () => {
   it("throws unknown_method", async () => {
     const f = await failure(harness().handler("delete_everything", {}));

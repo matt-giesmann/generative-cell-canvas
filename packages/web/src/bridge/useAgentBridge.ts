@@ -4,6 +4,7 @@ import type { Action, AgentOutcome, EditorState } from "../state/editorState";
 import { useFrameInput } from "../useFrame";
 import { BridgeFailure, createBridgeClient, type BridgeClient, type ClientState, type SocketLike } from "./client";
 import { createHandlers, type AgentRequest } from "./handlers";
+import { summarizeEdits } from "./summarize";
 
 /** How long a request waits for the reducer's answer before the tab gives up (it should take one render). */
 const OUTCOME_TIMEOUT_MS = 5000;
@@ -73,7 +74,11 @@ export function useAgentBridge({ state, dispatch, result, pending, name, createS
       waiters.current.set(requestId, { resolve, reject, timer });
       dispatchRef.current({ ...action, requestId });
     }).then((outcome) => {
-      if (outcome.ok) setLastActivity({ summary: "The agent replaced the scene with a preset.", at: Date.now() });
+      // An all-no-op batch changed nothing, so it is not "the last change".
+      if (outcome.ok && !outcome.warnings.some((w) => w.startsWith("The edits changed nothing"))) {
+        const summary = action.type === "applyAgentEdits" ? summarizeEdits(action.edits) : "The agent replaced the scene with a preset.";
+        setLastActivity({ summary, at: Date.now() });
+      }
       return outcome;
     });
   }, []);

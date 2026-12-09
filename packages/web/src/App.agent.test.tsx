@@ -7,6 +7,7 @@ import { SHIPPED_PRESETS } from "@gcc/core";
 import { App } from "./App";
 import { createPresetStore, DRAFT_KEY, PRESETS_KEY } from "./storage/presetStore";
 import { contextOf } from "./test/fakeCanvas";
+import { formulaText, setFormulaText } from "./test/editors";
 import { FakeSocket, WELCOME } from "./test/fakeSocket";
 import { MemoryStorage } from "./test/memoryStorage";
 
@@ -245,6 +246,114 @@ describe("an agent at work", () => {
     const main = screen.getByRole("main");
     expect(within(main).getByText("Agent connected")).toBeTruthy();
     expect(within(screen.getByRole("complementary")).getByRole("heading", { name: "Agent link" })).toBeTruthy();
+  });
+});
+
+const edit = (socket: FakeSocket, id: string, edits: unknown[], baseRevision?: number) =>
+  send(socket, id, "apply_edits", { edits, ...(baseRevision !== undefined ? { baseRevision } : {}) });
+const selectedTab = () => screen.getAllByRole("tab").findIndex((t) => t.getAttribute("aria-selected") === "true");
+const lastChange = () => screen.queryByText(/^Last change:/)?.textContent ?? null;
+
+describe("live edits (apply_edits)", () => {
+  it("one batch changes a formula field, the Seed field and a slider, and the reply carries the new revision", async () => {
+    const ctx = mount({ hash: HASH });
+    const socket = await connect(ctx);
+    edit(socket, "r1", [
+      { op: "setFormula", layer: 0, property: "size", formula: "0.25" },
+      { op: "setSeed", seed: 77 },
+      { op: "addSlider", name: "k", min: 0, max: 2, value: 1 },
+      { op: "setSlider", name: "k", value: 1.5 },
+    ]);
+    await waitFor(() => expect(responses(socket)).toHaveLength(1));
+    expect(responses(socket)[0]).toMatchObject({ id: "r1", ok: true, result: { revision: 1, applied: 4, frame: { ok: true } } });
+    expect(seed()).toBe("77");
+    expect(formulaText(screen.getByLabelText("size"))).toBe("0.25");
+    expect((screen.getByLabelText("k value") as HTMLInputElement).value).toBe("1.5");
+    expect(lastChange()).toBe("Last change: 4 edits: layer 1 size, seed, add slider k, slider k");
+  });
+
+  it("does not move the user's selected layer tab when the agent adds a layer in front of it", async () => {
+    const ctx = mount({ hash: HASH });
+    const socket = await connect(ctx);
+    await ctx.user.click(screen.getAllByRole("tab")[1]);
+    const before = selectedTab();
+    expect(before).toBe(1);
+    const count = tabs().length;
+    edit(socket, "r1", [{ op: "addLayer", at: 0, shape: "circle" }]);
+    await waitFor(() => expect(tabs()).toHaveLength(count + 1));
+    expect(selectedTab()).toBe(before + 1); // still the SAME layer, which moved one place
+  });
+
+  it("a formula that does not compile is applied: the reply carries the error and the layer tab shows its error dot", async () => {
+    const ctx = mount({ hash: HASH });
+    const socket = await connect(ctx);
+    edit(socket, "r1", [{ op: "setFormula", layer: 1, property: "size", formula: "nope(" }]);
+    await waitFor(() => expect(responses(socket)).toHaveLength(1));
+    expect(responses(socket)[0]).toMatchObject({ ok: true, result: { applied: 1, frame: { ok: false, layerIndex: 1, property: "size" } } });
+    await waitFor(() => expect(screen.getAllByRole("tab")[1].querySelector("[data-testid=layer-error-marker]")).not.toBeNull());
+  });
+
+  it("an invalid operation gets an error reply that names the operation, and the scene is unchanged", async () => {
+    const ctx = mount({ hash: HASH });
+    const socket = await connect(ctx);
+    edit(socket, "r1", [{ op: "setSeed", seed: 5 }, { op: "setFormula", layer: 9, property: "size", formula: "1" }]);
+    await waitFor(() => expect(responses(socket)).toHaveLength(1));
+    expect(responses(socket)[0]).toMatchObject({ ok: false, error: { code: "invalid_edit" } });
+    expect((responses(socket)[0] as { error: { message: string } }).error.message).toMatch(/^Operation 2 of 2 \(setFormula\): layer 9 does not exist/);
+    expect(seed()).toBe("1");
+    expect(screen.queryByRole("button", { name: "Undo agent changes" })).toBeNull();
+  });
+
+  it("Undo agent changes reverts a whole run of two requests with one click", async () => {
+    const ctx = mount({ hash: HASH });
+    const socket = await connect(ctx);
+    const before = { seed: seed(), size: formulaText(screen.getByLabelText("size")), tabs: tabs() };
+    edit(socket, "r1", [{ op: "setSeed", seed: 11 }]);
+    await waitFor(() => expect(responses(socket)).toHaveLength(1));
+    edit(socket, "r2", [{ op: "setFormula", layer: 0, property: "size", formula: "0.1" }, { op: "addLayer" }]);
+    await waitFor(() => expect(responses(socket)).toHaveLength(2));
+    expect(seed()).toBe("11");
+    await ctx.user.click(screen.getByRole("button", { name: "Undo agent changes" }));
+    expect(seed()).toBe(before.seed);
+    expect(formulaText(screen.getByLabelText("size"))).toBe(before.size);
+    expect(tabs()).toEqual(before.tabs);
+    expect(screen.queryByRole("button", { name: "Undo agent changes" })).toBeNull();
+  });
+
+  it("a keystroke by the user between two requests makes the second one, with the old baseRevision, fail and leaves the user's text", async () => {
+    const ctx = mount({ hash: HASH });
+    const socket = await connect(ctx);
+    edit(socket, "r1", [{ op: "setSeed", seed: 11 }]);
+    await waitFor(() => expect(responses(socket)).toHaveLength(1));
+    const revision = (responses(socket)[0] as unknown as { result: { revision: number } }).result.revision;
+    setFormulaText(screen.getByLabelText("size"), "0.9");
+    edit(socket, "r2", [{ op: "setFormula", layer: 0, property: "size", formula: "0.1" }], revision);
+    await waitFor(() => expect(responses(socket)).toHaveLength(2));
+    expect(responses(socket)[1]).toMatchObject({ ok: false, error: { code: "stale_revision", data: { currentRevision: revision + 1 } } });
+    expect(formulaText(screen.getByLabelText("size"))).toBe("0.9");
+    expect(screen.queryByRole("button", { name: "Undo agent changes" })).toBeNull(); // the user edited after the agent
+  });
+
+  it("while paused an apply_edits batch is refused and nothing changes", async () => {
+    const ctx = mount({ hash: HASH });
+    const socket = await connect(ctx);
+    await ctx.user.click(screen.getByRole("button", { name: "Pause" }));
+    edit(socket, "r1", [{ op: "setSeed", seed: 11 }]);
+    await waitFor(() => expect(responses(socket)).toHaveLength(1));
+    expect(responses(socket)[0]).toMatchObject({ ok: false, error: { code: "paused" } });
+    expect(seed()).toBe("1");
+  });
+
+  it("the saved presets are not touched by an edit batch; the draft follows it", async () => {
+    const mem = new MemoryStorage();
+    createPresetStore(mem).save({ ...SHIPPED_PRESETS[2], name: "Mine" });
+    const savedBefore = mem.data.get(PRESETS_KEY);
+    const ctx = mount({ hash: HASH, mem });
+    const socket = await connect(ctx);
+    edit(socket, "r1", [{ op: "setSeed", seed: 4242 }]);
+    await screen.findByRole("button", { name: "Undo agent changes" });
+    expect(mem.data.get(PRESETS_KEY)).toBe(savedBefore);
+    await waitFor(() => expect(JSON.parse(mem.data.get(DRAFT_KEY) ?? "{}").seed).toBe(4242));
   });
 });
 

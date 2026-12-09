@@ -1,4 +1,4 @@
-import { BRIDGE_LIMITS as L, type FrameInfo, type Method, type ScreenshotResult, type SetPresetResult, type StateResult } from "@gcc/bridge";
+import { BRIDGE_LIMITS as L, type ApplyEditsParams, type ApplyEditsResult, type FrameInfo, type Method, type ScreenshotResult, type SetPresetResult, type StateResult } from "@gcc/bridge";
 import { parsePreset } from "@gcc/core";
 import type { FrameInput, FrameResult } from "../evaluate";
 import { ExportError } from "../export/errors";
@@ -9,8 +9,9 @@ import { toPreset } from "../state/toPreset";
 import { blobToBase64 } from "./base64";
 import { BridgeFailure } from "./client";
 
+type DistributiveOmit<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 /** An agent action as the hook receives it: the hook adds the request id. */
-export type AgentRequest = Omit<Extract<Action, { type: "applyAgentPreset" }>, "requestId">;
+export type AgentRequest = DistributiveOmit<Extract<Action, { type: "applyAgentPreset" | "applyAgentEdits" }>, "requestId">;
 
 export interface BridgeApi {
   /** The committed editor state and what is derived from it, as of now. */
@@ -37,6 +38,23 @@ function frameInfo(input: FrameInput, r: FrameResult): FrameInfo {
     ...(r.property !== undefined ? { property: r.property } : {}),
     ...(r.formula ? { start: r.formula.start, end: r.formula.end } : {}),
   };
+}
+
+const joinErrors = (outcome: Extract<AgentOutcome, { ok: false }>) => outcome.errors.map((e) => e.message).join("; ");
+
+/**
+ * The reducer numbers a refused operation 0-based (`index`, or -1 when the result as a whole is not valid);
+ * the agent reads "Operation N of M (kind)", counting from 1 like a person would.
+ */
+function describeEditErrors(outcome: Extract<AgentOutcome, { ok: false }>, edits: readonly { op: string }[]): string {
+  if (outcome.code !== "invalid_edit") return joinErrors(outcome);
+  return outcome.errors
+    .map((e) =>
+      e.index !== undefined && e.index >= 0 && e.index < edits.length
+        ? `Operation ${e.index + 1} of ${edits.length} (${edits[e.index].op}): ${e.message}`
+        : `The scene after these edits is not valid: ${e.message}`
+    )
+    .join("; ");
 }
 
 /** The bridge methods. They read through `api` and change the app only through `api.runAgent`. */
@@ -97,6 +115,22 @@ export function createHandlers(api: BridgeApi): (method: string, params: unknown
     return { mimeType: "image/png", data, width: png.width, height: png.height, bytes: png.blob.size, revision: snap.state.revision };
   };
 
+  /**
+   * The path both mutating methods share (after the shared `checkMutation`: pause, then rate limit): the reducer
+   * action, and the reply built from the committed state (the CURRENT input, evaluated now, not the debounced image on screen).
+   * `describeError` turns the reducer's refusal into the text the agent sees.
+   */
+  const mutate = async (
+    action: AgentRequest,
+    describeError: (outcome: Extract<AgentOutcome, { ok: false }>) => string
+  ): Promise<{ revision: number; applied: number; warnings: string[]; frame: FrameInfo }> => {
+    const outcome = await api.runAgent(action);
+    if (!outcome.ok) throw new BridgeFailure(outcome.code, describeError(outcome), { currentRevision: outcome.currentRevision });
+    const snap = api.snapshot();
+    const frame = frameForExport(snap.input, snap.result, true);
+    return { revision: snap.state.revision, applied: outcome.applied, warnings: outcome.warnings, frame: frameInfo(snap.input, frame) };
+  };
+
   const setPreset = async (params: { preset: Record<string, unknown>; baseRevision?: number }): Promise<SetPresetResult> => {
     checkMutation();
     if (JSON.stringify(params.preset).length > L.maxPresetChars) {
@@ -104,18 +138,19 @@ export function createHandlers(api: BridgeApi): (method: string, params: unknown
     }
     const parsed = parsePreset(params.preset);
     if (!parsed.ok) throw new BridgeFailure("invalid_preset", `The preset is not valid: ${parsed.errors.join("; ")}`);
-    const outcome = await api.runAgent({
-      type: "applyAgentPreset",
-      preset: parsed.preset,
-      ...(params.baseRevision !== undefined ? { baseRevision: params.baseRevision } : {}),
-    });
-    if (!outcome.ok) {
-      throw new BridgeFailure(outcome.code, outcome.errors.map((e) => e.message).join("; "), { currentRevision: outcome.currentRevision });
-    }
-    // Built from the committed state, evaluated now (not the debounced image on screen).
-    const snap = api.snapshot();
-    const frame = frameForExport(snap.input, snap.result, true);
-    return { revision: snap.state.revision, warnings: outcome.warnings, frame: frameInfo(snap.input, frame) };
+    const r = await mutate(
+      { type: "applyAgentPreset", preset: parsed.preset, ...(params.baseRevision !== undefined ? { baseRevision: params.baseRevision } : {}) },
+      joinErrors
+    );
+    return { revision: r.revision, warnings: r.warnings, frame: r.frame };
+  };
+
+  const applyEditsMethod = async (params: ApplyEditsParams): Promise<ApplyEditsResult> => {
+    checkMutation();
+    return mutate(
+      { type: "applyAgentEdits", edits: params.edits, ...(params.baseRevision !== undefined ? { baseRevision: params.baseRevision } : {}) },
+      (outcome) => describeEditErrors(outcome, params.edits)
+    );
   };
 
   return async (method, params) => {
@@ -126,6 +161,8 @@ export function createHandlers(api: BridgeApi): (method: string, params: unknown
         return screenshot(params as { width?: number; transparent?: boolean });
       case "set_preset":
         return setPreset(params as { preset: Record<string, unknown>; baseRevision?: number });
+      case "apply_edits":
+        return applyEditsMethod(params as ApplyEditsParams);
       default:
         throw new BridgeFailure("unknown_method", `This tab does not have a method called ${String(method).slice(0, 40)}.`);
     }

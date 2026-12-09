@@ -226,6 +226,18 @@ describe("requests", () => {
     expect(replies.map((r) => [r.id, r.error.code])).toEqual([["r5", "bad_request"], ["r6", "bad_request"]]);
   });
 
+  it("answers bad_request for an apply_edits batch of 101 operations or none, but passes 100 to the handler", async () => {
+    const { socket, handled } = connected();
+    const batch = (n: number) => ({ edits: Array.from({ length: n }, (_, i) => ({ op: "setSeed", seed: i })) });
+    socket.receive({ type: "request", id: "r7", method: "apply_edits", params: batch(101) });
+    socket.receive({ type: "request", id: "r8", method: "apply_edits", params: batch(0) });
+    socket.receive({ type: "request", id: "r9", method: "apply_edits", params: batch(BRIDGE_LIMITS.maxEditsPerBatch) });
+    await flush();
+    expect(handled).toHaveLength(1);
+    const replies = socket.sentJson().slice(1) as { id: string; ok: boolean; error?: { code: string } }[];
+    expect(replies.map((r) => [r.id, r.ok ? "ok" : r.error?.code])).toEqual([["r7", "bad_request"], ["r8", "bad_request"], ["r9", "ok"]]);
+  });
+
   it("handles back-to-back requests in order even when the first handler is slower", async () => {
     const order: string[] = [];
     const { socket } = connected(async (method, params) => {
