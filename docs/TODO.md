@@ -81,3 +81,10 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 - [ ] **Revert or jump back to an earlier state from the log.** Each entry knows only the diff; going back needs either
   stored scene snapshots or replaying inverse diffs, and a decision on how a revert is itself logged (new entry,
   source "undo").
+
+## Ideas (layers)
+
+- [ ] **Layer colour tags, and hide or lock a layer.** A colour dot per layer in the dropdown, a hide toggle (skip a
+  layer without deleting its formulas) and a lock (refuse edits to it, also from the agent).
+- [ ] **Drag to reorder layers.** Today layers move one step with the up and down buttons; a draggable list would
+  allow bigger moves (the dropdown is a native select, so this needs a different control).

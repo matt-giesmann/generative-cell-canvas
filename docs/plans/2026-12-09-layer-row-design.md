@@ -46,3 +46,36 @@ Core schema tests (name accepted, trimmed, blank and too long rejected, old pres
 `diffContent` and `agentEdits` tests; bridge schema and MCP tool tests (pinned op lists); component tests for the
 row (count text, option text, error mark, each icon's label and disabled state, add/remove/move/rename); the existing
 tests that use the "Layers" tablist move to the select; a real-browser check; README and docs updates.
+
+## As built
+
+Deviations from the design above:
+
+- The count is a separate visible `<span>` (`2 / 5`) before the select, not part of the option text (a native select
+  shows only the selected option's text). Options read `1. Name (shape)`.
+- The keyboard-model test of the old tabs was replaced by native select behaviour (arrow keys change the layer).
+- A rename is content for the Log and the preset, but it is excluded from the frame key, so it does not recompute or
+  redraw the canvas.
+- The MCP tool-list size budget was raised to 26,000 bytes (the `setLayerName` op and the `name` field).
+- `EDIT_OPS` is 12. `setLayerName` and `addLayer` with a name are applied atomically with the other ops.
+- Found in the browser: at a 480 px window the split pane leaves the options pane only about 147 px (the splitter
+  minimums are 280 + 320), so the four buttons plus a select could not fit and overflowed the pane. Fix: the row wraps
+  (`flex-wrap`, select `min-w-[5rem]`); it stays on one line down to a 600 px window (pane about 282 px) and wraps
+  below that.
+
+Browser check (Chromium, own dev server):
+
+- One line at 1400 px (pane 722 px), 1000 px (pane 307 px) and 600 px; wrapped, nothing clipped, at 480 px.
+- Buttons have the right `title` and `aria-label`; Tab reaches them in order and Enter adds a layer; the select
+  changes layer with the arrow keys. The native hover tooltip is drawn by the OS and is not observable in headless
+  screenshots (only the `title` attributes were checked).
+- Add, remove, move up and down update the option text and the `n / m` count; the disabled states are right at the
+  ends and at the 32-layer limit (the limit message is linked by `aria-describedby`).
+- Rename: the option text updates, no recompute (no `aria-busy`, canvas image unchanged), the Log shows
+  `Layer 2 name: (none) -> Eyes` (typing is merged into one entry), Scene JSON and Export JSON contain
+  `"name": "Eyes"`, importing that JSON keeps it, and a shipped preset shows `Layer N (shape)`.
+- A formula error gives the option a warning mark; the editor group's accessible name is the select's selected option
+  text (`1. Layer 1 (polygon) <warning>`), and the select is described by "This layer has a formula error.".
+- The icons look right at their real size. Not verified: a real agent connection, a devicePixelRatio other than 1.
+
+Tests at the end: core 330, bridge 93, node 64, cli 76, mcp 268 (+3 skipped), web 771.

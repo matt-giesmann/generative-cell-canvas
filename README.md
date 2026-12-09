@@ -55,8 +55,11 @@ status bar under the picture shows formula errors on every tab.
 - **Scene**: the scene as JSON.
 
 **Gen config**
-- **Layers** (tabs above the editor): each layer has a shape (polygon or circle) and a formula per property. Add,
-  remove and reorder layers; later layers draw on top.
+- **Layers** (one row above the editor): a dropdown picks the layer (`1. Layer 1 (polygon)`; a warning mark shows a
+  layer with a formula error) with a count such as `2 / 5` beside it, and four icon buttons add, remove, and move the
+  layer up or down (hover for the name). Each layer has a shape (polygon or circle) and a formula per property; later
+  layers draw on top. The **Layer name** field (first in the editor, up to 40 characters, empty = `Layer N`) names a
+  layer; names are saved in presets, Export JSON and the Log tab, and never change the picture.
 - **Formulas**: type an expression such as `0.8 + 0.2 * sin(u * 6)`. The editor completes names and underlines errors.
   Variables: `x`, `y` (column and row), `u`, `v` (0 to 1 across and down), `r` (distance from the centre), `theta`
   (angle), plus `q`, `s` on hex grids. Functions include `sin`, `cos`, `abs`, `floor`, `mod`, `noise(a, b)`,
