@@ -52,7 +52,7 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   not offer a link to a local MCP server. Decide the switch (env var at build time vs a URL/config flag) and make sure
   the bridge client code cannot run when it is off (no connect from a hash link either).
 
-## MVP 2
+## Shapes
 
 - [ ] **More shapes, starting with an oval (ellipse).** Today the shape registry (`packages/core/src/registry/shapes.ts`)
   has only `polygon` and `circle`. An oval needs an aspect/eccentricity property (width:height ratio, maybe tied to

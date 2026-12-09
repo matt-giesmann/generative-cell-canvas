@@ -119,5 +119,5 @@ notes: [packages/mcp/README.md](packages/mcp/README.md).
 ## Project layout and docs
 
 - `docs/plans/` has the design document and the per-phase plans, including findings and known limits.
-- `docs/TODO.md` is the backlog (post-MVP 1 and MVP 2 ideas).
+- `docs/TODO.md` is the backlog (ideas and follow-ups after MVP 1).
 - Each package's tests run with `pnpm --filter <package> test`; CI runs install, typecheck and test on every push.
