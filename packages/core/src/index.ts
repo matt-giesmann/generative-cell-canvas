@@ -9,8 +9,8 @@ export { createSquareGrid, MAX_CELLS } from "./grid/square";
 export { createHexGrid } from "./grid/hex";
 export type { HexOrientation } from "./grid/hex";
 export type { Cell, Grid, GridKind } from "./grid/types";
-export { evaluateGrid, PipelineError, PROPERTY_DEFAULTS } from "./pipeline";
-export type { CellRecord, PipelineOptions } from "./pipeline";
+export { evaluateGrid, PipelineError, PROPERTY_DEFAULTS, checkEquationName } from "./pipeline";
+export type { CellRecord, PipelineOptions, EquationSpec } from "./pipeline";
 export type { Ctx2D } from "./render/canvas";
 export { evaluateScene, DEFAULT_BACKGROUND } from "./scene";
 export type { Background, LayerSpec, SceneSpec, SceneOptions, EvaluatedLayer, EvaluatedScene } from "./scene";
@@ -29,7 +29,7 @@ export {
   BUILTIN_VARIABLES, HEX_VARIABLES, CONSTANT_VALUES, VARIABLE_DOCS, CONSTANT_DOCS, FUNCTION_DOCS,
 } from "./formula/names";
 export { PRESET_VERSION, PRESET_LIMITS, parsePreset, serializePreset } from "./preset/schema";
-export type { Preset, PresetGridKind, PresetLayer, PresetSlider, ParsePresetResult } from "./preset/schema";
+export type { Preset, PresetGridKind, PresetLayer, PresetSlider, PresetEquation, ParsePresetResult } from "./preset/schema";
 export { SHIPPED_PRESETS } from "./presets/shipped";
 export {
   EXPORT_WIDTH_PRESETS, MIN_EXPORT_WIDTH, MAX_EXPORT_WIDTH, MAX_EXPORT_SIDE, MAX_EXPORT_AREA, SAFE_EXPORT_AREA,

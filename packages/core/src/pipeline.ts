@@ -1,5 +1,6 @@
 import { compileFormula, FormulaError, type CompiledFormula } from "./formula/compile";
-import { createFunctions, FUNCTION_ARITY } from "./formula/functions";
+import { createFunctions, FUNCTION_ARITY, type FormulaFunctions } from "./formula/functions";
+import { findIdentifiers } from "./formula/rename";
 import { BUILTIN_VARIABLES, HEX_VARIABLES } from "./formula/names";
 import type { Cell, Grid } from "./grid/types";
 import { LAYER_PROPERTIES } from "./registry/properties";
@@ -37,7 +38,7 @@ const RESERVED_NAMES = new Set([
 export class PipelineError extends Error {
   constructor(
     message: string,
-    public kind: "slider" | "property" | "formulas" | "scene",
+    public kind: "slider" | "equation" | "property" | "formulas" | "scene",
     public propertyName?: string,
     public layerIndex?: number,
   ) {
@@ -46,15 +47,94 @@ export class PipelineError extends Error {
   }
 }
 
-/** Slider names are user input: they must be plain identifiers that cannot shadow built-ins. */
+/** Slider and equation names are user input: they must be plain identifiers that cannot shadow built-ins. */
+function checkVariableName(what: "slider" | "equation", name: string): void {
+  const label = what === "slider" ? "Slider" : "Equation";
+  if (typeof name !== "string" || !SLIDER_NAME.test(name)) throw new PipelineError(`Invalid ${what} name '${String(name)}'`, what, name);
+  if (RESERVED_NAMES.has(name)) throw new PipelineError(`${label} name '${name}' is reserved`, what, name);
+}
+
 export function checkSliders(sliders: Record<string, number>): void {
   for (const [name, value] of Object.entries(sliders)) {
-    if (!SLIDER_NAME.test(name)) throw new PipelineError(`Invalid slider name '${name}'`, "slider", name);
-    if (RESERVED_NAMES.has(name)) throw new PipelineError(`Slider name '${name}' is reserved`, "slider", name);
+    checkVariableName("slider", name);
     if (typeof value !== "number" || !Number.isFinite(value)) {
       throw new PipelineError(`Slider '${name}' must be a finite number`, "slider", name);
     }
   }
+}
+
+/** A named shared formula: evaluated once per cell and readable by every formula as a variable. */
+export interface EquationSpec {
+  name: string;
+  formula: string;
+}
+
+/** Name rules shared with sliders, plus uniqueness among equations and against the sliders. Throws PipelineError kind "equation". */
+export function checkEquationName(name: string): void {
+  checkVariableName("equation", name);
+}
+
+export function checkEquations(equations: EquationSpec[], sliders: Record<string, number> = {}): void {
+  if (!Array.isArray(equations)) throw new PipelineError("Equations must be a list of { name, formula }", "equation");
+  const seen = new Set<string>();
+  for (let i = 0; i < equations.length; i++) {
+    const eq = equations[i];
+    if (eq === null || typeof eq !== "object") throw new PipelineError(`Equation ${i + 1} must be an object with a name and a formula`, "equation");
+    checkEquationName(eq.name);
+    if (seen.has(eq.name)) throw new PipelineError(`Duplicate equation name '${eq.name}'`, "equation", eq.name);
+    if (Object.hasOwn(sliders, eq.name)) {
+      throw new PipelineError(`Equation name '${eq.name}' is already used by a slider`, "equation", eq.name);
+    }
+    if (typeof eq.formula !== "string") throw new PipelineError(`Formula of equation '${eq.name}' must be text`, "equation", eq.name);
+    seen.add(eq.name);
+  }
+}
+
+/**
+ * Compile the equations and return them in dependency order (an equation comes after every equation it uses).
+ * Compiled with `variables` (which must already contain every equation name). A self-reference or cycle is a
+ * FormulaError at the reference that closes it, with `equation` set. Input order decides ties.
+ */
+function compileEquations(
+  equations: EquationSpec[],
+  opts: { variables: string[]; functions: FormulaFunctions },
+): { name: string; fn: CompiledFormula }[] {
+  const byName = new Map<string, { name: string; formula: string; fn: CompiledFormula }>();
+  for (const eq of equations) {
+    try {
+      byName.set(eq.name, { ...eq, fn: compileFormula(eq.formula, opts) });
+    } catch (err) {
+      if (err instanceof FormulaError) err.equation = eq.name;
+      throw err;
+    }
+  }
+  const ordered: { name: string; fn: CompiledFormula }[] = [];
+  const done = new Set<string>();
+  const stack: string[] = [];
+  const visit = (name: string): void => {
+    const eq = byName.get(name)!;
+    stack.push(name);
+    for (const dep of eq.fn.variables) {
+      if (!byName.has(dep) || done.has(dep)) continue;
+      const at = stack.indexOf(dep);
+      if (at >= 0) {
+        const token = findIdentifiers(eq.formula).find((t) => t.name === dep);
+        const err = new FormulaError(
+          dep === name ? `Equation '${name}' uses itself` : `Circular reference: ${[...stack.slice(at), dep].join(" -> ")}`,
+          token?.start ?? 0,
+          token?.end ?? eq.formula.length,
+        );
+        err.equation = name;
+        throw err;
+      }
+      visit(dep);
+    }
+    stack.pop();
+    done.add(name);
+    ordered.push({ name, fn: eq.fn });
+  };
+  for (const eq of equations) if (!done.has(eq.name)) visit(eq.name);
+  return ordered;
 }
 
 export interface PipelineOptions {
@@ -64,6 +144,13 @@ export interface PipelineOptions {
   seed: number;
   /** Slider name to value. Names must be plain identifiers; values must be finite numbers. */
   sliders?: Record<string, number>;
+  /**
+   * Named shared formulas. Each is evaluated once per cell, in dependency order, into the scope that every formula
+   * reads. Names follow the slider rules and must differ from every slider name and each other.
+   */
+  equations?: EquationSpec[];
+  /** Like `onNonFinite` for an equation (it stays non-finite in scope, so each property that reads it falls back). */
+  onEquationNonFinite?: (name: string, count: number, total: number) => void;
   /**
    * Called once per property after evaluation if any cell's result was NaN or
    * infinite and was replaced by the default. `count` is how many cells fell
@@ -97,13 +184,22 @@ export interface CellRecord {
 export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
   const sliders = opts.sliders ?? {};
   checkSliders(sliders);
+  const equations = opts.equations ?? [];
+  checkEquations(equations, sliders);
   const functions = createFunctions(opts.seed);
-  const variables = [...BUILTIN_VARIABLES, ...(grid.kind === "hex" ? HEX_VARIABLES : []), ...Object.keys(sliders)];
+  const variables = [
+    ...BUILTIN_VARIABLES,
+    ...(grid.kind === "hex" ? HEX_VARIABLES : []),
+    ...Object.keys(sliders),
+    ...equations.map((eq) => eq.name),
+  ];
 
   const formulas = opts.formulas ?? {};
   if (typeof formulas !== "object" || Array.isArray(formulas)) {
     throw new PipelineError("Formulas must be an object of property name to text", "formulas");
   }
+  const orderedEquations = compileEquations(equations, { variables, functions });
+  const equationFallbacks = orderedEquations.map(() => 0);
   const compiled: Record<string, CompiledFormula> = {};
   for (const [prop, text] of Object.entries(formulas)) {
     if (!Object.hasOwn(PROPERTY_DEFAULTS, prop)) {
@@ -136,7 +232,7 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
   // x, y: always the column and row, on every grid.
   // q, s: cube coordinates on hex grids (undefined variables, and a compile
   //    error, on square grids). Only q and s are exposed because r means radius.
-  const scope: Record<string, number> = { ...sliders, t: 0, x: 0, y: 0, q: 0, s: 0, u: 0, v: 0, r: 0, theta: 0 };
+  const scope: Record<string, number> = { ...sliders, ...Object.fromEntries(orderedEquations.map((eq) => [eq.name, 0])), t: 0, x: 0, y: 0, q: 0, s: 0, u: 0, v: 0, r: 0, theta: 0 };
 
   const halfW = grid.width / 2;
   const halfH = grid.height / 2;
@@ -158,6 +254,11 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
     const dy = cell.cy - halfH;
     scope.r = Math.hypot(dx, dy) / rScale;
     scope.theta = Math.atan2(dy, dx);
+    for (let e = 0; e < orderedEquations.length; e++) {
+      const result = orderedEquations[e].fn(scope);
+      scope[orderedEquations[e].name] = result;
+      if (!Number.isFinite(result)) equationFallbacks[e]++;
+    }
     const values: Record<string, number> = {};
     for (let p = 0; p < props.length; p++) {
       const [prop, fallback, fn] = props[p];
@@ -172,6 +273,11 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
     records[i] = { cell, values };
   }
 
+  if (opts.onEquationNonFinite) {
+    orderedEquations.forEach((eq, e) => {
+      if (equationFallbacks[e] > 0) opts.onEquationNonFinite!(eq.name, equationFallbacks[e], cells.length);
+    });
+  }
   if (opts.onNonFinite) {
     props.forEach(([prop], p) => {
       if (fallbackCounts[p] > 0) opts.onNonFinite!(prop, fallbackCounts[p], cells.length);

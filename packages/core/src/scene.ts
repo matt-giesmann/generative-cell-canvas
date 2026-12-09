@@ -1,6 +1,6 @@
 import { FormulaError } from "./formula/compile";
 import type { Grid } from "./grid/types";
-import { checkSliders, evaluateGrid, PipelineError, type CellRecord } from "./pipeline";
+import { checkEquations, checkSliders, evaluateGrid, PipelineError, type CellRecord, type EquationSpec } from "./pipeline";
 import { getShape } from "./registry/shapes";
 
 /** Scene background color. Saturation and lightness are 0-1. */
@@ -22,11 +22,15 @@ export interface LayerSpec {
 export interface SceneSpec {
   background?: Background;
   layers: LayerSpec[];
+  /** Named shared formulas every layer's formulas (and each other) can read by name. */
+  equations?: EquationSpec[];
 }
 
 export interface SceneOptions {
   seed: number;
   sliders?: Record<string, number>;
+  /** Called once per equation that produced non-finite values, from the first layer's pass only (every layer sees the same values). */
+  onEquationNonFinite?: (name: string, count: number, total: number) => void;
   /** Like the pipeline's onNonFinite, plus the zero-based layer index. */
   onNonFinite?: (layerIndex: number, property: string, count: number, total: number) => void;
 }
@@ -63,7 +67,7 @@ function resolveBackground(bg: unknown): Background {
  * and the noise seed are shared.
  *
  * Errors: PipelineError kind "scene" for a malformed scene, an unknown shape or
- * a bad background; kind "slider"; and for a layer's own problems (unknown
+ * a bad background; kind "slider" or "equation" (bad, duplicate or clashing names); and for a layer's own problems (unknown
  * property, non-text formula) kind "property"/"formulas" with `layerIndex` set.
  * FormulaError carries `layerIndex` and `property`. Everything is validated
  * before any layer is evaluated where possible.
@@ -73,6 +77,7 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
     throw sceneError("Scene must be an object with a 'layers' array");
   }
   checkSliders(opts.sliders ?? {});
+  checkEquations(scene.equations ?? [], opts.sliders ?? {});
   const background = resolveBackground(scene.background);
   // Indexed loops, not forEach/map: those skip the holes of a sparse array.
   for (let i = 0; i < scene.layers.length; i++) {
@@ -91,12 +96,16 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
         formulas: layer.formulas ?? {},
         seed: opts.seed,
         sliders: opts.sliders,
+        equations: scene.equations,
+        onEquationNonFinite: i === 0 ? opts.onEquationNonFinite : undefined,
         onNonFinite: opts.onNonFinite ? (p, c, t) => opts.onNonFinite!(i, p, c, t) : undefined,
       });
       layers.push({ shape: layer.shape, records });
     } catch (err) {
-      if (err instanceof FormulaError) err.layerIndex = i;
-      else if (err instanceof PipelineError && err.kind !== "slider") err.layerIndex = i;
+      // Problems in a slider or an equation belong to no layer.
+      if (err instanceof FormulaError) {
+        if (err.equation === undefined) err.layerIndex = i;
+      } else if (err instanceof PipelineError && err.kind !== "slider" && err.kind !== "equation") err.layerIndex = i;
       throw err;
     }
   }

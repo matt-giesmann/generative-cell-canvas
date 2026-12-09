@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { checkDimensions, MAX_CELLS } from "../grid/dims";
-import { checkSliders, PipelineError, PROPERTY_DEFAULTS } from "../pipeline";
+import { checkEquationName, checkSliders, PipelineError, PROPERTY_DEFAULTS } from "../pipeline";
 import { getShape, listShapes } from "../registry/shapes";
 import type { Background } from "../scene";
 
@@ -8,7 +8,7 @@ import type { Background } from "../scene";
 export const PRESET_VERSION = 1 as const;
 
 /** Upper bounds that keep a hand-edited or generated file from being absurd. */
-export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, formulaLength: 2000, layerNameLength: 40, cellLayers: 4_000_000 });
+export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, equations: 32, formulaLength: 2000, layerNameLength: 40, cellLayers: 4_000_000 });
 
 export type PresetGridKind = "square" | "hex-flat" | "hex-pointy";
 const GRID_KINDS = ["square", "hex-flat", "hex-pointy"] as const;
@@ -19,6 +19,11 @@ export interface PresetLayer {
   name?: string;
   /** Property name to formula text. Missing or blank means the property default. */
   formulas: Record<string, string>;
+}
+
+export interface PresetEquation {
+  name: string;
+  formula: string;
 }
 
 export interface PresetSlider {
@@ -38,6 +43,8 @@ export interface Preset {
   background: Background;
   layers: PresetLayer[];
   sliders: PresetSlider[];
+  /** Optional named shared formulas (at most `PRESET_LIMITS.equations`). Absent in presets written before they existed. */
+  equations?: PresetEquation[];
 }
 
 export type ParsePresetResult = { ok: true; preset: Preset } | { ok: false; errors: string[] };
@@ -113,6 +120,20 @@ const sliderSchema = z
     if (s.value < s.min || s.value > s.max) ctx.addIssue({ code: "custom", path: ["value"], message: "must be between min and max" });
   });
 
+const equationSchema = z
+  .strictObject({
+    name: z.string("must be text"),
+    formula: z.string("must be text").max(PRESET_LIMITS.formulaLength, `is too long (the limit is ${PRESET_LIMITS.formulaLength} characters)`),
+  })
+  .superRefine((eq, ctx) => {
+    try {
+      checkEquationName(eq.name); // the pipeline's own rules: identifier regex and reserved names
+    } catch (err) {
+      if (!(err instanceof PipelineError)) throw err;
+      ctx.addIssue({ code: "custom", path: ["name"], message: err.message });
+    }
+  });
+
 const presetSchema = z
   .strictObject({
     version: z.literal(PRESET_VERSION),
@@ -127,6 +148,10 @@ const presetSchema = z
     background: z.strictObject({ hue: num, saturation: num, lightness: num }),
     layers: z.array(layerSchema, "must be a list").max(PRESET_LIMITS.layers, `must have at most ${PRESET_LIMITS.layers} layers`),
     sliders: z.array(sliderSchema, "must be a list").max(PRESET_LIMITS.sliders, `must have at most ${PRESET_LIMITS.sliders} sliders`),
+    equations: z
+      .array(equationSchema, "must be a list")
+      .max(PRESET_LIMITS.equations, `must have at most ${PRESET_LIMITS.equations} equations`)
+      .optional(),
   })
   .superRefine((p, ctx) => {
     const cells = p.grid.cols * p.grid.rows;
@@ -141,6 +166,12 @@ const presetSchema = z
     p.sliders.forEach((s, i) => {
       if (seen.has(s.name)) ctx.addIssue({ code: "custom", path: ["sliders", i, "name"], message: `duplicate slider name '${s.name}'` });
       seen.add(s.name);
+    });
+    const equationNames = new Set<string>();
+    (p.equations ?? []).forEach((eq, i) => {
+      if (equationNames.has(eq.name)) ctx.addIssue({ code: "custom", path: ["equations", i, "name"], message: `duplicate equation name '${eq.name}'` });
+      else if (seen.has(eq.name)) ctx.addIssue({ code: "custom", path: ["equations", i, "name"], message: `equation name '${eq.name}' is already used by a slider` });
+      equationNames.add(eq.name);
     });
   });
 
@@ -229,6 +260,9 @@ export function serializePreset(preset: Preset): string {
     },
     layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...l.formulas } })),
     sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
+    ...(preset.equations && preset.equations.length > 0
+      ? { equations: preset.equations.map((e) => ({ name: e.name, formula: e.formula })) }
+      : {}),
   };
   return `${JSON.stringify(ordered, null, 2)}\n`;
 }

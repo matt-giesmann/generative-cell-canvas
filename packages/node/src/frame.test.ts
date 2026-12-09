@@ -108,6 +108,28 @@ describe("buildFrame", () => {
   });
 });
 
+describe("buildFrame equations", () => {
+  const preset = (equations: { name: string; formula: string }[], size = "n / 4") =>
+    makePreset({ grid: { kind: "square", cols: 2, rows: 1 }, equations, layers: [{ shape: "circle", formulas: { size } }] });
+
+  it("evaluates equations the layers read", () => {
+    const r = buildFrame(preset([{ name: "n", formula: "x + 1" }]));
+    expect(r.ok && r.frame.scene.layers[0].records.map((c) => c.values.size)).toEqual([0.25, 0.5]);
+  });
+
+  it("collects a warning for a non-finite equation", () => {
+    const r = buildFrame(preset([{ name: "n", formula: "1 / 0" }]));
+    expect(r.ok && r.frame.warnings).toContain("equation n: 2 of 2 cells were not finite numbers");
+  });
+
+  it("describes an equation error with its name and position", () => {
+    const r = buildFrame(preset([{ name: "n", formula: "1 + n" }]));
+    expect(!r.ok && r.errors[0]).toBe("equation n: Equation 'n' uses itself (chars 4-5)");
+    const bad = buildFrame(preset([{ name: "x", formula: "1" }]));
+    expect(!bad.ok && bad.errors[0]).toBe("Equation name 'x' is reserved");
+  });
+});
+
 describe("describeEvalError", () => {
   it("falls back to the message for other errors", () => {
     expect(describeEvalError(new Error("boom"))).toBe("boom");

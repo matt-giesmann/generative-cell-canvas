@@ -47,7 +47,11 @@ export function createPresetGrid(grid: Preset["grid"]): Grid {
 export function describeEvalError(err: unknown): string {
   if (err instanceof FormulaError) {
     const where = err.start === err.end ? `at char ${err.start}` : `chars ${err.start}-${err.end}`;
-    const place = [err.layerIndex !== undefined ? `layer ${err.layerIndex + 1}` : null, err.property ?? null]
+    const place = [
+      err.layerIndex !== undefined ? `layer ${err.layerIndex + 1}` : null,
+      err.equation !== undefined ? `equation ${err.equation}` : null,
+      err.property ?? null,
+    ]
       .filter(Boolean)
       .join(", ");
     return `${place ? `${place}: ` : ""}${err.message} (${where})`;
@@ -89,10 +93,13 @@ export function buildFrame(preset: Preset, options: FrameOptions = {}): FrameRes
       {
         background: { ...preset.background },
         layers: preset.layers.map((l) => ({ shape: l.shape, formulas: { ...l.formulas } })),
+        equations: (preset.equations ?? []).map((e) => ({ name: e.name, formula: e.formula })),
       },
       {
         seed: options.seed ?? preset.seed,
         sliders,
+        onEquationNonFinite: (name, count, total) =>
+          warnings.push(`equation ${name}: ${count} of ${total} cells were not finite numbers`),
         onNonFinite: (layer, property, count, total) =>
           warnings.push(`layer ${layer + 1} ${property}: ${count} of ${total} cells were not finite numbers; the default is used there`),
       }
