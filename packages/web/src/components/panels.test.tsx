@@ -6,8 +6,9 @@ import { App } from "../App";
 import { formatSliderValue } from "./SlidersPanel";
 import { contextOf } from "../test/fakeCanvas";
 import { formulaText, setFormulaText } from "../test/editors";
+import { layerTabs, openTab } from "../test/openTab";
 
-const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
+const tabs = () => layerTabs().map((t) => t.textContent);
 
 describe("sliders panel", () => {
   it("starts with no sliders and adds one named k1 at 0.5", async () => {
@@ -62,9 +63,11 @@ describe("scene panel", () => {
   it("applies edited JSON to the editor", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     const text = screen.getByLabelText("Scene JSON");
     fireEvent.change(text, { target: { value: JSON.stringify({ layers: [{ shape: "circle", formulas: { size: "0.5" } }] }) } });
     await user.click(screen.getByRole("button", { name: "Apply JSON" }));
+    openTab("Gen config");
     expect(tabs()).toEqual(["Layer 1: circle"]);
     expect(formulaText(screen.getByLabelText("size"))).toBe("0.5");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -73,15 +76,18 @@ describe("scene panel", () => {
   it("explains invalid JSON and leaves the editor alone", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     fireEvent.change(screen.getByLabelText("Scene JSON"), { target: { value: "{ nope" } });
     await user.click(screen.getByRole("button", { name: "Apply JSON" }));
     expect(screen.getByText(/Not valid JSON/).getAttribute("role")).toBe("alert");
+    openTab("Gen config");
     expect(tabs()).toHaveLength(2);
   });
 
   it("reverts a draft", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     const text = screen.getByLabelText("Scene JSON") as HTMLTextAreaElement;
     const original = text.value;
     fireEvent.change(text, { target: { value: "{}" } });
@@ -159,6 +165,7 @@ describe("scene panel keeps grid and sliders", () => {
     render(<App />);
     await user.selectOptions(screen.getByLabelText("Grid"), "hex-flat");
     await user.click(screen.getByRole("button", { name: "Add slider" }));
+    openTab("Setup");
     fireEvent.change(screen.getByLabelText("Scene JSON"), {
       target: { value: JSON.stringify({ layers: [{ shape: "circle", formulas: { size: "k1" } }] }) },
     });
@@ -171,8 +178,11 @@ describe("scene panel keeps grid and sliders", () => {
   it("keeps a draft while other things change, and Revert then shows the current scene", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     fireEvent.change(screen.getByLabelText("Scene JSON"), { target: { value: "{}" } });
+    openTab("Gen config");
     await user.click(screen.getByRole("button", { name: "Add layer" }));
+    openTab("Setup");
     expect((screen.getByLabelText("Scene JSON") as HTMLTextAreaElement).value).toBe("{}");
     await user.click(screen.getByRole("button", { name: "Revert JSON" }));
     expect(JSON.parse((screen.getByLabelText("Scene JSON") as HTMLTextAreaElement).value).layers).toHaveLength(3);
@@ -181,9 +191,12 @@ describe("scene panel keeps grid and sliders", () => {
   it("warns when the scene changed after the JSON draft was started, and not before", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     fireEvent.change(screen.getByLabelText("Scene JSON"), { target: { value: "{}" } });
     expect(screen.queryByText(/changed since you started editing/)).toBeNull();
+    openTab("Gen config");
     await user.click(screen.getByRole("button", { name: "Add layer" }));
+    openTab("Setup");
     expect(screen.getByText(/changed since you started editing/).textContent).toMatch(/Apply JSON will replace/);
     await user.click(screen.getByRole("button", { name: "Revert JSON" }));
     expect(screen.queryByText(/changed since you started editing/)).toBeNull();
@@ -211,7 +224,7 @@ describe("scene panel keeps grid and sliders", () => {
     const addSlider = screen.getByRole("button", { name: "Add slider" }) as HTMLButtonElement;
     for (let i = 0; i < 30; i++) fireEvent.click(addLayer);
     expect(addLayer.disabled).toBe(true);
-    expect(screen.getAllByRole("tab")).toHaveLength(PRESET_LIMITS.layers);
+    expect(layerTabs()).toHaveLength(PRESET_LIMITS.layers);
     expect(screen.getByText(/at most 32 layers/)).toBeTruthy();
     expect(addLayer.getAttribute("aria-describedby")).toBeTruthy();
     for (let i = 0; i < 32; i++) fireEvent.click(addSlider);
@@ -231,6 +244,7 @@ describe("scene panel keeps grid and sliders", () => {
   it("shows a bad scene as an alert", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     fireEvent.change(screen.getByLabelText("Scene JSON"), { target: { value: "[]" } });
     await user.click(screen.getByRole("button", { name: "Apply JSON" }));
     expect(screen.getByText(/Scene must be an object/).getAttribute("role")).toBe("alert");

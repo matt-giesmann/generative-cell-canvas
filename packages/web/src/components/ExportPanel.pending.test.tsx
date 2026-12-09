@@ -5,6 +5,7 @@ import { scheduler } from "../export/scheduler";
 import { readFileText } from "../files";
 import { createPresetStore } from "../storage/presetStore";
 import { MemoryStorage } from "../test/memoryStorage";
+import { openTab } from "../test/openTab";
 
 let blobs: Blob[];
 let clicks: string[];
@@ -25,6 +26,7 @@ afterEach(() => {
 describe("export while the frame is pending (debounced large grid)", () => {
   it("exports the current editor state, not the stale image on screen", async () => {
     render(<App frameDelayMs={120} store={createPresetStore(new MemoryStorage())} exportStorage={new MemoryStorage()} />);
+    openTab("Export");
     fireEvent.change(screen.getByLabelText("Columns"), { target: { value: "60" } }); // 60 x 20: computed at once, shown
     fireEvent.change(screen.getByLabelText("Rows"), { target: { value: "60" } }); // 60 x 60 = 3600 cells: waits
     expect(screen.getByText("Updating...")).toBeTruthy();
@@ -41,6 +43,7 @@ describe("export while the frame is pending (debounced large grid)", () => {
 
   it("reuses the shown frame when nothing is pending (the export is of the picture on screen)", async () => {
     render(<App frameDelayMs={120} store={createPresetStore(new MemoryStorage())} exportStorage={new MemoryStorage()} />);
+    openTab("Export");
     fireEvent.change(screen.getByLabelText("Columns"), { target: { value: "30" } }); // small: computed at once
     expect(screen.queryByText("Updating...")).toBeNull();
     const panel = within(screen.getByRole("region", { name: "Export image" }));
@@ -51,6 +54,7 @@ describe("export while the frame is pending (debounced large grid)", () => {
 
   it("exports a pending seed change: the file differs from the one for the shown (old) seed", async () => {
     render(<App frameDelayMs={120} store={createPresetStore(new MemoryStorage())} exportStorage={new MemoryStorage()} />);
+    openTab("Export");
     fireEvent.change(screen.getByLabelText("Columns"), { target: { value: "60" } });
     fireEvent.change(screen.getByLabelText("Rows"), { target: { value: "60" } });
     act(() => { vi.advanceTimersByTime(120); }); // the 60 x 60 frame is now shown (seed 1)

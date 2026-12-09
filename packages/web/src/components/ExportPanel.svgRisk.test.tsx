@@ -6,6 +6,7 @@ import { App } from "../App";
 import { scheduler } from "../export/scheduler";
 import { createPresetStore } from "../storage/presetStore";
 import { MemoryStorage } from "../test/memoryStorage";
+import { openTab } from "../test/openTab";
 
 vi.mock("@gcc/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@gcc/core")>()),
@@ -25,6 +26,7 @@ afterEach(() => vi.restoreAllMocks());
 const mount = (bytes: number) => {
   vi.mocked(estimateSvgBytes).mockReturnValue(bytes);
   render(<App store={createPresetStore(new MemoryStorage())} exportStorage={new MemoryStorage()} />);
+  openTab("Export");
   const panel = within(screen.getByRole("region", { name: "Export image" }));
   return { panel, user: userEvent.setup() };
 };

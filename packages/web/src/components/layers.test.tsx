@@ -1,20 +1,21 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App";
 import { contextOf } from "../test/fakeCanvas";
 import { groupProperties } from "./LayerEditor";
 import { formulaText, placeholderOf, setFormulaText, viewOf } from "../test/editors";
 import { forEachDiagnostic } from "@codemirror/lint";
+import { layerTabs, openTab } from "../test/openTab";
 
 const canvas = () => screen.getByLabelText("Generated image") as HTMLCanvasElement;
-const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
+const tabs = () => layerTabs().map((t) => t.textContent);
 
 describe("layer tabs", () => {
   it("shows one tab per layer, in draw order, with the first selected", () => {
     render(<App />);
     expect(tabs()).toEqual(["Layer 1: polygon", "Layer 2: polygon"]);
-    expect(screen.getAllByRole("tab")[0].getAttribute("aria-selected")).toBe("true");
+    expect(layerTabs()[0].getAttribute("aria-selected")).toBe("true");
   });
 
   it("adds a layer, selects it, and draws nothing extra for an empty polygon layer's formulas", async () => {
@@ -22,7 +23,7 @@ describe("layer tabs", () => {
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Add layer" }));
     expect(tabs()).toHaveLength(3);
-    expect(screen.getAllByRole("tab")[2].getAttribute("aria-selected")).toBe("true");
+    expect(layerTabs()[2].getAttribute("aria-selected")).toBe("true");
   });
 
   it("removes the selected layer", async () => {
@@ -39,7 +40,7 @@ describe("layer tabs", () => {
     await user.selectOptions(screen.getByLabelText("Shape"), "circle"); // layer 3 becomes a circle
     await user.click(screen.getByRole("button", { name: "Move layer earlier" }));
     expect(tabs()).toEqual(["Layer 1: polygon", "Layer 2: circle", "Layer 3: polygon"]);
-    expect(screen.getAllByRole("tab")[1].getAttribute("aria-selected")).toBe("true");
+    expect(layerTabs()[1].getAttribute("aria-selected")).toBe("true");
   });
 
   it("disables the move buttons at the ends", () => {
@@ -52,7 +53,7 @@ describe("layer tabs", () => {
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Remove layer" }));
     await user.click(screen.getByRole("button", { name: "Remove layer" }));
-    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(within(screen.getByRole("tablist", { name: "Layers" })).queryAllByRole("tab")).toHaveLength(0);
     expect(screen.getByText(/no layers/i)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -75,7 +76,7 @@ describe("layer editor", () => {
     const user = userEvent.setup();
     render(<App />);
     expect(formulaText(screen.getByLabelText("size"))).toBe("0.5 + 0.4 * noise(u * 4, v * 4)");
-    await user.click(screen.getAllByRole("tab")[1]);
+    await user.click(layerTabs()[1]);
     expect(formulaText(screen.getByLabelText("size"))).toBe("0.2 + 0.15 * sin(x * 0.7)");
   });
 
@@ -141,9 +142,9 @@ describe("layer editor", () => {
     const user = userEvent.setup();
     render(<App />);
     setFormulaText(screen.getByLabelText("size"), "0.11");
-    await user.click(screen.getAllByRole("tab")[1]);
+    await user.click(layerTabs()[1]);
     expect(formulaText(screen.getByLabelText("size"))).toBe("0.2 + 0.15 * sin(x * 0.7)");
-    await user.click(screen.getAllByRole("tab")[0]);
+    await user.click(layerTabs()[0]);
     expect(formulaText(screen.getByLabelText("size"))).toBe("0.11");
   });
 
@@ -164,7 +165,7 @@ describe("layer editor", () => {
 });
 
 describe("tab keyboard model and accessibility", () => {
-  const tabEls = () => screen.getAllByRole("tab") as HTMLButtonElement[];
+  const tabEls = () => layerTabs() as HTMLButtonElement[];
 
   it("uses a roving tabindex", async () => {
     const user = userEvent.setup();
@@ -197,12 +198,12 @@ describe("tab keyboard model and accessibility", () => {
   it("labels the tabpanel with the selected tab", async () => {
     const user = userEvent.setup();
     render(<App />);
-    const panel = screen.getByRole("tabpanel");
+    const panel = screen.getByRole("tabpanel", { name: /^Layer \d/ });
     expect(panel.id).toBe("layer-panel");
     expect(tabEls()[0].getAttribute("aria-controls")).toBe("layer-panel");
     expect(panel.getAttribute("aria-labelledby")).toBe(tabEls()[0].id);
     await user.click(tabEls()[1]);
-    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabEls()[1].id);
+    expect(screen.getByRole("tabpanel", { name: /^Layer \d/ }).getAttribute("aria-labelledby")).toBe(tabEls()[1].id);
   });
 
   it("marks the tab of a layer with an error even when another layer is selected", async () => {

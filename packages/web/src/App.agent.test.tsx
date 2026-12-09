@@ -10,11 +10,12 @@ import { contextOf } from "./test/fakeCanvas";
 import { formulaText, setFormulaText } from "./test/editors";
 import { FakeSocket, WELCOME } from "./test/fakeSocket";
 import { MemoryStorage } from "./test/memoryStorage";
+import { layerTabs, openTab } from "./test/openTab";
 
 const TOKEN = "tok_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123";
 const PORT = 4321;
 const HASH = `#bridge=${PORT}&token=${TOKEN}`;
-const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
+const tabs = () => layerTabs().map((t) => t.textContent);
 const seed = () => (screen.getByLabelText("Seed") as HTMLInputElement).value;
 const preset = (i: number) => JSON.parse(JSON.stringify(SHIPPED_PRESETS[i])) as Record<string, unknown>;
 const responses = (s: FakeSocket) => s.sentJson().filter((m) => m.type === "response");
@@ -53,6 +54,7 @@ describe("nothing connects by itself", () => {
 
   it("with no link at all: no socket, Connect disabled", () => {
     mount();
+    openTab("Setup");
     expect(FakeSocket.instances).toHaveLength(0);
     expect((screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -115,6 +117,7 @@ describe("nothing connects by itself", () => {
 
   it("a link made by buildLink works pasted into a page that was opened without one", async () => {
     const ctx = mount();
+    openTab("Setup");
     await ctx.user.click(screen.getByLabelText("Link from the agent"));
     await ctx.user.paste(buildLink("http://localhost:5173", PORT, TOKEN));
     expect(FakeSocket.instances).toHaveLength(0);
@@ -156,6 +159,7 @@ describe("an agent at work", () => {
   it("set_preset with a shipped preset changes the canvas, the Seed field and the layer tabs", async () => {
     const ctx = mount({ hash: HASH });
     const socket = await connect(ctx);
+    openTab("Gen config");
     const canvas = document.querySelector("canvas") as HTMLCanvasElement;
     const before = { fills: contextOf(canvas).fill.mock.calls.length, seed: seed(), tabs: tabs() };
     const target = SHIPPED_PRESETS[3];
@@ -180,6 +184,7 @@ describe("an agent at work", () => {
   it("Undo agent changes puts the previous scene back and the button goes away", async () => {
     const ctx = mount({ hash: HASH });
     const socket = await connect(ctx);
+    openTab("Gen config");
     const before = { seed: seed(), tabs: tabs() };
     send(socket, "r1", "set_preset", { preset: preset(3) });
     await ctx.user.click(await screen.findByRole("button", { name: "Undo agent changes" }));
@@ -225,14 +230,18 @@ describe("an agent at work", () => {
   it("while paused, set_preset gets an error reply and the scene is unchanged; reads still work", async () => {
     const ctx = mount({ hash: HASH });
     const socket = await connect(ctx);
+    openTab("Gen config");
     const before = { seed: seed(), tabs: tabs() };
+    openTab("Setup");
     await ctx.user.click(screen.getByRole("button", { name: "Pause" }));
     expect(screen.getByText("Agent connected (paused)")).toBeTruthy();
     send(socket, "r1", "set_preset", { preset: preset(3) });
     await waitFor(() => expect(responses(socket)).toHaveLength(1));
     expect(responses(socket)[0]).toMatchObject({ ok: false, error: { code: "paused" } });
     expect(seed()).toBe(before.seed);
+    openTab("Gen config");
     expect(tabs()).toEqual(before.tabs);
+    openTab("Setup");
     send(socket, "r2", "get_state", {});
     await waitFor(() => expect(responses(socket)).toHaveLength(2));
     expect(responses(socket)[1]).toMatchObject({ ok: true, result: { paused: true } });
@@ -265,7 +274,7 @@ describe("an agent at work", () => {
 
 const edit = (socket: FakeSocket, id: string, edits: unknown[], baseRevision?: number) =>
   send(socket, id, "apply_edits", { edits, ...(baseRevision !== undefined ? { baseRevision } : {}) });
-const selectedTab = () => screen.getAllByRole("tab").findIndex((t) => t.getAttribute("aria-selected") === "true");
+const selectedTab = () => layerTabs().findIndex((t) => t.getAttribute("aria-selected") === "true");
 const lastChange = () => screen.queryByText(/^Last change:/)?.textContent ?? null;
 
 describe("live edits (apply_edits)", () => {
@@ -289,7 +298,8 @@ describe("live edits (apply_edits)", () => {
   it("does not move the user's selected layer tab when the agent adds a layer in front of it", async () => {
     const ctx = mount({ hash: HASH });
     const socket = await connect(ctx);
-    await ctx.user.click(screen.getAllByRole("tab")[1]);
+    openTab("Gen config");
+    await ctx.user.click(layerTabs()[1]);
     const before = selectedTab();
     expect(before).toBe(1);
     const count = tabs().length;
@@ -301,10 +311,11 @@ describe("live edits (apply_edits)", () => {
   it("a formula that does not compile is applied: the reply carries the error and the layer tab shows its error dot", async () => {
     const ctx = mount({ hash: HASH });
     const socket = await connect(ctx);
+    openTab("Gen config");
     edit(socket, "r1", [{ op: "setFormula", layer: 1, property: "size", formula: "nope(" }]);
     await waitFor(() => expect(responses(socket)).toHaveLength(1));
     expect(responses(socket)[0]).toMatchObject({ ok: true, result: { applied: 1, frame: { ok: false, layerIndex: 1, property: "size" } } });
-    await waitFor(() => expect(screen.getAllByRole("tab")[1].querySelector("[data-testid=layer-error-marker]")).not.toBeNull());
+    await waitFor(() => expect(layerTabs()[1].querySelector("[data-testid=layer-error-marker]")).not.toBeNull());
   });
 
   it("an invalid operation gets an error reply that names the operation, and the scene is unchanged", async () => {
@@ -321,6 +332,7 @@ describe("live edits (apply_edits)", () => {
   it("Undo agent changes reverts a whole run of two requests with one click", async () => {
     const ctx = mount({ hash: HASH });
     const socket = await connect(ctx);
+    openTab("Gen config");
     const before = { seed: seed(), size: formulaText(screen.getByLabelText("size")), tabs: tabs() };
     edit(socket, "r1", [{ op: "setSeed", seed: 11 }]);
     await waitFor(() => expect(responses(socket)).toHaveLength(1));

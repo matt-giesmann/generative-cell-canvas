@@ -6,6 +6,8 @@ import { useFrameInput, useFrameState } from "./useFrame";
 import { useAutosave } from "./useAutosave";
 import { createPresetStore, type PresetStore, type StorageLike } from "./storage/presetStore";
 import { ExportPanel } from "./components/ExportPanel";
+import { ExportImport } from "./components/ExportImport";
+import { OptionsTabs } from "./components/OptionsTabs";
 import { CanvasView } from "./components/CanvasView";
 import { RenderBoundary } from "./components/RenderBoundary";
 import { StatusBar } from "./components/StatusBar";
@@ -56,10 +58,15 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
     if (result.ok) setFrame(result.frame);
   }, [result]);
 
+  const [tab, setTab] = useState("gen");
   const bridge = useAgentBridge({ state, dispatch, result, pending, name, createSocket: bridgeSocket });
   // A link in the address bar is only remembered, never used: the user presses Connect.
   // `n` changes when a new link arrives, which remounts the panel with that link (a bad link comes back as an error it shows).
   const [arrived, setArrived] = useState(() => ({ n: 0, link: agentEnabled ? readHashLink() : null }));
+  // An arriving agent link switches to Setup, where the Agent panel is.
+  useEffect(() => {
+    if (agentEnabled && arrived.link) setTab("setup");
+  }, [agentEnabled, arrived]);
   useEffect(() => {
     if (!agentEnabled) return;
     // The token must not stay in the address bar or the history entry. Idempotent, so StrictMode's second run is harmless.
@@ -86,16 +93,47 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
         </main>
       }
       right={
-        <aside className="flex flex-col gap-4">
-          {agentEnabled && <AgentPanel key={`link-${arrived.n}`} bridge={bridge} initialLink={arrived.link} />}
-          <GridPanel state={state} dispatch={dispatch} />
-          <BackgroundPanel state={state} dispatch={dispatch} />
-          <LayerTabs state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />
-          <LayerEditor state={state} dispatch={dispatch} error={result.ok ? null : result} />
-          <SlidersPanel state={state} dispatch={dispatch} />
-          <PresetsPanel state={state} dispatch={dispatch} store={store} name={name} onNameChange={setName} startupNotice={draft.notice} autosaveNote={autosaveNote} />
-          <ExportPanel input={input} result={result} pending={pending} name={name} storage={exportStorage} />
-          <ScenePanel key={`scene-${state.loadCount}`} state={state} dispatch={dispatch} />
+        <aside className="flex flex-col">
+          <OptionsTabs
+            selected={tab}
+            onSelect={setTab}
+            tabs={[
+              {
+                id: "setup",
+                label: "Setup",
+                content: (
+                  <>
+                    {agentEnabled && <AgentPanel key={`link-${arrived.n}`} bridge={bridge} initialLink={arrived.link} />}
+                    <PresetsPanel state={state} dispatch={dispatch} store={store} name={name} onNameChange={setName} startupNotice={draft.notice} autosaveNote={autosaveNote} />
+                    <GridPanel state={state} dispatch={dispatch} />
+                    <BackgroundPanel state={state} dispatch={dispatch} />
+                    <ScenePanel key={`scene-${state.loadCount}`} state={state} dispatch={dispatch} />
+                  </>
+                ),
+              },
+              {
+                id: "gen",
+                label: "Gen config",
+                content: (
+                  <>
+                    <LayerTabs state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />
+                    <LayerEditor state={state} dispatch={dispatch} error={result.ok ? null : result} />
+                    <SlidersPanel state={state} dispatch={dispatch} />
+                  </>
+                ),
+              },
+              {
+                id: "export",
+                label: "Export",
+                content: (
+                  <>
+                    <ExportPanel input={input} result={result} pending={pending} name={name} storage={exportStorage} />
+                    <ExportImport state={state} dispatch={dispatch} name={name} onImported={(preset) => setName(preset.name ?? "")} />
+                  </>
+                ),
+              },
+            ]}
+          />
         </aside>
       }
     />

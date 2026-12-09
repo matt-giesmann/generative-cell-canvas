@@ -5,8 +5,9 @@ import { SHIPPED_PRESETS } from "@gcc/core";
 import { App } from "./App";
 import { createPresetStore, DRAFT_KEY } from "./storage/presetStore";
 import { MemoryStorage } from "./test/memoryStorage";
+import { layerTabs, openTab } from "./test/openTab";
 
-const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
+const tabs = () => layerTabs().map((t) => t.textContent);
 
 afterEach(() => vi.useRealTimers());
 

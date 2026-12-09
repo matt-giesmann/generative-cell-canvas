@@ -5,13 +5,15 @@ import { SHIPPED_PRESETS } from "@gcc/core";
 import { App } from "../App";
 import { createPresetStore, PRESETS_KEY } from "../storage/presetStore";
 import { MemoryStorage } from "../test/memoryStorage";
+import { layerTabs, openTab } from "../test/openTab";
 
 const setup = (mem = new MemoryStorage()) => {
   const store = createPresetStore(mem);
   render(<App store={store} />);
+  openTab("Setup");
   return { store, mem, user: userEvent.setup() };
 };
-const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
+const tabs = () => layerTabs().map((t) => t.textContent);
 const seed = () => (screen.getByLabelText("Seed") as HTMLInputElement).value;
 
 describe("presets panel: shipped presets", () => {
@@ -24,6 +26,7 @@ describe("presets panel: shipped presets", () => {
     expect((screen.getByLabelText("Columns") as HTMLInputElement).value).toBe("24");
     expect((screen.getByLabelText("scale value") as HTMLInputElement).value).toBe("4");
     expect((screen.getByLabelText("shift value") as HTMLInputElement).value).toBe("200");
+    openTab("Gen config");
     expect(tabs()).toEqual(["Layer 1: circle"]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -110,6 +113,7 @@ describe("presets panel: saved presets", () => {
 
   it("says so when storage is unavailable, and Save reports it", async () => {
     render(<App store={createPresetStore(null)} />);
+    openTab("Setup");
     expect(screen.getByText("Saving presets is not available in this browser.")).toBeTruthy();
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Preset name"), "X");
@@ -140,6 +144,7 @@ describe("presets panel: review fixes", () => {
     const text = (screen.getByLabelText("Scene JSON") as HTMLTextAreaElement).value;
     expect(text).not.toBe("{ stale");
     await user.click(screen.getByRole("button", { name: "Apply JSON" }));
+    openTab("Gen config");
     expect(tabs()).toEqual(["Layer 1: circle"]);
     expect((screen.getByLabelText("scale value") as HTMLInputElement).value).toBe("4");
   });
@@ -206,6 +211,7 @@ describe("presets panel: review fixes", () => {
 
   it("keeps store notices out of the live region", () => {
     render(<App store={createPresetStore(null)} />);
+    openTab("Setup");
     const notice = screen.getByText("Saving presets is not available in this browser.");
     expect(notice.closest("[aria-live]")).toBeNull();
   });

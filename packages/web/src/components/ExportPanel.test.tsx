@@ -9,6 +9,7 @@ import { readFileText } from "../files";
 import { createPresetStore } from "../storage/presetStore";
 import { canvasBehavior } from "../test/fakeCanvas";
 import { MemoryStorage } from "../test/memoryStorage";
+import { openTab } from "../test/openTab";
 
 let blobs: Blob[];
 let clicks: string[];
@@ -24,6 +25,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const mount = (exportMem = new MemoryStorage(), presetMem = new MemoryStorage()) => {
   const view = render(<App store={createPresetStore(presetMem)} exportStorage={exportMem} />);
+  openTab("Export");
   return { exportMem, presetMem, unmount: view.unmount, user: userEvent.setup() };
 };
 const panel = () => within(screen.getByRole("region", { name: "Export image" }));
@@ -64,7 +66,9 @@ describe("export panel: layout and sizes", () => {
 
   it("says why there is no size while the scene has an error", async () => {
     const { user } = mount();
+    openTab("Setup");
     await user.clear(screen.getByLabelText("Rows"));
+    openTab("Export");
     expect(panel().getByText("Fix the errors in the scene to see the export sizes.")).toBeTruthy();
   });
 });
@@ -138,7 +142,9 @@ describe("export panel: PNG", () => {
 
   it("names the file after the preset name", async () => {
     const { user } = mount();
+    openTab("Setup");
     await user.type(screen.getByLabelText("Preset name"), "My scene");
+    openTab("Export");
     await user.selectOptions(panel().getByLabelText("Image width"), "2160");
     await user.click(pngButton());
     await waitFor(() => expect(clicks).toEqual(["My-scene.png"]));
@@ -182,7 +188,9 @@ describe("export panel: PNG", () => {
 
   it("refuses to export a scene that has an error, naming the error", async () => {
     const { user } = mount();
+    openTab("Setup");
     await user.clear(screen.getByLabelText("Rows"));
+    openTab("Export");
     await user.click(pngButton());
     expect((await panel().findByRole("alert")).textContent).toBe("Cannot export: Rows must be a number from 1 to 100");
     expect(clicks).toEqual([]);
@@ -195,6 +203,7 @@ describe("export panel: names and stale messages", () => {
     store.saveDraft({ ...SHIPPED_PRESETS[3], name: "Restored one" });
     const user = userEvent.setup();
     render(<App store={store} exportStorage={new MemoryStorage()} />);
+    openTab("Export");
     await user.click(pngButton());
     await waitFor(() => expect(clicks).toEqual(["Restored-one.png"]));
   });
@@ -211,7 +220,9 @@ describe("export panel: names and stale messages", () => {
     const { user } = mount();
     await user.click(pngButton());
     await waitFor(() => expect(panel().getByText(/^Exported image\.png/)).toBeTruthy());
+    openTab("Setup");
     await user.type(screen.getByLabelText("Preset name"), "x");
+    openTab("Export");
     expect(panel().queryByText(/^Exported image\.png/)).toBeNull();
   });
 });
@@ -231,7 +242,9 @@ describe("export panel: SVG", () => {
 
   it("uses the preset name for the file name and the title", async () => {
     const { user } = mount();
+    openTab("Setup");
     await user.type(screen.getByLabelText("Preset name"), "Hex & rings");
+    openTab("Export");
     await user.click(svgButton());
     await waitFor(() => expect(clicks).toEqual(["Hex-rings.svg"]));
     expect(await readFileText(blobs[0])).toContain("<title>Hex &amp; rings</title>");
@@ -257,6 +270,7 @@ describe("export panel: settings and the rest of the app", () => {
     // A new mount reads them back.
     unmount();
     render(<App store={createPresetStore(new MemoryStorage())} exportStorage={exportMem} />);
+    openTab("Export");
     expect((panel().getByLabelText("Image width") as HTMLSelectElement).value).toBe("2160");
     expect((panel().getByLabelText("Transparent background") as HTMLInputElement).checked).toBe(true);
   });
@@ -274,6 +288,7 @@ describe("export panel: settings and the rest of the app", () => {
     fireEvent.change(field, { target: { value: "5000" } });
     unmount();
     render(<App store={createPresetStore(new MemoryStorage())} exportStorage={exportMem} />);
+    openTab("Export");
     expect((panel().getByLabelText("Image width") as HTMLSelectElement).value).toBe("custom");
     expect((panel().getByLabelText("Custom width (px)") as HTMLInputElement).value).toBe("5000");
   });

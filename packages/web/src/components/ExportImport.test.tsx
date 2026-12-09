@@ -6,12 +6,14 @@ import { App } from "../App";
 import { readFileText } from "../files";
 import { createPresetStore } from "../storage/presetStore";
 import { MemoryStorage } from "../test/memoryStorage";
+import { layerTabs, openTab } from "../test/openTab";
 
 const setup = () => {
   render(<App store={createPresetStore(new MemoryStorage())} />);
+  openTab("Export");
   return userEvent.setup();
 };
-const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
+const tabs = () => layerTabs().map((t) => t.textContent);
 const seed = () => (screen.getByLabelText("Seed") as HTMLInputElement).value;
 const paste = (text: string) => fireEvent.change(screen.getByLabelText("Paste preset JSON"), { target: { value: text } });
 const good = () => serializePreset({ ...SHIPPED_PRESETS[3], name: "Imported one", seed: 31 });
@@ -31,7 +33,9 @@ describe("export", () => {
   it("downloads <name>.gcc.json holding a valid preset of the working scene", async () => {
     const user = setup();
     fireEvent.change(screen.getByLabelText("Seed"), { target: { value: "13" } });
+    openTab("Setup");
     await user.type(screen.getByLabelText("Preset name"), "Export me");
+    openTab("Export");
     await user.click(screen.getByRole("button", { name: "Export JSON" }));
     expect(clicks).toEqual(["Export-me.gcc.json"]);
     const parsed = parsePreset(JSON.parse(await readFileText(blobs[0])));
@@ -48,10 +52,12 @@ describe("export", () => {
 
   it("explains why it cannot export and downloads nothing", async () => {
     const user = setup();
+    openTab("Setup");
     await user.clear(screen.getByLabelText("Rows"));
+    openTab("Export");
     await user.click(screen.getByRole("button", { name: "Export JSON" }));
-    // The status bar shows the same problem, so look only inside the Presets panel.
-    expect(within(screen.getByRole("region", { name: "Presets" })).getByRole("alert").textContent).toMatch(/Rows must be a number/);
+    // The status bar shows the same problem, so look only inside the Export tab.
+    expect(within(screen.getByRole("tabpanel", { name: "Export" })).getByRole("alert").textContent).toMatch(/Rows must be a number/);
     expect(clicks).toEqual([]);
   });
 });
@@ -62,6 +68,7 @@ describe("import from pasted JSON", () => {
     paste(good());
     await user.click(screen.getByRole("button", { name: "Import pasted JSON" }));
     expect(seed()).toBe("31");
+    openTab("Gen config");
     expect(tabs()).toEqual(["Layer 1: circle"]);
     expect((screen.getByLabelText("Preset name") as HTMLInputElement).value).toBe("Imported one");
     expect((screen.getByLabelText("scale value") as HTMLInputElement).value).toBe("4");
@@ -85,6 +92,7 @@ describe("import from pasted JSON", () => {
     await user.click(screen.getByRole("button", { name: "Import pasted JSON" }));
     expect(screen.getByRole("alert").textContent).toMatch(pattern);
     expect(seed()).toBe("5");
+    openTab("Gen config");
     expect(tabs()).toHaveLength(2);
     expect((screen.getByLabelText("Paste preset JSON") as HTMLTextAreaElement).value).toBe(text); // kept so it can be fixed
   });
@@ -95,6 +103,7 @@ describe("import from pasted JSON", () => {
     await user.click(screen.getByRole("button", { name: "Import pasted JSON" }));
     expect(screen.getByRole("alert")).toBeTruthy();
     expect(seed()).toBe("1");
+    openTab("Gen config");
     expect(tabs()).toHaveLength(2);
     expect(screen.queryByLabelText("scale value")).toBeNull();
   });

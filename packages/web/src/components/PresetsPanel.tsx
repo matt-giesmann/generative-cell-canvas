@@ -3,7 +3,6 @@ import { SHIPPED_PRESETS, type Preset } from "@gcc/core";
 import type { Action, EditorState } from "../state/editorState";
 import { toPreset } from "../state/toPreset";
 import { PRESETS_KEY, type PresetStore } from "../storage/presetStore";
-import { ExportImport } from "./ExportImport";
 
 const btn = "rounded border border-neutral-600 px-2 py-1 hover:bg-neutral-800";
 const box = "min-w-0 rounded border border-neutral-700 bg-neutral-900 px-2 py-1";
@@ -148,9 +147,6 @@ export function PresetsPanel({ state, dispatch, store, name, onNameChange: setNa
       </div>
       {listing.notices.map((n) => <p key={n} className="text-neutral-400">{n}</p>)}
       {autosaveNote && <p className="text-amber-300">{autosaveNote}</p>}
-
-      <ExportImport state={state} dispatch={dispatch} name={name}
-        onImported={(preset) => { setName(preset.name ?? ""); setUndo(null); }} />
     </section>
   );
 }

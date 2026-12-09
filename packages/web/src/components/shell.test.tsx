@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App";
 import { contextOf } from "../test/fakeCanvas";
+import { openTab } from "../test/openTab";
 
 const canvas = () => screen.getByLabelText("Generated image") as HTMLCanvasElement;
 
@@ -19,6 +20,7 @@ describe("App shell", () => {
   it("switches to a hex grid and resizes the canvas to its aspect", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     await user.selectOptions(screen.getByLabelText("Grid"), "hex-pointy");
     const cols = screen.getByLabelText("Columns");
     const rows = screen.getByLabelText("Rows");
@@ -31,6 +33,7 @@ describe("App shell", () => {
   it("shows an error for bad columns and keeps the last frame", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     const ctx = contextOf(canvas());
     const drawsBefore = ctx.fillRect.mock.calls.length;
     await user.clear(screen.getByLabelText("Columns"));
@@ -43,6 +46,7 @@ describe("App shell", () => {
   it("shows warnings in a status region", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     const cols = screen.getByLabelText("Columns");
     await user.clear(cols); await user.type(cols, "5000");
     expect(screen.getByRole("status").textContent).toMatch(/columns limited to 100/);
@@ -51,6 +55,7 @@ describe("App shell", () => {
   it("changes the seed and redraws", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     vi.spyOn(Math, "random").mockReturnValue(0.123456);
     const ctx = contextOf(canvas());
     const before = ctx.fillRect.mock.calls.length;
@@ -62,6 +67,7 @@ describe("App shell", () => {
   it("edits the background and redraws with the new color", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     const hue = screen.getByLabelText("Background hue");
     await user.clear(hue); await user.type(hue, "100");
     const ctx = contextOf(canvas());
@@ -78,6 +84,7 @@ describe("App shell", () => {
   it("types negative and fractional background values freely", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     const hue = screen.getByLabelText("Background hue") as HTMLInputElement;
     await user.clear(hue); await user.type(hue, "-5");
     expect(hue.value).toBe("-5");
@@ -90,6 +97,7 @@ describe("App shell", () => {
   it("clamps an out-of-range saturation silently when drawing", async () => {
     const user = userEvent.setup();
     render(<App />);
+    openTab("Setup");
     const sat = screen.getByLabelText("Background saturation");
     await user.clear(sat); await user.type(sat, "5");
     const ctx = contextOf(canvas());
