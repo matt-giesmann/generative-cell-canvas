@@ -54,6 +54,7 @@ describe("nothing connects by itself", () => {
 
   it("with no link at all: no socket, Connect disabled", () => {
     mount();
+    openTab("Setup");
     expect(FakeSocket.instances).toHaveLength(0);
     expect((screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -116,6 +117,7 @@ describe("nothing connects by itself", () => {
 
   it("a link made by buildLink works pasted into a page that was opened without one", async () => {
     const ctx = mount();
+    openTab("Setup");
     await ctx.user.click(screen.getByLabelText("Link from the agent"));
     await ctx.user.paste(buildLink("http://localhost:5173", PORT, TOKEN));
     expect(FakeSocket.instances).toHaveLength(0);
@@ -230,6 +232,7 @@ describe("an agent at work", () => {
     const socket = await connect(ctx);
     openTab("Gen config");
     const before = { seed: seed(), tabs: tabs() };
+    openTab("Setup");
     await ctx.user.click(screen.getByRole("button", { name: "Pause" }));
     expect(screen.getByText("Agent connected (paused)")).toBeTruthy();
     send(socket, "r1", "set_preset", { preset: preset(3) });
@@ -238,6 +241,7 @@ describe("an agent at work", () => {
     expect(seed()).toBe(before.seed);
     openTab("Gen config");
     expect(tabs()).toEqual(before.tabs);
+    openTab("Setup");
     send(socket, "r2", "get_state", {});
     await waitFor(() => expect(responses(socket)).toHaveLength(2));
     expect(responses(socket)[1]).toMatchObject({ ok: true, result: { paused: true } });
@@ -259,11 +263,15 @@ describe("an agent at work", () => {
     expect(FakeSocket.instances).toHaveLength(2);
   });
 
-  it("the badge sits with the picture, the panel with the controls", async () => {
+  it("the badge sits above the picture, the panel with the controls", async () => {
     const ctx = mount({ hash: HASH });
     await connect(ctx);
     const main = screen.getByRole("main");
     expect(within(main).getByText("Agent connected")).toBeTruthy();
+    // in the render bar, above the picture
+    const badge = screen.getByRole("region", { name: "Agent connection" });
+    expect(within(screen.getByTestId("render-bar")).getByText("Agent connected")).toBeTruthy();
+    expect(badge.compareDocumentPosition(screen.getByLabelText("Generated image")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(screen.getByRole("complementary")).getByRole("heading", { name: "Agent link" })).toBeTruthy();
   });
 });

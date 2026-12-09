@@ -7,7 +7,7 @@ import { useAutosave } from "./useAutosave";
 import { browserStorage, createPresetStore, type PresetStore, type StorageLike } from "./storage/presetStore";
 import { ExportPanel } from "./components/ExportPanel";
 import { ExportImport } from "./components/ExportImport";
-import { TopStrip } from "./components/TopStrip";
+import { RenderBar } from "./components/RenderBar";
 import { loadPreviewMode, savePreviewMode, type PreviewMode } from "./previewMode";
 import { usePreviewWidth } from "./usePreviewWidth";
 import { OptionsTabs } from "./components/OptionsTabs";
@@ -75,10 +75,9 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
   // A link in the address bar is only remembered, never used: the user presses Connect.
   // `n` changes when a new link arrives, which remounts the panel with that link (a bad link comes back as an error it shows).
   const [arrived, setArrived] = useState(() => ({ n: 0, link: agentEnabled ? readHashLink() : null }));
-  // An arriving agent link opens the Agent entry in the top strip.
-  const [agentOpen, setAgentOpen] = useState(() => arrived.link !== null);
+  // An arriving agent link switches to Setup, where the Agent panel is.
   useEffect(() => {
-    if (agentEnabled && arrived.link) setAgentOpen(true);
+    if (agentEnabled && arrived.link) setTab("setup");
   }, [agentEnabled, arrived]);
   useEffect(() => {
     if (!agentEnabled) return;
@@ -100,8 +99,8 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
     <SplitPane
       left={
         <main ref={paneRef} className="flex flex-col gap-2" aria-busy={pending}>
+          <RenderBar preview={preview} onPreviewChange={choosePreview} badge={agentEnabled ? <AgentBadge bridge={bridge} /> : undefined} />
           <RenderBoundary resetKey={frame}><CanvasView frame={frame} mode={preview} /></RenderBoundary>
-          {agentEnabled && <AgentBadge bridge={bridge} />}
           <StatusBar error={result.ok ? null : result.error} warnings={result.ok ? result.frame.warnings : []} pending={pending} />
         </main>
       }
@@ -110,21 +109,13 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
           <OptionsTabs
             selected={tab}
             onSelect={setTab}
-            before={
-              <TopStrip
-                preview={preview}
-                onPreviewChange={choosePreview}
-                agent={agentEnabled ? <AgentPanel key={`link-${arrived.n}`} bridge={bridge} initialLink={arrived.link} /> : undefined}
-                agentOpen={agentOpen}
-                onAgentOpenChange={setAgentOpen}
-              />
-            }
             tabs={[
               {
                 id: "setup",
                 label: "Setup",
                 content: (
                   <>
+                    {agentEnabled && <AgentPanel key={`link-${arrived.n}`} bridge={bridge} initialLink={arrived.link} />}
                     <PresetsPanel state={state} dispatch={dispatch} store={store} name={name} onNameChange={setName} startupNotice={draft.notice} autosaveNote={autosaveNote} />
                     <GridPanel state={state} dispatch={dispatch} />
                     <BackgroundPanel state={state} dispatch={dispatch} />

@@ -13,41 +13,29 @@ const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLInput
 const mount = (mem = new MemoryStorage(), agentEnabled = false) =>
   render(<App store={createPresetStore(new MemoryStorage())} exportStorage={mem} agentEnabled={agentEnabled} />);
 
-describe("the top strip", () => {
-  it("has the Preview setting even with the agent disabled, and no Agent entry", () => {
+describe("the render bar", () => {
+  it("has the Preview setting even with the agent disabled, and no agent badge", () => {
     mount();
     expect(screen.getByRole("radiogroup", { name: "Preview" })).toBeTruthy();
-    expect(screen.queryByText("Agent")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Agent connection" })).toBeNull();
   });
-  it("sits above the option tabs and stays when the tab changes", () => {
+  it("sits in the left pane above the image, and nothing is above the option tabs", () => {
     mount();
     const group = screen.getByRole("radiogroup", { name: "Preview" });
+    const main = screen.getByRole("main");
+    expect(main.contains(group)).toBe(true);
+    expect(group.compareDocumentPosition(canvas()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const tablist = screen.getByRole("tablist", { name: "Options" });
-    expect(group.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("complementary").contains(group)).toBe(false);
+    expect(tablist.parentElement?.firstElementChild).toBe(tablist);
     openTab("Export");
-    expect(group.isConnected).toBe(true);
     expect(screen.getByRole("radiogroup", { name: "Preview" })).toBe(group);
   });
-  it("shows the Agent link panel in the strip when the agent is enabled, not in Setup", () => {
+  it("has no Agent link panel above the tabs; with the agent enabled it is in Setup", () => {
     mount(new MemoryStorage(), true);
-    const heading = screen.getByRole("heading", { name: "Agent link" });
-    expect(screen.getByRole("radiogroup", { name: "Preview" }).closest("[data-testid=top-strip]")).toBe(heading.closest("[data-testid=top-strip]"));
-    expect(heading.closest("[role=tabpanel]")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Agent link" })).toBeNull();
     openTab("Setup");
-    const setup = screen.getByRole("tabpanel", { name: "Setup" });
-    expect(within(setup).queryByRole("heading", { name: "Agent link" })).toBeNull();
-  });
-  it("shows a link that arrives in the address bar in the strip, without changing the tab", () => {
-    mount(new MemoryStorage(), true);
-    const selected = () => within(screen.getByRole("tablist", { name: "Options" })).getByRole("tab", { selected: true }).textContent;
-    expect(selected()).toBe("Gen config");
-    act(() => {
-      window.history.pushState(null, "", "/#bridge=4321&token=tok_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
-      window.dispatchEvent(new HashChangeEvent("hashchange"));
-    });
-    expect(selected()).toBe("Gen config");
-    expect(screen.getByText("A link from an agent is ready (port 4321).")).toBeTruthy();
-    window.history.replaceState(null, "", "/");
+    expect(within(screen.getByRole("tabpanel", { name: "Setup" })).getByRole("heading", { name: "Agent link" })).toBeTruthy();
   });
 });
 

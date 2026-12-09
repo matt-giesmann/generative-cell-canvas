@@ -102,35 +102,36 @@ describe("options tabs", () => {
     expect((screen.getByLabelText("Scene JSON") as HTMLTextAreaElement).value).toBe('{ "my": "draft');
   });
 
-  it("keeps the Agent link panel out of Setup, in the top strip when the agent is enabled", () => {
+  it("puts the Agent link panel first in Setup when the agent is enabled", () => {
     render(<App agentEnabled />);
+    expect(heading("Agent link")).toBeNull();
     openTab("Setup");
-    expect(within(screen.getByRole("tabpanel", { name: "Setup" })).queryByRole("heading", { name: "Agent link" })).toBeNull();
-    expect(heading("Agent link")).toBeTruthy();
+    const setup = within(screen.getByRole("tabpanel", { name: "Setup" }));
+    expect(setup.getByRole("heading", { name: "Agent link" })).toBeTruthy();
+    const headings = setup.getAllByRole("heading").map((h) => h.textContent);
+    expect(headings[0]).toBe("Agent link");
   });
 
   it("leaves the Agent link panel out when the agent is disabled", () => {
     render(<App agentEnabled={false} />);
-    expect(heading("Agent link")).toBeNull();
     openTab("Setup");
     expect(heading("Agent link")).toBeNull();
   });
 
-  it("shows a link that arrives in the address bar of the open page in the strip and leaves the tab alone", () => {
+  it("opens Setup when a link arrives in the address bar of the open page", () => {
     render(<App agentEnabled />);
     expect(selectedTab()).toBe("Gen config");
     act(() => {
       window.history.pushState(null, "", "/#bridge=4321&token=tok_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
-    expect(selectedTab()).toBe("Gen config");
+    expect(selectedTab()).toBe("Setup");
     expect(heading("Agent link")).toBeTruthy();
   });
 
-  it("leaves the tab alone when the page was opened with a link", () => {
+  it("opens Setup at load when the page was opened with a link", () => {
     window.history.replaceState(null, "", "/#bridge=4321&token=tok_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
     render(<App agentEnabled />);
-    expect(selectedTab()).toBe("Gen config");
-    expect(heading("Agent link")).toBeTruthy();
+    expect(selectedTab()).toBe("Setup");
   });
 });

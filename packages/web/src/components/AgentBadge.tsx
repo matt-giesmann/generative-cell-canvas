@@ -2,7 +2,7 @@ import type { AgentBridge } from "../bridge/useAgentBridge";
 
 const btn = "rounded border border-neutral-600 px-2 py-1 text-sm hover:bg-neutral-800";
 
-/** Shown under the picture while an agent is connected: who is in control, and the way out. */
+/** Shown in the render bar above the picture while an agent is connected: who is in control, and the way out. */
 export function AgentBadge({ bridge }: { bridge: AgentBridge }) {
   if (bridge.status.phase !== "connected") return null;
   const { paused, canUndo, lastActivity } = bridge;
