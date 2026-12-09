@@ -1,0 +1,91 @@
+# Generative Cell Canvas
+
+Draw generative art from formulas. A canvas is a grid of cells (square or hexagonal); every cell is drawn with one or
+more layers (a polygon or circle), and every property of a layer (size, rotation, fill and stroke colour, number of
+sides, and so on) is a formula that can use the cell's position, a seed, noise, and your own sliders. Change a formula
+and the image redraws. Export as PNG (any size, e.g. 4K) or SVG.
+
+It is a personal tool. There are three ways to use it, all built on one headless core:
+
+| Part | Package | What it is |
+|---|---|---|
+| Web app | `packages/web` | React editor: formulas, layers, sliders, presets, export. |
+| CLI | `packages/cli` | `gcc-canvas`: render presets to PNG or SVG, validate them. |
+| MCP server | `packages/mcp` | `gcc-canvas-mcp`: lets a chat agent (Claude Code) write, check and render presets, and edit the scene live in your browser tab. |
+
+Library packages: `packages/core` (grid, formulas, rendering, presets; no DOM), `packages/node` (PNG rendering in
+Node), `packages/bridge` (the protocol between the MCP server and the web app).
+
+## Setup
+
+You need **Node 22.12 or newer** and **pnpm 12** (the repo pins `pnpm@12.26.0`; with Node's Corepack, `corepack enable`
+is enough).
+
+```
+git clone https://github.com/matt-giesmann/generative-cell-canvas.git
+cd generative-cell-canvas
+pnpm install
+```
+
+`.npmrc` points at the public npm registry on purpose.
+
+Check that everything works:
+
+```
+pnpm typecheck
+pnpm test
+```
+
+## Use the web app
+
+```
+pnpm dev
+```
+
+Open http://localhost:5173. The app starts with a preset.
+
+- **Layers** (tabs above the editor): each layer has a shape (polygon or circle) and a formula per property. Add,
+  remove and reorder layers; later layers draw on top.
+- **Formulas**: type an expression such as `0.8 + 0.2 * sin(u * 6)`. The editor completes names and underlines errors.
+  Variables: `x`, `y` (column and row), `u`, `v` (0 to 1 across and down), `r` (distance from the centre), `theta`
+  (angle), plus `q`, `s` on hex grids. Functions include `sin`, `cos`, `abs`, `floor`, `mod`, `noise(a, b)`,
+  `mix(a, b, k)`, `clamp` and `smoothstep`. `pnpm gcc list functions` (after building the CLI) prints the full list.
+- **Sliders**: add named sliders (name, value, min, max, step) and use the name in any formula.
+- **Scene**: grid kind (square or hex), columns and rows, seed, background colour, plus the scene as JSON.
+- **Presets**: Save and Load keep presets in your browser; pick a shipped preset to start from a working example.
+  **Export JSON** / import give you the preset as a file.
+- **Export image**: PNG at a chosen size (transparent background optional) or SVG (large grids are refused for SVG).
+- Your work is autosaved in the browser as a draft.
+
+## Use the CLI
+
+```
+pnpm --filter @gcc/cli build
+pnpm gcc render --preset noise-field -o noise.png
+pnpm gcc render my.json -o my.svg
+pnpm gcc validate my.json
+pnpm gcc list presets
+pnpm gcc list functions
+```
+
+Options such as `--width`, `--transparent` and `--seed`, batch rendering and pipes are in
+[packages/cli/README.md](packages/cli/README.md).
+
+## Use it from a chat agent (MCP)
+
+```
+pnpm --filter @gcc/mcp build
+claude mcp add gcc-canvas --scope user -e GCC_PRESET_DIR=<folder for saved presets> -- node <repo>/packages/mcp/dist/mcp.js
+```
+
+The agent can validate and render presets, read the formula reference, and save presets to the folder. With the web
+app running it can also work on your open tab: it gives you a link, you open it and press **Connect** in the Agent
+panel, then it can read the scene, take screenshots and edit formulas, sliders and layers while you watch (one level of
+Undo in the panel). Nothing connects without that click, and the connection is local only. Details, limits and security
+notes: [packages/mcp/README.md](packages/mcp/README.md).
+
+## Project layout and docs
+
+- `docs/plans/` has the design document and the per-phase plans, including findings and known limits.
+- `docs/TODO.md` is the backlog (post-MVP 1 and MVP 2 ideas).
+- Each package's tests run with `pnpm --filter <package> test`; CI runs install, typecheck and test on every push.
