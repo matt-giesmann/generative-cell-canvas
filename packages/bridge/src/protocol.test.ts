@@ -27,8 +27,8 @@ describe("constants", () => {
   it("pins version, path, methods, mutating set, codes", () => {
     expect(PROTOCOL_VERSION).toBe(1);
     expect(BRIDGE_PATH).toBe("/gcc-bridge");
-    expect([...METHODS]).toEqual(["get_state", "screenshot", "set_preset"]);
-    expect([...MUTATING]).toEqual(["set_preset"]);
+    expect([...METHODS]).toEqual(["get_state", "screenshot", "set_preset", "apply_edits"]);
+    expect([...MUTATING]).toEqual(["set_preset", "apply_edits"]);
     expect([...ERROR_CODES]).toEqual([
       "no_tab", "busy", "timeout", "paused", "stale_revision", "invalid_edit", "invalid_preset",
       "formula_error", "too_large", "rate_limited", "unknown_method", "bad_request", "export_failed", "internal",

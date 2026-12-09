@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { BRIDGE_LIMITS as L } from "./limits";
+import { applyEditsParamsSchema } from "./edits";
 
 export const PROTOCOL_VERSION = 1;
 export const BRIDGE_PATH = "/gcc-bridge";
-export const METHODS = ["get_state", "screenshot", "set_preset"] as const; // 5c-2 adds "apply_edits"
+export const METHODS = ["get_state", "screenshot", "set_preset", "apply_edits"] as const;
 export type Method = (typeof METHODS)[number];
-export const MUTATING: ReadonlySet<Method> = new Set<Method>(["set_preset"]); // 5c-2 adds "apply_edits"
+export const MUTATING: ReadonlySet<Method> = new Set<Method>(["set_preset", "apply_edits"]);
 
 export const ERROR_CODES = [
   "no_tab", "busy", "timeout", "paused", "stale_revision", "invalid_edit", "invalid_preset",
@@ -78,17 +79,25 @@ export const setPresetParamsSchema = z.strictObject({
   baseRevision: z.number().int().min(0).optional(),
 });
 export const setPresetResultSchema = z.strictObject({ revision: z.number().int(), warnings: z.array(z.string()), frame: frameInfoSchema });
+export const applyEditsResultSchema = z.strictObject({
+  revision: z.number().int(),
+  applied: z.number().int().min(0),
+  warnings: z.array(z.string()),
+  frame: frameInfoSchema,
+});
 
 /** Per method: params and result schemas, so both sides validate with the same objects. */
 export const PARAMS: Record<Method, z.ZodType> = {
   get_state: z.strictObject({}),
   screenshot: screenshotParamsSchema,
   set_preset: setPresetParamsSchema,
+  apply_edits: applyEditsParamsSchema,
 };
 export const RESULTS: Record<Method, z.ZodType> = {
   get_state: stateResultSchema,
   screenshot: screenshotResultSchema,
   set_preset: setPresetResultSchema,
+  apply_edits: applyEditsResultSchema,
 };
 
 export type Hello = z.infer<typeof helloSchema>;
@@ -103,4 +112,5 @@ export type ScreenshotParams = z.infer<typeof screenshotParamsSchema>;
 export type ScreenshotResult = z.infer<typeof screenshotResultSchema>;
 export type SetPresetParams = z.infer<typeof setPresetParamsSchema>;
 export type SetPresetResult = z.infer<typeof setPresetResultSchema>;
+export type ApplyEditsResult = z.infer<typeof applyEditsResultSchema>;
 export type BridgeReply<T> = { ok: true; result: T } | { ok: false; error: ErrorBody };

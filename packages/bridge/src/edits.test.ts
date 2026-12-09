@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { PRESET_LIMITS } from "@gcc/core";
+import { BRIDGE_LIMITS } from "./limits";
+import { applyEditsParamsSchema, EDIT_OPS, editSchema } from "./edits";
+import { applyEditsResultSchema, METHODS, MUTATING, PARAMS, RESULTS } from "./protocol";
+
+const valid: Record<string, unknown> = {
+  setFormula: { op: "setFormula", layer: 0, property: "size", formula: "0.4 + 0.3 * sin(x)" },
+  setShape: { op: "setShape", layer: 1, shape: "circle" },
+  addLayer: { op: "addLayer", shape: "circle", formulas: { size: "0.5" }, at: 0 },
+  removeLayer: { op: "removeLayer", layer: 2 },
+  moveLayer: { op: "moveLayer", layer: 0, to: 3 },
+  addSlider: { op: "addSlider", name: "k1", value: 0.5, min: 0, max: 1, step: 0.01 },
+  setSlider: { op: "setSlider", name: "k1", newName: "k2", value: 0.2, min: 0, max: 2, step: 0.1 },
+  removeSlider: { op: "removeSlider", name: "k1" },
+  setGrid: { op: "setGrid", kind: "hex-flat", cols: 10, rows: 12 },
+  setSeed: { op: "setSeed", seed: 7 },
+  setBackground: { op: "setBackground", hue: 200, saturation: 0.5, lightness: 0.2 },
+};
+
+const messageOf = (value: unknown): string => {
+  const r = editSchema.safeParse(value);
+  if (r.success) throw new Error("expected a failure");
+  return r.error.issues.map((i) => i.message).join(" | ");
+};
+
+describe("edit operations", () => {
+  it("lists exactly the plan's eleven operations", () => {
+    expect([...EDIT_OPS]).toEqual(Object.keys(valid));
+  });
+
+  it.each(Object.keys(valid))("%s: a valid example parses", (op) => {
+    expect(editSchema.safeParse(valid[op]).success).toBe(true);
+  });
+
+  it("accepts the minimal forms of the optional-field operations", () => {
+    expect(editSchema.safeParse({ op: "addLayer" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "addSlider", name: "k" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "setGrid", cols: 3 }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "setBackground", hue: 1 }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "setSlider", name: "k", max: 2 }).success).toBe(true);
+  });
+
+  it.each([
+    ["setFormula", "layer"], ["setFormula", "property"], ["setFormula", "formula"],
+    ["setShape", "layer"], ["setShape", "shape"],
+    ["removeLayer", "layer"], ["moveLayer", "layer"], ["moveLayer", "to"],
+    ["addSlider", "name"], ["setSlider", "name"], ["removeSlider", "name"], ["setSeed", "seed"],
+  ])("%s without %s fails", (op, field) => {
+    const { [field]: _omitted, ...rest } = valid[op] as Record<string, unknown>;
+    void _omitted;
+    expect(editSchema.safeParse(rest).success).toBe(false);
+  });
+
+  it.each(Object.keys(valid))("%s: an extra field is rejected (strict)", (op) => {
+    expect(editSchema.safeParse({ ...(valid[op] as object), extra: 1 }).success).toBe(false);
+  });
+
+  it("an unknown op fails with a message that lists the valid ops", () => {
+    const m = messageOf({ op: "explode" });
+    for (const op of EDIT_OPS) expect(m).toContain(op);
+    expect(m).toContain("explode");
+    // not an object, or no op at all
+    expect(editSchema.safeParse("setSeed").success).toBe(false);
+    expect(messageOf({ seed: 1 })).toContain("setSeed");
+  });
+
+  it("layer indices must be whole numbers from 0", () => {
+    for (const layer of [-1, 1.5, "0", null, Number.NaN, Infinity]) {
+      expect(editSchema.safeParse({ op: "removeLayer", layer }).success).toBe(false);
+    }
+    expect(editSchema.safeParse({ op: "removeLayer", layer: 0 }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "moveLayer", layer: 0, to: -1 }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addLayer", at: -1 }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addLayer", at: 1.2 }).success).toBe(false);
+  });
+
+  it("a formula may be empty and at most the preset formula limit", () => {
+    const f = (formula: string) => ({ op: "setFormula", layer: 0, property: "size", formula });
+    expect(editSchema.safeParse(f("")).success).toBe(true);
+    expect(editSchema.safeParse(f("x".repeat(PRESET_LIMITS.formulaLength))).success).toBe(true);
+    expect(editSchema.safeParse(f("x".repeat(PRESET_LIMITS.formulaLength + 1))).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addLayer", formulas: { size: "x".repeat(PRESET_LIMITS.formulaLength + 1) } }).success).toBe(false);
+  });
+
+  it("names are bounded text", () => {
+    expect(editSchema.safeParse({ op: "addSlider", name: "" }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addSlider", name: "k".repeat(65) }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "setFormula", layer: 0, property: "p".repeat(65), formula: "" }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "setShape", layer: 0, shape: "s".repeat(65) }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "setSlider", name: "k", newName: "" }).success).toBe(false);
+  });
+
+  it("setSlider needs at least one change", () => {
+    expect(messageOf({ op: "setSlider", name: "k" })).toContain("nothing to change");
+  });
+  it("setGrid needs at least one of kind, cols, rows", () => {
+    expect(messageOf({ op: "setGrid" })).toContain("nothing to change");
+  });
+  it("setBackground needs at least one of hue, saturation, lightness", () => {
+    expect(messageOf({ op: "setBackground" })).toContain("nothing to change");
+  });
+
+  it("setGrid: the side is a whole number from 1 to the web cap, decided here once", () => {
+    expect(BRIDGE_LIMITS.maxGridSide).toBe(100);
+    for (const key of ["cols", "rows"]) {
+      expect(editSchema.safeParse({ op: "setGrid", [key]: 100 }).success).toBe(true);
+      expect(editSchema.safeParse({ op: "setGrid", [key]: 1 }).success).toBe(true);
+      expect(messageOf({ op: "setGrid", [key]: 101 })).toContain("at most 100");
+      expect(messageOf({ op: "setGrid", [key]: 0 })).toContain("at least 1");
+      expect(editSchema.safeParse({ op: "setGrid", [key]: 1.5 }).success).toBe(false);
+      expect(editSchema.safeParse({ op: "setGrid", [key]: "7" }).success).toBe(false);
+    }
+    expect(editSchema.safeParse({ op: "setGrid", kind: "triangle" }).success).toBe(false);
+    for (const kind of ["square", "hex-flat", "hex-pointy"]) expect(editSchema.safeParse({ op: "setGrid", kind }).success).toBe(true);
+  });
+
+  it("setSeed: a whole number in the 32-bit range", () => {
+    expect(editSchema.safeParse({ op: "setSeed", seed: BRIDGE_LIMITS.minSeed }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "setSeed", seed: BRIDGE_LIMITS.maxSeed }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "setSeed", seed: 3_000_000_000 }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "setSeed", seed: BRIDGE_LIMITS.minSeed - 1 }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "setSeed", seed: 1.5 }).success).toBe(false);
+  });
+
+  it("numbers must be finite", () => {
+    for (const bad of [Number.NaN, Infinity, -Infinity]) {
+      expect(editSchema.safeParse({ op: "addSlider", name: "k", value: bad }).success).toBe(false);
+      expect(editSchema.safeParse({ op: "setSlider", name: "k", min: bad }).success).toBe(false);
+      expect(editSchema.safeParse({ op: "setBackground", hue: bad }).success).toBe(false);
+      expect(editSchema.safeParse({ op: "setSeed", seed: bad }).success).toBe(false);
+    }
+  });
+});
+
+describe("apply_edits params and result", () => {
+  const one = valid.setSeed;
+
+  it("takes 1 to 100 edits and an optional baseRevision", () => {
+    expect(BRIDGE_LIMITS.maxEditsPerBatch).toBe(100);
+    expect(applyEditsParamsSchema.safeParse({ edits: [one] }).success).toBe(true);
+    expect(applyEditsParamsSchema.safeParse({ edits: [one], baseRevision: 12 }).success).toBe(true);
+    expect(applyEditsParamsSchema.safeParse({ edits: Array(100).fill(one) }).success).toBe(true);
+    expect(applyEditsParamsSchema.safeParse({ edits: Array(101).fill(one) }).success).toBe(false);
+    expect(applyEditsParamsSchema.safeParse({ edits: [] }).success).toBe(false);
+    expect(applyEditsParamsSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("rejects extra fields and a bad baseRevision", () => {
+    expect(applyEditsParamsSchema.safeParse({ edits: [one], extra: 1 }).success).toBe(false);
+    expect(applyEditsParamsSchema.safeParse({ edits: [one], baseRevision: -1 }).success).toBe(false);
+    expect(applyEditsParamsSchema.safeParse({ edits: [one], baseRevision: 1.5 }).success).toBe(false);
+  });
+
+  it("an invalid edit inside a batch fails the batch and the path names its index", () => {
+    const r = applyEditsParamsSchema.safeParse({ edits: [one, one, { op: "setSeed", seed: 1e10 }] });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues[0].path.slice(0, 2)).toEqual(["edits", 2]);
+  });
+
+  it("the result carries revision, applied, warnings and the frame", () => {
+    const ok = { revision: 3, applied: 2, warnings: [], frame: { ok: true, cols: 2, rows: 2, cellLayers: 4, warnings: [] } };
+    expect(applyEditsResultSchema.safeParse(ok).success).toBe(true);
+    expect(applyEditsResultSchema.safeParse({ ...ok, extra: 1 }).success).toBe(false);
+    expect(applyEditsResultSchema.safeParse({ ...ok, applied: undefined }).success).toBe(false);
+    expect(applyEditsResultSchema.safeParse({ ...ok, frame: { ok: false, error: "x", layerIndex: 0, property: "size", start: 1, end: 2 } }).success).toBe(true);
+  });
+
+  it("is wired into the protocol as a mutating method", () => {
+    expect(METHODS).toContain("apply_edits");
+    expect(MUTATING.has("apply_edits")).toBe(true);
+    expect(PARAMS.apply_edits).toBe(applyEditsParamsSchema);
+    expect(RESULTS.apply_edits).toBe(applyEditsResultSchema);
+  });
+});

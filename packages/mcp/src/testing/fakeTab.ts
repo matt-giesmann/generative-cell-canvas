@@ -59,6 +59,7 @@ const CANNED: Record<Method, () => unknown | Promise<unknown>> = {
   }),
   set_preset: () => ({ revision: 1, warnings: [], frame: { ok: true, cols: 2, rows: 2, cellLayers: 4, warnings: [] } }),
   screenshot: () => pngResult(),
+  apply_edits: () => ({ revision: 1, applied: 1, warnings: [], frame: { ok: true, cols: 2, rows: 2, cellLayers: 4, warnings: [] } }),
 };
 
 export class FakeTab {
