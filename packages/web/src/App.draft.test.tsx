@@ -5,9 +5,9 @@ import { SHIPPED_PRESETS } from "@gcc/core";
 import { App } from "./App";
 import { createPresetStore, DRAFT_KEY } from "./storage/presetStore";
 import { MemoryStorage } from "./test/memoryStorage";
-import { layerTabs, openTab } from "./test/openTab";
+import { layerOptions, openTab } from "./test/openTab";
 
-const tabs = () => layerTabs().map((t) => t.textContent);
+const tabs = () => layerOptions().map((t) => t.textContent);
 
 afterEach(() => vi.useRealTimers());
 
@@ -18,7 +18,7 @@ describe("draft restore", () => {
     store.saveDraft({ ...SHIPPED_PRESETS[3], seed: 77 });
     render(<App store={store} />);
     expect((screen.getByLabelText("Seed") as HTMLInputElement).value).toBe("77");
-    expect(tabs()).toEqual(["Layer 1: circle"]);
+    expect(tabs()).toEqual(["1. Layer 1 (circle)"]);
     expect((screen.getByLabelText("scale value") as HTMLInputElement).value).toBe("4");
     expect(screen.queryByRole("alert")).toBeNull();
     // a restore is not a save or a delete: no notice, no Undo

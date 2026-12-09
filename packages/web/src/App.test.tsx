@@ -40,7 +40,7 @@ describe("options tabs", () => {
   it("starts on Gen config: the layers are there, the grid is not", () => {
     render(<App agentEnabled={false} />);
     expect(selectedTab()).toBe("Gen config");
-    expect(screen.getByRole("tablist", { name: "Layers" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Layer" })).toBeTruthy();
     expect(heading("Sliders")).toBeTruthy();
     expect(gridField()).toBeNull();
     expect(heading("Presets")).toBeNull();
@@ -56,7 +56,7 @@ describe("options tabs", () => {
     expect(gridField()).toBeTruthy();
     expect(backgroundField()).toBeTruthy();
     expect(screen.getByLabelText("Scene JSON")).toBeTruthy();
-    expect(screen.queryByRole("tablist", { name: "Layers" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Layer" })).toBeNull();
     expect(heading("Sliders")).toBeNull();
     expect(heading("Export image")).toBeNull();
   });
@@ -65,7 +65,7 @@ describe("options tabs", () => {
     render(<App agentEnabled={false} />);
     openTab("Setup");
     openTab("Gen config");
-    expect(screen.getByRole("tablist", { name: "Layers" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Layer" })).toBeTruthy();
     expect(heading("Sliders")).toBeTruthy();
     expect(gridField()).toBeNull();
     expect(heading("Presets")).toBeNull();
@@ -77,7 +77,7 @@ describe("options tabs", () => {
     expect(heading("Export image")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Export JSON" })).toBeTruthy();
     expect(screen.getByLabelText("Paste preset JSON")).toBeTruthy();
-    expect(screen.queryByRole("tablist", { name: "Layers" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Layer" })).toBeNull();
     expect(gridField()).toBeNull();
   });
 

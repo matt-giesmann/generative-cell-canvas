@@ -1,8 +1,9 @@
 import type { Dispatch } from "react";
-import { getShape, listProperties, listShapes, type PropertyDef } from "@gcc/core";
+import { PRESET_LIMITS, getShape, listProperties, listShapes, type PropertyDef } from "@gcc/core";
 import type { Action, EditorState } from "../state/editorState";
 import type { FormulaDetail } from "../evaluate";
 import { FormulaEditor } from "./FormulaEditor";
+import { LAYER_SELECT_ID } from "./LayerRow";
 
 const GROUPS = [
   { title: "Fill", names: ["fillHue", "fillSat", "fillLight", "fillAlpha"] },
@@ -34,10 +35,23 @@ export function LayerEditor({ state, dispatch, error }: Props) {
   const groups = groupProperties(listProperties());
   const usesSides = getShape(layer.shape)?.usesSides ?? true;
   const context = { hex: state.gridKind !== "square", sliders: state.sliders.map((s) => s.name) };
+  const nameId = `layer-${layer.id}-name`;
   const shapeId = `layer-${layer.id}-shape`;
 
   return (
-    <section id="layer-panel" role="tabpanel" aria-labelledby={`layer-tab-${layer.id}`} className="flex flex-col gap-3 text-sm">
+    <section id="layer-panel" role="group" aria-labelledby={LAYER_SELECT_ID} className="flex flex-col gap-3 text-sm">
+      <div className="flex items-center gap-3">
+        <label htmlFor={nameId}>Layer name</label>
+        <input
+          id={nameId}
+          type="text"
+          maxLength={PRESET_LIMITS.layerNameLength}
+          placeholder={`Layer ${index + 1}`}
+          className="min-w-0 flex-1 rounded border border-neutral-700 bg-neutral-900 px-2 py-1"
+          value={layer.name ?? ""}
+          onChange={(e) => dispatch({ type: "setLayerName", index, name: e.target.value })}
+        />
+      </div>
       <div className="flex items-center gap-3">
         <label htmlFor={shapeId}>Shape</label>
         <select

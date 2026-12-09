@@ -10,12 +10,12 @@ import { contextOf } from "./test/fakeCanvas";
 import { formulaText, setFormulaText } from "./test/editors";
 import { FakeSocket, WELCOME } from "./test/fakeSocket";
 import { MemoryStorage } from "./test/memoryStorage";
-import { layerTabs, openTab } from "./test/openTab";
+import { layerOptions, openTab, pickLayer, selectedLayer } from "./test/openTab";
 
 const TOKEN = "tok_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123";
 const PORT = 4321;
 const HASH = `#bridge=${PORT}&token=${TOKEN}`;
-const tabs = () => layerTabs().map((t) => t.textContent);
+const tabs = () => layerOptions().map((t) => t.textContent);
 const seed = () => (screen.getByLabelText("Seed") as HTMLInputElement).value;
 const preset = (i: number) => JSON.parse(JSON.stringify(SHIPPED_PRESETS[i])) as Record<string, unknown>;
 const responses = (s: FakeSocket) => s.sentJson().filter((m) => m.type === "response");
@@ -278,7 +278,7 @@ describe("an agent at work", () => {
 
 const edit = (socket: FakeSocket, id: string, edits: unknown[], baseRevision?: number) =>
   send(socket, id, "apply_edits", { edits, ...(baseRevision !== undefined ? { baseRevision } : {}) });
-const selectedTab = () => layerTabs().findIndex((t) => t.getAttribute("aria-selected") === "true");
+const selectedTab = selectedLayer;
 const lastChange = () => screen.queryByText(/^Last change:/)?.textContent ?? null;
 
 describe("live edits (apply_edits)", () => {
@@ -299,11 +299,11 @@ describe("live edits (apply_edits)", () => {
     expect(lastChange()).toBe("Last change: 4 edits: layer 1 size, seed, add slider k, slider k");
   });
 
-  it("does not move the user's selected layer tab when the agent adds a layer in front of it", async () => {
+  it("does not move the user's selected layer when the agent adds a layer in front of it", async () => {
     const ctx = mount({ hash: HASH });
     const socket = await connect(ctx);
     openTab("Gen config");
-    await ctx.user.click(layerTabs()[1]);
+    pickLayer(1);
     const before = selectedTab();
     expect(before).toBe(1);
     const count = tabs().length;
@@ -312,14 +312,14 @@ describe("live edits (apply_edits)", () => {
     expect(selectedTab()).toBe(before + 1); // still the SAME layer, which moved one place
   });
 
-  it("a formula that does not compile is applied: the reply carries the error and the layer tab shows its error dot", async () => {
+  it("a formula that does not compile is applied: the reply carries the error and the layer option shows its error mark", async () => {
     const ctx = mount({ hash: HASH });
     const socket = await connect(ctx);
     openTab("Gen config");
     edit(socket, "r1", [{ op: "setFormula", layer: 1, property: "size", formula: "nope(" }]);
     await waitFor(() => expect(responses(socket)).toHaveLength(1));
     expect(responses(socket)[0]).toMatchObject({ ok: true, result: { applied: 1, frame: { ok: false, layerIndex: 1, property: "size" } } });
-    await waitFor(() => expect(layerTabs()[1].querySelector("[data-testid=layer-error-marker]")).not.toBeNull());
+    await waitFor(() => expect(layerOptions()[1].textContent).toMatch(/ ⚠$/));
   });
 
   it("an invalid operation gets an error reply that names the operation, and the scene is unchanged", async () => {

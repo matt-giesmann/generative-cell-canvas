@@ -16,7 +16,7 @@ import { RenderBoundary } from "./components/RenderBoundary";
 import { StatusBar } from "./components/StatusBar";
 import { GridPanel } from "./components/GridPanel";
 import { BackgroundPanel } from "./components/BackgroundPanel";
-import { LayerTabs } from "./components/LayerTabs";
+import { LayerRow } from "./components/LayerRow";
 import { LayerEditor } from "./components/LayerEditor";
 import { SlidersPanel } from "./components/SlidersPanel";
 import { PresetsPanel } from "./components/PresetsPanel";
@@ -134,7 +134,7 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
                 label: "Gen config",
                 content: (
                   <>
-                    <LayerTabs state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />
+                    <LayerRow state={state} dispatch={dispatch} errorLayerIndex={result.ok ? undefined : result.layerIndex} />
                     <LayerEditor state={state} dispatch={dispatch} error={result.ok ? null : result} />
                     <SlidersPanel state={state} dispatch={dispatch} />
                   </>

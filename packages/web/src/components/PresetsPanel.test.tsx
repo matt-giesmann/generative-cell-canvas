@@ -5,7 +5,7 @@ import { SHIPPED_PRESETS } from "@gcc/core";
 import { App } from "../App";
 import { createPresetStore, PRESETS_KEY } from "../storage/presetStore";
 import { MemoryStorage } from "../test/memoryStorage";
-import { layerTabs, openTab } from "../test/openTab";
+import { layerOptions, openTab } from "../test/openTab";
 
 const setup = (mem = new MemoryStorage()) => {
   const store = createPresetStore(mem);
@@ -13,7 +13,7 @@ const setup = (mem = new MemoryStorage()) => {
   openTab("Setup");
   return { store, mem, user: userEvent.setup() };
 };
-const tabs = () => layerTabs().map((t) => t.textContent);
+const tabs = () => layerOptions().map((t) => t.textContent);
 const seed = () => (screen.getByLabelText("Seed") as HTMLInputElement).value;
 
 describe("presets panel: shipped presets", () => {
@@ -27,7 +27,7 @@ describe("presets panel: shipped presets", () => {
     expect((screen.getByLabelText("scale value") as HTMLInputElement).value).toBe("4");
     expect((screen.getByLabelText("shift value") as HTMLInputElement).value).toBe("200");
     openTab("Gen config");
-    expect(tabs()).toEqual(["Layer 1: circle"]);
+    expect(tabs()).toEqual(["1. Layer 1 (circle)"]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -145,7 +145,7 @@ describe("presets panel: review fixes", () => {
     expect(text).not.toBe("{ stale");
     await user.click(screen.getByRole("button", { name: "Apply JSON" }));
     openTab("Gen config");
-    expect(tabs()).toEqual(["Layer 1: circle"]);
+    expect(tabs()).toEqual(["1. Layer 1 (circle)"]);
     expect((screen.getByLabelText("scale value") as HTMLInputElement).value).toBe("4");
   });
 

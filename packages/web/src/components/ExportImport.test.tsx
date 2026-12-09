@@ -6,14 +6,14 @@ import { App } from "../App";
 import { readFileText } from "../files";
 import { createPresetStore } from "../storage/presetStore";
 import { MemoryStorage } from "../test/memoryStorage";
-import { layerTabs, openTab } from "../test/openTab";
+import { layerOptions, openTab } from "../test/openTab";
 
 const setup = () => {
   render(<App store={createPresetStore(new MemoryStorage())} />);
   openTab("Export");
   return userEvent.setup();
 };
-const tabs = () => layerTabs().map((t) => t.textContent);
+const tabs = () => layerOptions().map((t) => t.textContent);
 const seed = () => (screen.getByLabelText("Seed") as HTMLInputElement).value;
 const paste = (text: string) => fireEvent.change(screen.getByLabelText("Paste preset JSON"), { target: { value: text } });
 const good = () => serializePreset({ ...SHIPPED_PRESETS[3], name: "Imported one", seed: 31 });
@@ -69,7 +69,7 @@ describe("import from pasted JSON", () => {
     await user.click(screen.getByRole("button", { name: "Import pasted JSON" }));
     expect(seed()).toBe("31");
     openTab("Gen config");
-    expect(tabs()).toEqual(["Layer 1: circle"]);
+    expect(tabs()).toEqual(["1. Layer 1 (circle)"]);
     expect((screen.getByLabelText("Preset name") as HTMLInputElement).value).toBe("Imported one");
     expect((screen.getByLabelText("scale value") as HTMLInputElement).value).toBe("4");
     expect(screen.getByText('Imported "Imported one".')).toBeTruthy();

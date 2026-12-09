@@ -6,9 +6,9 @@ import { App } from "../App";
 import { formatSliderValue } from "./SlidersPanel";
 import { contextOf } from "../test/fakeCanvas";
 import { formulaText, setFormulaText } from "../test/editors";
-import { layerTabs, openTab } from "../test/openTab";
+import { layerOptions, openTab } from "../test/openTab";
 
-const tabs = () => layerTabs().map((t) => t.textContent);
+const tabs = () => layerOptions().map((t) => t.textContent);
 
 describe("sliders panel", () => {
   it("starts with no sliders and adds one named k1 at 0.5", async () => {
@@ -68,7 +68,7 @@ describe("scene panel", () => {
     fireEvent.change(text, { target: { value: JSON.stringify({ layers: [{ shape: "circle", formulas: { size: "0.5" } }] }) } });
     await user.click(screen.getByRole("button", { name: "Apply JSON" }));
     openTab("Gen config");
-    expect(tabs()).toEqual(["Layer 1: circle"]);
+    expect(tabs()).toEqual(["1. Layer 1 (circle)"]);
     expect(formulaText(screen.getByLabelText("size"))).toBe("0.5");
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -112,7 +112,7 @@ describe("presets", () => {
     await user.selectOptions(select, "Honeycomb (pointy-top hex grid)");
     expect((screen.getByLabelText("Grid") as HTMLSelectElement).value).toBe("hex-pointy");
     expect((screen.getByLabelText("Columns") as HTMLInputElement).value).toBe("16");
-    expect(tabs()).toEqual(["Layer 1: polygon", "Layer 2: circle"]);
+    expect(tabs()).toEqual(["1. Layer 1 (polygon)", "2. Layer 2 (circle)"]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
@@ -224,7 +224,7 @@ describe("scene panel keeps grid and sliders", () => {
     const addSlider = screen.getByRole("button", { name: "Add slider" }) as HTMLButtonElement;
     for (let i = 0; i < 30; i++) fireEvent.click(addLayer);
     expect(addLayer.disabled).toBe(true);
-    expect(layerTabs()).toHaveLength(PRESET_LIMITS.layers);
+    expect(layerOptions()).toHaveLength(PRESET_LIMITS.layers);
     expect(screen.getByText(/at most 32 layers/)).toBeTruthy();
     expect(addLayer.getAttribute("aria-describedby")).toBeTruthy();
     for (let i = 0; i < 32; i++) fireEvent.click(addSlider);
