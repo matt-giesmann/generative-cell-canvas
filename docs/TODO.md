@@ -13,8 +13,9 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 ## Small follow-ups (from Phase 5c-2)
 
-- [ ] **Restructure MCP tool descriptions.** `tools/list` is at about 27,080 of 27,100 bytes: point to `get_formula_reference`
-  instead of repeating guide text in the descriptions.
+- [ ] **MCP tool descriptions are at about 25.6 of 26 KB.** `tools/list` has about 400 bytes of room after the
+  polygon operations: another trim pass (the `live_apply_edits` description is about 6.6 KB) or a decision to raise the
+  budget is needed before the next operation or tool.
 - [ ] **Formula-error location text.** `live_get_state` / `live_screenshot` still append "(characters a-b)" after an engine
   message that already says "(at char 5)" or "(chars 0-44)". The `live_apply_edits` reply is already deduplicated;
   share that logic.
@@ -47,16 +48,20 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 - [ ] **More shape ideas (not built).** heart, leaf/petal, cross/plus, arc/line segment; each needs a registry entry,
   Canvas and SVG drawing, `svgRisk` and the shape's own properties (the oval, star, roundrect and ring are done).
 
-- [ ] **Arbitrary polygons (user-defined vertex lists).** Beyond the regular `polygon` (which only has `sides`), allow a
-  shape defined by its own points, e.g. a list of (x, y) vertices in cell-local coordinates. Questions for the
-  brainstorm: where the points live (preset-level named shape definitions that layers reference, or inline per layer);
-  whether vertices can be formulas (so they can vary per cell with `x`, `y`, `r`, noise) or are fixed numbers;
-  coordinate space and scaling (unit square or unit circle, scaled by `size`, rotated by `rotation`); a point editor
-  in the UI (click to add, drag to move) versus typing a list; import from SVG path or polygon points; concave and
-  self-intersecting polygons (fill rule); limits on vertex count for evaluation and SVG size; preset schema and
-  version bump with `migratePreset`, and the same surfaces as the other new shapes (SVG export, CLI, MCP, live-link edit
-  operations for adding and moving points). Decided and outlined as Phase B in `docs/plans/2026-12-09-shapes-design.md`
-  (fixed points, preset-level named polygons, point editor); it gets its own plan after Phase A merges.
+- [ ] **Polygon follow-ups (seen in the browser check of Phase B).**
+  - Dragging a point writes unrounded values to six decimals (`0.88125`, `-0.004167`) in the table and in Export JSON;
+    round drags to 3 decimals when Snap is off, or show a rounded table.
+  - The point editor's status line (`Point 3 removed`) stays after later edits made in the table, the paste box or the
+    template buttons; clear it on any other edit.
+  - Drag coalescing in the Log tab: one drag, and a drag followed by an insert within the settle time, each became one
+    entry (`points changed (7 -> 8)`), which is the intent; add a unit test that pins a drag's many reducer steps to a
+    single Log entry.
+  - At a 480 px window the options pane is only about 195 px wide (the preview keeps 280 px), so the point table's y
+    column and its remove buttons need a horizontal scroll and the editor shrinks to its 160 px minimum; consider letting
+    the preview shrink or stacking the panes below a width.
+  - Deleting a used polygon leaves the old picture on the canvas with the error line (the usual frame-error behaviour)
+    and recovery means re-adding a polygon with exactly the same name, whose points start as a triangle; consider
+    asking before removing a polygon that layers use.
 
 ## Ideas (change log)
 

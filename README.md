@@ -1,7 +1,7 @@
 # Generative Cell Canvas
 
 Draw generative art from formulas. A canvas is a grid of cells (square or hexagonal); every cell is drawn with one or
-more layers (a polygon, circle, oval, star, rounded rectangle or ring), and every property of a layer (size, rotation, fill and stroke colour, number of
+more layers (a polygon, circle, oval, star, rounded rectangle, ring, or a custom polygon you draw), and every property of a layer (size, rotation, fill and stroke colour, number of
 sides, and so on) is a formula that can use the cell's position, a seed, noise, and your own sliders. Change a formula
 and the image redraws. Export as PNG (any size, e.g. 4K) or SVG.
 
@@ -66,6 +66,10 @@ status bar under the picture shows formula errors on every tab.
   (roundrect: corner radius, 0 to 1 of the shorter half-side). The editor shows only the properties of the selected
   shape; a formula for a property the shape does not use is kept, so switching shape back loses nothing (**Show unused
   properties** reveals them). `pnpm gcc list shapes` prints them.
+  A seventh shape, **custom**, draws a polygon you made in the Polygons panel (below): pick `Custom: <name>` in the
+  layer's Shape select. It is scaled so its farthest point lies on the circumscribed radius (`size`), turned by
+  `rotation`, filled by the polygon's fill rule and stroked like the star (`strokeAlign` offsets the edges with a
+  miter, exact on simple outlines; on a concave polygon or with a large offset the stroke can cross itself).
 - **Formulas**: type an expression such as `0.8 + 0.2 * sin(u * 6)`. The editor completes names and underlines errors.
   Variables: `x`, `y` (column and row), `u`, `v` (0 to 1 across and down), `r` (distance from the centre), `theta`
   (angle), plus `q`, `s` on hex grids. Functions include `sin`, `cos`, `abs`, `floor`, `mod`, `noise(a, b)`,
@@ -80,6 +84,22 @@ status bar under the picture shows formula errors on every tab.
   an invalid or duplicate name shows a message and changes nothing. A circular reference is an error on the row and in
   the status bar. Removing an equation that is still used makes its uses report an unknown variable. Equations are
   saved in presets, Export JSON and Scene JSON; loading a preset replaces them.
+- **Polygons**: draw your own shape once and use it in any layer (the panel is after Equations; up to 16 polygons,
+  3 to 256 points each, names up to 40 characters). **Add polygon** makes a triangle; the name field renames it (layers
+  that use it follow, one Log entry) and **Remove** deletes it. The point editor is a square from -1 to 1 around the cell
+  centre (y points down, as on the canvas): drag a point to move it (the drag keeps working when the pointer leaves
+  the editor), click empty space to insert a point after the nearest edge, press Delete or double-click a point to
+  remove it (never below 3), and Tab to a point and use the arrow keys to nudge it (Shift for bigger steps). **Snap to
+  grid** rounds to 0.1. The **fill rule** (`nonzero` or `evenodd`) decides how a self-crossing outline is filled (a
+  pentagram has a solid or a hollow middle); the editor preview and the canvas use the same rule. Below the editor:
+  template buttons (Triangle, Square, Star, Hexagon), **Center** (move the bounding box to the origin) and
+  **Normalize** (scale so the farthest point is at radius 1), a **Paste SVG points** box (`10,10 50,10 30,50` or
+  `10 10 50 10 30 50`; a drawing larger than the editor is scaled to fit) and a table of the points (x, y; a value
+  outside -4 to 4 or that is not a number is refused and the old value comes back; **Add point** and the remove
+  buttons work as in the editor). A layer that names a polygon that no longer exists shows `Custom: Name (missing)` and the
+  picture reports `Layer 2: unknown polygon 'Name'`: add a polygon with exactly that name again, or pick another
+  shape. Polygons are saved in presets, Export JSON, Scene JSON and the CLI/MCP renders; a preset without polygons is
+  unchanged.
 
 **Export**
 - **Export image**: PNG at a chosen size (transparent background optional) or SVG (large grids are refused for SVG).

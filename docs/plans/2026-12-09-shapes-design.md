@@ -126,3 +126,55 @@ error in a hidden property in a note under the layer (`Show unused properties` r
   tints an earlier layer's white stroke; this is correct layering, not an artefact.
 - The `tools/list` reply of the MCP server is at about 27,080 of 27,100 bytes; see the TODO follow-up.
 - Unchanged by design: `PRESET_VERSION` 1, shipped presets and their fingerprints.
+
+## As built (Phase B)
+
+Custom polygons shipped as designed: preset-level `polygons`, layer `shape: "custom"` plus `polygon`, the Polygons panel
+after Equations, the `Custom: Name` choice in the layer's Shape select, the three agent operations and `setShape` with
+a `polygon`, the Log lines, the CLI and node renderers, and SVG output with `fill-rule`. `PRESET_VERSION` stays 1 and
+the shipped presets and their fingerprints are unchanged (a preset without polygons exports without the key).
+
+**Deviations from the plan above**
+
+- `removePolygon` from the agent is refused while a layer still draws the polygon (change those layers' shape first,
+  in the same batch). The web UI allows removing a used polygon: the layers keep the name, show `Custom: Name (missing)`
+  and the frame reports `Layer N: unknown polygon 'Name'`; adding a polygon with exactly that name restores them.
+- `addLayer` refuses `custom`: the agent adds the layer and then calls `setShape` with `shape: "custom"` and `polygon`.
+- The MCP `tools/list` restructuring (commit `ea4bc18`, before the polygon operations) moved repeated text out of the
+  descriptions and into `get_formula_reference` and the server instructions. After the three operations the reply is
+  about 25.6 of the 26 KB budget (the test budget dropped from 27,100 to 26,000); see the TODO.
+- Stroke limits: the stroke uses the star's edge-normal offset with a miter, so `strokeAlign` 0 and 0.5 are exact on
+  a simple polygon, while a concave polygon, a self-crossing one (a pentagram) or a large outward offset can make the
+  offset outline cross itself (spikes at an outward 1 on a thick stroke). No attempt is made to clean that up; the
+  fill is never affected.
+- Point editor details: the editor view is -1.25 to 1.25 (points can be dragged to the edge, coordinates are allowed to
+  +-4 in the table and in presets); the paste box accepts `x,y x,y` and `x y x y` and scales a drawing larger than -1..1
+  to fit; the table commits when the field is left and shows the message for an invalid or out-of-range value.
+- Renaming a polygon is one Log entry (`Polygon A -> B`); the layers' `polygon` change is deliberately not logged
+  a second time.
+
+**Tests** (root `pnpm test`, all green): core 459, bridge 118, node 79, cli 80, web 958, mcp 269 (3 skipped);
+`pnpm typecheck` green.
+
+**Findings from the real-browser check** (Playwright, own dev server)
+
+- Bug 1: double-clicking a point did not remove it. The editor captures the pointer on press, so Chromium sends the
+  click and double-click to the svg and not to the handle, while the handler looked at the event target (the unit
+  test fired the event on the handle, so it passed). Fixed by finding the point under the pointer by position when
+  the target is not a handle, with a test that fires the event on the svg (`fix(web): double-click removed no point ...`).
+- Bug 2: a polygon name of 40 characters made the layer's Shape select (`Custom: <name>`) wider than a narrow options
+  pane and forced a horizontal scroll of the whole pane. Fixed with `min-w-0 max-w-full` on the select.
+- Everything else worked: dragging with the pointer leaving the svg (capture keeps it going and clamps at +-1.25),
+  insert on empty space after the nearest edge, Tab and arrow-key nudges (0.02, Shift 0.1), Delete, the limit of 3 and of
+  256 points with their messages, snap to 0.1, the numeric table (valid, invalid and out of range), paste in both
+  formats (`10,10 50,10 30,50` was fitted to -1..1), templates, Center and Normalize (checked by hand), a pentagram
+  with `nonzero` (solid) and `evenodd` (hollow middle) agreeing between the canvas and the editor preview, a concave
+  arrow, strokeAlign 0, 0.5 and 1 on a square and a hex grid, rename (one Log entry, layers follow), deleting a used
+  polygon (marked layer, `(missing)`, frame error; re-adding the name recovers), Export JSON and import round trip
+  (byte identical), `pnpm gcc render` of the exported preset to PNG and SVG (both match the canvas), a shipped preset
+  loading unchanged.
+- Layout at 480 px: the pane is about 195 px wide because the preview keeps 280 px; the editor shrinks to 160 px and
+  the table's y column needs a horizontal scroll (a pre-existing limit of the layout; see the TODO).
+- Not verified: touch input on a real device (the editor sets `touch-action: none`), and the SVG in a browser other
+  than Chromium.
+

@@ -97,7 +97,7 @@ Rules:
 - **`baseRevision`.** The revision rises with every change, including the user's typing. With `baseRevision` the batch is refused ("Not applied: ... it is revision 4 now") if the scene moved on; without it the batch applies to whatever is there. Read it from `live_get_state` or from the last reply.
 - **Undo.** All agent changes since the user's last edit are one Undo step (the user's **Undo agent changes** button); it disappears once the user edits. A batch that changes nothing is reported ("The edits changed nothing") and does not replace the "Last change" line.
 - **Paused** or disconnected: refused with a message; nothing is queued.
-- `tools/list` is about 26.9 KB with all twelve tools (`live_apply_edits` is about 6.6 KB of it); the test allows 27,000 bytes.
+- `tools/list` is about 25.6 KB with all twelve tools (`live_apply_edits` is about 6.6 KB of it); the test allows 26,000 bytes.
 
 **The link.** `<web url>#bridge=PORT&token=TOKEN`. A URL fragment is never sent to the web server. The page removes it from the address bar at once, keeps it in memory and connects only when the user presses Connect. The web address comes from `--web-url` / `GCC_WEB_URL` (default `http://localhost:5173`, the Vite dev server), never from a tool argument.
 
