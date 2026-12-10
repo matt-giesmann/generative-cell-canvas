@@ -48,7 +48,15 @@ describe("list (text)", () => {
 
     const shapes = (await list("shapes")).out;
     expect(shapes.trimEnd().split("\n")).toHaveLength(1 + listShapes().length);
-    expect(shapes).toMatch(/^polygon\s/m);
+    expect(shapes.split("\n")[0]).toMatch(/^NAME\s+PROPERTIES\s+DESCRIPTION$/);
+    expect(shapes).toMatch(/^polygon\s+sides\s/m);
+    expect(shapes).toMatch(/^circle\s+-\s/m);
+    expect(shapes).toMatch(/^star\s+sides, innerRatio\s/m);
+    expect(shapes).toMatch(/^roundrect\s+aspect, corner\s/m);
+    for (const name of ["oval", "star", "roundrect", "ring"]) expect(shapes).toMatch(new RegExp(`^${name}\\s`, "m"));
+    expect(properties).toMatch(/^aspect\s+1\s+0\.1 to 10\s/m);
+    expect(properties).toMatch(/^innerRatio\s/m);
+    expect(properties).toMatch(/^corner\s/m);
   });
 });
 

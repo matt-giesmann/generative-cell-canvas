@@ -1,4 +1,4 @@
-import { describeFunctions, describeVariables, parsePresetText, validatePresetText } from "@gcc/node";
+import { describeFunctions, describeProperties, describeShapes, describeVariables, parsePresetText, validatePresetText } from "@gcc/node";
 import { describe, expect, it } from "vitest";
 import { buildFormulaGuide, PRESET_SKELETON } from "./guide";
 
@@ -15,6 +15,13 @@ describe("buildFormulaGuide", () => {
   it("names every function and variable the library knows", () => {
     for (const f of describeFunctions()) expect(guide, f.name).toContain(f.name);
     for (const v of describeVariables()) expect(guide, v.name).toContain(v.name);
+  });
+
+  it("names every shape and property, and says each shape uses only some properties", () => {
+    for (const s of describeShapes()) expect(guide, s.name).toContain(s.name);
+    for (const p of describeProperties()) expect(guide, p.name).toContain(p.name);
+    expect(guide).toMatch(/Shapes: polygon, circle, oval, star, roundrect, ring\./);
+    expect(guide).toMatch(/each shape uses only some/);
   });
 
   it("mentions equations", () => {

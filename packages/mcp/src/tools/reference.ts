@@ -26,7 +26,7 @@ function section(topic: Exclude<ReferenceTopic, "all">, ref: FormulaReference): 
       return `Properties (the keys of a layer's 'formulas' object; empty ones use their default):\n${rows.join("\n")}`;
     }
     case "shapes":
-      return `Shapes (a layer's 'shape'):\n${ref.shapes.map((s) => `- ${s.name}${s.usesSides ? " (uses the 'sides' property)" : ""}: ${s.description}`).join("\n")}`;
+      return `Shapes (a layer's 'shape'):\n${ref.shapes.map((s) => `- ${s.name}${s.properties.length > 0 ? ` (uses: ${s.properties.join(", ")})` : ""}: ${s.description}`).join("\n")}`;
   }
 }
 

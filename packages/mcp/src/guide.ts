@@ -1,4 +1,4 @@
-import { describeConstants, describeFunctions, describeProperties, describeVariables } from "@gcc/node";
+import { describeConstants, describeFunctions, describeProperties, describeShapes, describeVariables } from "@gcc/node";
 
 /** A small valid preset for tool descriptions. A test parses and validates it. */
 export const PRESET_SKELETON = JSON.stringify({
@@ -22,14 +22,15 @@ export function buildFormulaGuide(): string {
   const functions = describeFunctions().map((f) => f.signature).join(", ");
   const constants = describeConstants().map((c) => c.name).join(", ");
   const properties = describeProperties().map((p) => p.name).join(", ");
+  const shapes = describeShapes().map((s) => s.name).join(", ");
   return [
     "Formulas are math expressions evaluated once per cell, in a layer's 'formulas' object (property name to expression).",
     `Variables: ${variables}, and the names of the preset's sliders and equations. Constants: ${constants}.`,
     `Functions: ${functions}. Arithmetic with + - * / and parentheses works.`,
     "There are NO comparison or logical operators (no <, >, ==, &&, ||, ?:) and no other functions: anything not listed is rejected. Build conditions from min, max, clamp, smoothstep, floor, mod and abs.",
-    "Equations: the preset's optional 'equations' list of { name, formula } defines shared values that layer formulas and other equations use by name (see get_formula_reference).",
+    "Equations: the preset's optional 'equations' list of { name, formula } defines shared values that formulas and other equations use by name.",
     "A layer's 'mask' property shows the shape where its value is above 0.5; empty properties use their defaults.",
-    `Properties: ${properties}. get_formula_reference gives the meaning, range and default of each.`,
+    `Shapes: ${shapes}. Properties: ${properties}; each shape uses only some (get_formula_reference: which, and meaning, range, default).`,
     `Minimal valid preset: ${PRESET_SKELETON}`,
   ].join("\n");
 }

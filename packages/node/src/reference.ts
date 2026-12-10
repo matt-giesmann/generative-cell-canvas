@@ -7,7 +7,13 @@ export interface FunctionInfo { name: string; signature: string; description: st
 export interface VariableInfo { name: string; description: string; hexOnly: boolean }
 export interface ConstantInfo { name: string; value: number; description: string }
 export interface PropertyInfo { name: string; default: number; min?: number; max?: number; unit: string; description: string }
-export interface ShapeInfo { name: string; description: string; usesSides: boolean }
+export interface ShapeInfo {
+  name: string;
+  description: string;
+  usesSides: boolean;
+  /** The shape-specific properties it uses (the common ones apply to every shape). */
+  properties: string[];
+}
 
 export interface FormulaReference {
   functions: FunctionInfo[];
@@ -49,7 +55,7 @@ export function describeProperties(): PropertyInfo[] {
 }
 
 export function describeShapes(): ShapeInfo[] {
-  return listShapes().map((s) => ({ name: s.name, description: s.description, usesSides: s.usesSides }));
+  return listShapes().map((s) => ({ name: s.name, description: s.description, usesSides: s.usesSides, properties: [...s.properties] }));
 }
 
 /** Everything a formula author (or a chat agent) can use, as plain data. */

@@ -39,6 +39,11 @@ describe("formula reference", () => {
     expect(describeProperties().find((p) => p.name === "sides")).toMatchObject({ default: 6, min: 3, max: 64, unit: "count" });
     expect(describeShapes().map((s) => s.name)).toEqual(listShapes().map((s) => s.name));
     expect(describeShapes().find((s) => s.name === "polygon")?.usesSides).toBe(true);
+    const byName = (n: string) => describeShapes().find((s) => s.name === n);
+    expect(byName("circle")?.properties).toEqual([]);
+    expect(byName("star")).toMatchObject({ usesSides: true, properties: ["sides", "innerRatio"] });
+    expect(byName("roundrect")?.properties).toEqual(["aspect", "corner"]);
+    expect(describeShapes().map((s) => s.name)).toEqual(["polygon", "circle", "oval", "star", "roundrect", "ring"]);
   });
 
   it("formulaReference bundles all five lists", () => {

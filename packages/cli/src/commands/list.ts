@@ -47,7 +47,7 @@ function table(topic: ListArgs["topic"]): { json: unknown; header: string[]; row
     }
     case "shapes": {
       const items = describeShapes();
-      return { json: items, header: ["NAME", "DESCRIPTION"], rows: items.map((s) => [s.name, s.description]) };
+      return { json: items, header: ["NAME", "PROPERTIES", "DESCRIPTION"], rows: items.map((s) => [s.name, s.properties.join(", ") || "-", s.description]) };
     }
   }
 }

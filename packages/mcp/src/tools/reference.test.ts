@@ -23,6 +23,11 @@ describe("handleReference", () => {
     const r = handleReference({ topic: "shapes" });
     expect(Object.keys(r.structuredContent as object)).toEqual(["shapes"]);
     expect(text(r)).toContain("circle");
+    for (const name of ["oval", "star", "roundrect", "ring"]) expect(text(r)).toContain(`- ${name}`);
+    expect(text(r)).toContain("- star (uses: sides, innerRatio):");
+    expect(text(r)).toContain("- roundrect (uses: aspect, corner):");
+    expect(text(r)).toContain("- polygon (uses: sides):");
+    expect(text(r)).not.toMatch(/- circle \(uses/);
     expect(text(r)).not.toContain("smoothstep");
   });
 

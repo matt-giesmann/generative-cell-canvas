@@ -225,3 +225,30 @@ describe("render: single file", () => {
     expect(t.stderr()).toContain(`error: cannot write '${join(blocker, "x.png")}': `);
   });
 });
+
+describe("render: the parametric shapes", () => {
+  const SVG_TAG: Record<string, string> = { oval: "<ellipse ", star: "<polygon ", roundrect: "<rect x=", ring: "<path d=" };
+  it.each(Object.keys(SVG_TAG))("validates and renders a preset using %s to PNG and SVG", async (shape) => {
+    const preset = makePreset({
+      layers: [{ shape, formulas: { size: "0.8", aspect: "2", innerRatio: "0.5", corner: "0.5", strokeWidth: "0.1", strokeAlign: "1", rotation: "0.2" } }],
+    });
+    const file = await presetFile(`${shape}.json`, preset);
+    expect(await run(["validate", file], createTestIo().io)).toBe(0);
+
+    const png = join(dir, `${shape}.png`);
+    expect(await run(["render", file, "-o", png, "--width", "64", "--transparent"], createTestIo().io)).toBe(0);
+    const img = await decodePng(await readFile(png));
+    expect(img.width).toBe(64);
+    let opaque = 0;
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (pixelAt(img, x, y)[3] > 0) opaque++;
+    expect(opaque).toBeGreaterThan(100);
+    expect(pixelAt(img, 0, 0)[3]).toBe(0);
+
+    const svg = join(dir, `${shape}.svg`);
+    expect(await run(["render", file, "-o", svg, "--width", "200"], createTestIo().io)).toBe(0);
+    const text = await readFile(svg, "utf8");
+    expect(text).toContain(`data-shape="${shape}"`);
+    expect(text).toContain(SVG_TAG[shape]);
+    expect(text).not.toMatch(/points=""|d=""|NaN/);
+  });
+});
