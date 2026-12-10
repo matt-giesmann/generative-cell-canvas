@@ -6,7 +6,7 @@ import { z } from "zod";
 import { Bridge } from "./bridge/bridge";
 import type { BridgeLike } from "./bridge/live";
 import type { Config } from "./config";
-import { buildFormulaGuide } from "./guide";
+import { buildFormulaGuide, PRESET_SKELETON } from "./guide";
 import { MCP_DEFAULT_WIDTH, MCP_MAX_LISTED_FILES, MCP_MAX_PNG_BYTES, MCP_MAX_PRESET_CHARS, MCP_MAX_WIDTH } from "./limits";
 import { log } from "./log";
 import { errorResult, type ToolResult } from "./results";
@@ -24,7 +24,7 @@ const INSTRUCTIONS = [
   "Generative Cell Canvas draws a grid of cells (square or hexagonal) where every cell's shape, size, colour and rotation come from short math formulas.",
   "Workflow: get_formula_reference (what formulas may use) or list_shipped_presets with include_json (complete examples), write or adapt a preset, validate_preset, render_preset to look at the result, adjust, then save_preset to keep it.",
   "Earlier work: list_saved_presets shows what is in the preset folder and load_preset returns one saved preset's JSON to continue from (both need the preset folder to be configured).",
-  "A preset is JSON; render_preset and validate_preset take it as 'preset' (object or JSON text) or a shipped preset as 'shipped'.",
+  `A preset is JSON; render_preset and validate_preset take it as 'preset' (object or JSON text) or a shipped preset as 'shipped'. Minimal valid preset: ${PRESET_SKELETON}`,
   "Live link: live_connect_link gives a link the user opens to connect their browser tab; then live_get_state, live_screenshot, live_set_preset and live_apply_edits (small typed changes, several at once, including shared equations) work on what they see.",
 ].join(" ");
 
@@ -63,7 +63,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
     "validate_preset",
     {
       title: "Validate a preset",
-      description: `Check a Generative Cell Canvas preset without rendering it: the JSON structure (errors name the field, for example 'grid.cols: must be at least 1') and every formula (syntax, unknown variables or functions, slider names, hex-only variables on a square grid). An invalid preset is reported as data (valid: false) with the list of problems, not as a failed call. Give 'preset' (JSON object or text) or 'shipped'.\n\n${guide}`,
+      description: `Check a Generative Cell Canvas preset without rendering it: the JSON structure (errors name the field, for example 'grid.cols: must be at least 1') and every formula (syntax, unknown variables or functions, slider names, hex-only variables on a square grid). An invalid preset is reported as data (valid: false) with the problems, not as a failed call.\n\n${guide}`,
       inputSchema: z.object(presetSourceShape),
       outputSchema: z.object({
         valid: z.boolean(),
@@ -83,7 +83,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
     "render_preset",
     {
       title: "Render a preset to an image",
-      description: `Render a preset and return it as a PNG image (width ${MCP_DEFAULT_WIDTH} px by default, at most ${MCP_MAX_WIDTH}; the height follows the grid). Optionally also return the SVG markup as text (svg: true; small grids only). Give 'preset' (JSON object or text) or 'shipped' (see list_shipped_presets). 'seed' replaces the preset's seed for this render only; 'transparent' leaves the background out. Mistakes come back as an error result with the reason (invalid preset, formula error, over a size limit); fix and call again.\n\n${guide}`,
+      description: `Render a preset and return it as a PNG image (width ${MCP_DEFAULT_WIDTH} px by default, at most ${MCP_MAX_WIDTH}; the height follows the grid). Optionally also return the SVG markup as text (svg: true; small grids only). 'seed' replaces the preset's seed for this render only; 'transparent' leaves the background out. Mistakes (invalid preset, formula error, over a size limit) come back as an error result with the reason.\n\n${guide}`,
       inputSchema: z.object({
         ...presetSourceShape,
         width: z.number().int().min(1).max(MCP_MAX_WIDTH).optional().describe(`Image width in pixels, 1 to ${MCP_MAX_WIDTH} (default ${MCP_DEFAULT_WIDTH}).`),
@@ -177,13 +177,13 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
 
   const folderNote = config.presetDir
     ? `The preset folder is ${config.presetDir}.`
-    : "No preset folder is configured on this server, so this tool returns an error explaining how the person running the server can enable it (--preset-dir or GCC_PRESET_DIR).";
+    : "No preset folder is configured on this server, so this tool returns an error (enable with --preset-dir or GCC_PRESET_DIR).";
 
   server.registerTool(
     "list_saved_presets",
     {
       title: "List saved presets",
-      description: `List the presets saved in the preset folder (the ones save_preset wrote): file name, preset name, grid, number of layers and sliders, size. Not recursive, at most ${MCP_MAX_LISTED_FILES} files, sorted by name. Files that are not valid presets are listed as such. Use a listed file name with load_preset. ${folderNote}`,
+      description: `List the presets saved in the preset folder (the ones save_preset wrote): file name, preset name, grid, number of layers and sliders, size. Not recursive; at most ${MCP_MAX_LISTED_FILES} files, sorted by name. Files that are not valid presets are listed as such. Use a listed file name with load_preset. ${folderNote}`,
       inputSchema: z.object({}),
       outputSchema: z.object({
         folder: z.string(),
@@ -211,7 +211,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
     "load_preset",
     {
       title: "Load a saved preset",
-      description: `Read one saved preset from the preset folder by file name (as shown by list_saved_presets, with or without .gcc.json) and return its JSON, validated, so you can edit it and pass it to render_preset, validate_preset or save_preset. Only plain file names are accepted: anything with a folder, drive letter or special characters is refused. Files over ${MCP_MAX_PRESET_CHARS.toLocaleString("en-US")} characters are refused. ${folderNote}`,
+      description: `Read one saved preset from the preset folder by file name (as shown by list_saved_presets, with or without .gcc.json) and return its JSON, validated, so you can edit it and pass it to render_preset, validate_preset or save_preset. Only plain file names are accepted (no folders, drive letters or special characters). Files over ${MCP_MAX_PRESET_CHARS.toLocaleString("en-US")} characters are refused. ${folderNote}`,
       inputSchema: z.object({ fileName: z.string().min(1).max(200).describe("File name from list_saved_presets, for example 'dots-v2.gcc.json' or 'dots-v2'. No folders.") }),
       outputSchema: z.object({
         fileName: z.string(),
@@ -228,7 +228,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
   const liveDeps = { bridge };
   const liveReadOnly = { ...readOnly, idempotentHint: true } as const;
   const noTabNote = "If no tab is connected, call live_connect_link first.";
-  const layerNote = "Layer indices (\"layer\") are 0-based in the preset JSON, while the app shows them 1-based (\"layer 1\").";
+  const layerNote = "Layer indices (\"layer\") are 0-based; the app shows them 1-based.";
   const watchNote = "The user is watching the same scene: say what you are about to change.";
 
   server.registerTool(
@@ -236,7 +236,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
     {
       title: "Get the link to connect the browser tab",
       description:
-        "Start the live link (on the first call) and return a link for the user. The user opens it in their browser and presses Connect in the Agent panel; nothing connects until they do. Then live_get_state, live_screenshot and live_set_preset work on the scene they have open. The link holds a secret, so show it only to the user. Also reports whether a tab is connected and whether the user paused agent control. renew: true makes a new link, the old one stops working and the connected tab is disconnected.",
+        "Start the live link (first call) and return a link for the user. The user opens it in their browser and presses Connect in the Agent panel; nothing connects until they do. Then live_get_state, live_screenshot and live_set_preset work on the scene they have open. The link holds a secret, so show it only to the user. Also reports whether a tab is connected and whether agent control is paused. renew: true makes a new link, the old one stops working and the connected tab is disconnected.",
       inputSchema: z.object({ renew: z.boolean().optional().describe("Make a new link and disconnect the connected tab. Default false.") }),
       outputSchema: z.object({ link: z.string(), port: z.number(), webUrl: z.string(), connected: z.boolean(), paused: z.boolean(), listening: z.boolean() }),
       annotations: { title: "Get the link to connect the browser tab", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -248,7 +248,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
     "live_get_state",
     {
       title: "Read the scene open in the browser",
-      description: `Read the scene the user has open in their browser tab: the preset JSON (the same JSON that Export JSON writes, usable as is with render_preset, validate_preset and save_preset), a revision number, whether the scene currently draws (or the first formula error, with layer, property and character range) and whether the user paused agent control. ${layerNote} Pass the revision as baseRevision to live_set_preset so you never overwrite something the user just typed. ${noTabNote}`,
+      description: `Read the scene the user has open in their browser tab: the preset JSON (the same JSON that Export JSON writes, usable as is with render_preset, validate_preset and save_preset), a revision number, whether the scene currently draws (or the first formula error, with layer, property and character range) and whether the user paused agent control. ${layerNote} Pass the revision as baseRevision when you write. ${noTabNote}`,
       inputSchema: z.object({}),
       outputSchema: z.looseObject({ revision: z.number(), paused: z.boolean(), name: z.string().nullable(), preset: z.record(z.string(), z.unknown()).nullable(), presetErrors: z.array(z.string()) }),
       annotations: { title: "Read the scene open in the browser", ...liveReadOnly },
@@ -275,7 +275,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
     "live_set_preset",
     {
       title: "Replace the scene in the browser",
-      description: `Replace the whole scene in the user’s tab with a preset, with the same effect as their Import JSON (a grid over 100 x 100 is shown at 100 x 100, with a warning). Give preset (JSON object or text) or shipped. ${watchNote} Pass baseRevision (from live_get_state or the last reply) so a scene the user changed meanwhile is not overwritten; without it the last writer wins. The user can undo with the Undo button. Refused while the user has paused agent control. ${layerNote} ${noTabNote}`,
+      description: `Replace the whole scene in the user’s tab with a preset, with the same effect as their Import JSON (a grid over 100 x 100 is shown at 100 x 100, with a warning). Give preset (JSON object or text) or shipped. ${watchNote} Pass baseRevision (from live_get_state or the last reply); without it the last writer wins. The user can undo. Refused while agent control is paused. ${layerNote} ${noTabNote}`,
       inputSchema: z.object({
         ...presetSourceShape,
         baseRevision: z.number().int().min(0).optional().describe("The revision you based this on. If the scene has changed since, nothing is applied and you get the new revision."),
@@ -290,7 +290,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
     "live_apply_edits",
     {
       title: "Edit the scene in the browser",
-      description: `Edit the scene in the user’s tab with a list of typed operations, applied all or none (at most ${BRIDGE_LIMITS.maxEditsPerBatch}). Ops: ${EDIT_OPS.join(", ")} (fields in the schema; formula "" clears a property; at and to are layer indices; sliders and equations go by name). Limits: grid 1 to ${BRIDGE_LIMITS.maxGridSide} per side (more is refused), ${PRESET_LIMITS.layers} layers, ${PRESET_LIMITS.sliders} sliders, ${PRESET_LIMITS.equations} equations, formula ${PRESET_LIMITS.formulaLength} characters, seed ${MIN_SEED.toLocaleString("en-US")} to ${MAX_SEED.toLocaleString("en-US")}. Example: {"edits":[{"op":"setFormula","layer":0,"property":"size","formula":"0.4 + 0.3 * sin(x)"},{"op":"setSeed","seed":7}],"baseRevision":12}. A formula that fails to compile is still applied and reported. ${watchNote} Pass baseRevision (from live_get_state or the last reply) so the user’s own edits are not overwritten; without it the last writer wins. Refused while paused; the user can undo. ${layerNote} ${noTabNote}`,
+      description: `Edit the scene in the user’s tab with a list of typed operations, applied all or none (at most ${BRIDGE_LIMITS.maxEditsPerBatch}). Ops: ${EDIT_OPS.join(", ")} (fields in the schema; formula "" clears a property; at and to are layer indices; sliders and equations go by name). Limits: grid 1 to ${BRIDGE_LIMITS.maxGridSide} per side (more is refused), ${PRESET_LIMITS.layers} layers, ${PRESET_LIMITS.sliders} sliders, ${PRESET_LIMITS.equations} equations, formula ${PRESET_LIMITS.formulaLength} characters, seed ${MIN_SEED.toLocaleString("en-US")} to ${MAX_SEED.toLocaleString("en-US")}. Example: {"edits":[{"op":"setFormula","layer":0,"property":"size","formula":"0.4 + 0.3 * sin(x)"},{"op":"setSeed","seed":7}],"baseRevision":12}. A formula that fails to compile is still applied and reported. ${watchNote} Pass baseRevision (from live_get_state or the last reply); without it the last writer wins. Refused while paused; the user can undo. ${layerNote} ${noTabNote}`,
       inputSchema: z.object({
         edits: applyEditsParamsSchema.shape.edits.describe(`1 to ${BRIDGE_LIMITS.maxEditsPerBatch} operations, applied in order; later ones see the effect of earlier ones.`),
         baseRevision: applyEditsParamsSchema.shape.baseRevision.describe("The revision you based this on. If the scene has changed since, nothing is applied and you get the new revision."),

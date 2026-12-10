@@ -17,8 +17,8 @@ const blocks = (r: { content?: unknown }) => (r.content ?? []) as Block[];
 const textOf = (r: { content?: unknown }) => blocks(r).filter((b) => b.type === "text").map((b) => b.text).join("\n");
 const asObject = (p: ReturnType<typeof makePreset>) => JSON.parse(serializePreset(p)) as Record<string, unknown>;
 
-/** What tools/list may cost in total (5c-1 measured 19,905 bytes with eleven tools; with live_apply_edits it is 25,180: the operation schemas are 3.6 KB of that; setLayerName and addLayer's name brought it to 25,601; the three equation operations and the equations note in the formula guide, which several tool descriptions repeat, bring it to 26,946; the three shape properties aspect, innerRatio and corner listed in the guide bring it to 27,002; the shape list in the guide, paid for by shortening the equations line, makes 27,080). */
-const TOOLS_LIST_BUDGET_BYTES = 27_100;
+/** What tools/list may cost in total: the answer is paid for in every chat that uses this server. History: 19,905 bytes with eleven tools; 27,096 with live_apply_edits, the equation operations and the shape lists repeated in the guide; the guide text is now a short pointer to get_formula_reference (the skeleton moved to the server instructions) and other repeated sentences are trimmed, which measured 23,985 bytes; the budget leaves about 2,000 bytes for the next operations. */
+const TOOLS_LIST_BUDGET_BYTES = 26_000;
 
 let running: Connected | undefined;
 let temp: string | undefined;
@@ -117,6 +117,7 @@ describe("tools over stdio", () => {
     for (const name of ["live_get_state", "live_set_preset", "live_apply_edits"]) expect(tools.find((t) => t.name === name)!.description, name).toMatch(/0-based/);
     expect(running.client.getInstructions()).toContain("live_connect_link");
     expect(running.client.getInstructions()).toContain("live_apply_edits");
+    expect(running.client.getInstructions()).toContain("Minimal valid preset: {");
     for (const name of ["list_saved_presets", "load_preset"]) {
       expect(tools.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
     }

@@ -44,6 +44,11 @@ describe("handleReference", () => {
 
   it("repeats the no-comparison-operators rule in the full reference", () => {
     expect(text(handleReference({}))).toMatch(/no comparison/i);
+    expect(text(handleReference({}))).toContain("smoothstep");
+  });
+
+  it("explains the mask property in the full reference (the tool descriptions only point here)", () => {
+    expect(text(handleReference({}))).toMatch(/'mask' shows the shape where its value is above 0\.5/);
   });
 
   it("rejects an unknown topic as an error result (the handler is also called without schema validation)", () => {
