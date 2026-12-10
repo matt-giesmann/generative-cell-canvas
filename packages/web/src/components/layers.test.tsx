@@ -162,7 +162,7 @@ describe("layer editor", () => {
   it("lists every shape from the registry", () => {
     render(<App />);
     const options = Array.from((screen.getByLabelText("Shape") as HTMLSelectElement).options).map((o) => o.value);
-    expect(options).toEqual(["polygon", "circle"]);
+    expect(options).toEqual(["polygon", "circle", "oval", "star", "roundrect", "ring"]);
   });
 });
 

@@ -6,7 +6,7 @@ describe("property registry", () => {
   it("lists exactly the layer properties", () => {
     expect(listProperties().map((p) => p.name).sort()).toEqual(
       [
-        "fillAlpha", "fillHue", "fillLight", "fillSat",
+        "aspect", "corner", "fillAlpha", "fillHue", "fillLight", "fillSat", "innerRatio",
         "rotation", "sides", "size",
         "strokeAlign", "strokeAlpha", "strokeHue", "strokeLight", "strokeSat", "strokeWidth",
         "visible",
@@ -38,6 +38,13 @@ describe("property registry", () => {
     expect(getProperty("strokeAlpha")?.default).toBe(1);
   });
 
+  it("has the shape properties with ranges and defaults", () => {
+    expect(getProperty("aspect")).toMatchObject({ default: 1, min: 0.1, max: 10 });
+    expect(getProperty("innerRatio")).toMatchObject({ default: 0.5, min: 0.05, max: 0.95 });
+    expect(getProperty("corner")).toMatchObject({ default: 0.25, min: 0, max: 1 });
+    expect(getProperty("sides")?.description).toMatch(/star/);
+  });
+
   it("looks properties up by exact own name only", () => {
     expect(getProperty("size")?.unit).toMatch(/fraction of cell/);
     expect(getProperty("nope")).toBeUndefined();
@@ -52,8 +59,25 @@ describe("property registry", () => {
 });
 
 describe("shape registry", () => {
-  it("lists polygon and circle", () => {
-    expect(listShapes().map((s) => s.name)).toEqual(["polygon", "circle"]);
+  it("lists the shapes", () => {
+    expect(listShapes().map((s) => s.name)).toEqual(["polygon", "circle", "oval", "star", "roundrect", "ring"]);
+  });
+
+  it("declares each shape's own properties, all registered", () => {
+    expect(Object.fromEntries(SHAPES.map((s) => [s.name, s.properties]))).toEqual({
+      polygon: ["sides"],
+      circle: [],
+      oval: ["aspect"],
+      star: ["sides", "innerRatio"],
+      roundrect: ["aspect", "corner"],
+      ring: ["innerRatio"],
+    });
+    for (const s of SHAPES) for (const name of s.properties) expect(getProperty(name)).toBeDefined();
+    for (const s of SHAPES) expect(s.usesSides).toBe(s.properties.includes("sides"));
+  });
+
+  it("mentions each own property in the shape description", () => {
+    for (const s of SHAPES) for (const name of s.properties) expect(s.description).toContain(`\`${name}\``);
   });
 
   it("describes how each shape uses sides", () => {
@@ -62,13 +86,14 @@ describe("shape registry", () => {
   });
 
   it("looks shapes up by exact own name only", () => {
-    expect(getShape("star")).toBeUndefined();
+    expect(getShape("heart")).toBeUndefined();
     expect(getShape("constructor")).toBeUndefined();
     expect(getShape("toString")).toBeUndefined();
   });
 
   it("is frozen with a description for each shape", () => {
     expect(Object.isFrozen(SHAPES)).toBe(true);
+    expect(Object.isFrozen(SHAPES[0].properties)).toBe(true);
     for (const s of SHAPES) expect(s.description.length).toBeGreaterThan(0);
   });
 });

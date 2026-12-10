@@ -62,6 +62,18 @@ function resolveBackground(bg: unknown): Background {
 }
 
 /**
+ * Shape-specific properties added after the first release. A layer's records only carry the ones its shape uses, so
+ * the records (and the fingerprints of presets that predate them) are unchanged for polygon and circle layers.
+ * `sides` is older and stays in every record.
+ */
+const LATER_SHAPE_PROPERTIES = ["aspect", "innerRatio", "corner"];
+
+function unusedShapeProperties(shape: string): string[] {
+  const used = getShape(shape)?.properties ?? [];
+  return LATER_SHAPE_PROPERTIES.filter((p) => !used.includes(p));
+}
+
+/**
  * Evaluate a scene on a grid: validates the scene, then evaluates each layer's
  * formulas for every cell (see `evaluateGrid`). Layers are independent; sliders
  * and the noise seed are shared.
@@ -99,6 +111,7 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
         equations: scene.equations,
         onEquationNonFinite: i === 0 ? opts.onEquationNonFinite : undefined,
         onNonFinite: opts.onNonFinite ? (p, c, t) => opts.onNonFinite!(i, p, c, t) : undefined,
+        omit: unusedShapeProperties(layer.shape),
       });
       layers.push({ shape: layer.shape, records });
     } catch (err) {

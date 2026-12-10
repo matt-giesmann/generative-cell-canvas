@@ -157,6 +157,11 @@ export interface PipelineOptions {
    * back, `total` is the number of cells.
    */
   onNonFinite?: (property: string, count: number, total: number) => void;
+  /**
+   * Properties left out of every record's `values` (not evaluated). Their formulas are still compiled, so a bad
+   * one is still an error. Used for the shape-specific properties a layer's shape does not use.
+   */
+  omit?: readonly string[];
 }
 
 export interface CellRecord {
@@ -216,9 +221,10 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
     }
   }
 
-  const props = Object.entries(PROPERTY_DEFAULTS).map(
-    ([prop, fallback]) => [prop, fallback, compiled[prop]] as [string, number, CompiledFormula | undefined],
-  );
+  const omit = new Set(opts.omit ?? []);
+  const props = Object.entries(PROPERTY_DEFAULTS)
+    .filter(([prop]) => !omit.has(prop))
+    .map(([prop, fallback]) => [prop, fallback, compiled[prop]] as [string, number, CompiledFormula | undefined]);
   const fallbackCounts = props.map(() => 0);
 
   // One scope object is reused for every cell: compiled formulas only read from it.

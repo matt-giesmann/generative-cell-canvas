@@ -38,7 +38,7 @@ describe("saved presets", () => {
     const store = createPresetStore(new MemoryStorage());
     const { name: _n, ...unnamed } = SHIPPED_PRESETS[0];
     expect(store.save(unnamed as Preset)).toEqual({ ok: false, error: "A saved preset needs a name" });
-    const bad = { ...named("Bad"), layers: [{ shape: "star", formulas: {} }] } as Preset;
+    const bad = { ...named("Bad"), layers: [{ shape: "heart", formulas: {} }] } as Preset;
     const r = store.save(bad);
     expect(!r.ok && r.error).toMatch(/layers\[0\]\.shape/);
   });

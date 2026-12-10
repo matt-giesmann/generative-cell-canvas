@@ -80,7 +80,7 @@ describe("setShape", () => {
     expect(ok(s, [{ op: "setShape", layer: 0, shape: "circle" }]).state).toEqual(step(s, { type: "setShape", index: 0, shape: "circle" }));
   });
   it("refuses an unknown shape and lists the valid ones", () => {
-    expect(fails(scene(), [{ op: "setShape", layer: 0, shape: "star" }])[0].message).toBe("unknown shape 'star'; the shapes are: polygon, circle");
+    expect(fails(scene(), [{ op: "setShape", layer: 0, shape: "heart" }])[0].message).toBe("unknown shape 'heart'; the shapes are: polygon, circle, oval, star, roundrect, ring");
   });
   it("refuses a missing layer", () => {
     expect(fails(scene(), [{ op: "setShape", layer: 3, shape: "circle" }])[0].message).toContain("layer 3 does not exist");
@@ -202,7 +202,7 @@ describe("addLayer", () => {
   });
   it("refuses at beyond the end, an unknown shape and an unknown property", () => {
     expect(fails(scene(), [{ op: "addLayer", at: 4 }])[0].message).toBe("cannot insert at 4; the scene has 3 layers (use 0 to 3)");
-    expect(fails(scene(), [{ op: "addLayer", shape: "star" }])[0].message).toContain("unknown shape 'star'");
+    expect(fails(scene(), [{ op: "addLayer", shape: "heart" }])[0].message).toContain("unknown shape 'heart'");
     expect(fails(scene(), [{ op: "addLayer", formulas: { colour: "1" } }])[0].message).toContain("unknown property 'colour'");
   });
   it("refuses a 33rd layer (the UI ignores it silently)", () => {
@@ -425,7 +425,7 @@ describe("batches", () => {
     const r = run(scene(), [
       { op: "setSeed", seed: 5 },
       { op: "setGrid", cols: 3 },
-      { op: "setShape", layer: 0, shape: "star" },
+      { op: "setShape", layer: 0, shape: "heart" },
       { op: "setSeed", seed: 6 },
     ]);
     expect(r.ok).toBe(false);

@@ -17,8 +17,8 @@ const blocks = (r: { content?: unknown }) => (r.content ?? []) as Block[];
 const textOf = (r: { content?: unknown }) => blocks(r).filter((b) => b.type === "text").map((b) => b.text).join("\n");
 const asObject = (p: ReturnType<typeof makePreset>) => JSON.parse(serializePreset(p)) as Record<string, unknown>;
 
-/** What tools/list may cost in total (5c-1 measured 19,905 bytes with eleven tools; with live_apply_edits it is 25,180: the operation schemas are 3.6 KB of that; setLayerName and addLayer's name brought it to 25,601; the three equation operations and the equations note in the formula guide, which several tool descriptions repeat, bring it to 26,946). */
-const TOOLS_LIST_BUDGET_BYTES = 27_000;
+/** What tools/list may cost in total (5c-1 measured 19,905 bytes with eleven tools; with live_apply_edits it is 25,180: the operation schemas are 3.6 KB of that; setLayerName and addLayer's name brought it to 25,601; the three equation operations and the equations note in the formula guide, which several tool descriptions repeat, bring it to 26,946; the three shape properties aspect, innerRatio and corner listed in the guide bring it to 27,002). */
+const TOOLS_LIST_BUDGET_BYTES = 27_100;
 
 let running: Connected | undefined;
 let temp: string | undefined;

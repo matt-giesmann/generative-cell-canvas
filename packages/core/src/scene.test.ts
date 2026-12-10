@@ -63,18 +63,34 @@ describe("evaluateScene", () => {
 
   it("rejects unknown shapes and non-object layers, naming the layer", () => {
     try {
-      run({ layers: [{ shape: "polygon" }, { shape: "star" }] });
+      run({ layers: [{ shape: "polygon" }, { shape: "heart" }] });
       throw new Error("expected throw");
     } catch (err) {
       expect(err).toBeInstanceOf(PipelineError);
       const pe = err as PipelineError;
       expect(pe.kind).toBe("scene");
       expect(pe.layerIndex).toBe(1);
-      expect(pe.message).toBe("Layer 2: unknown shape 'star'");
+      expect(pe.message).toBe("Layer 2: unknown shape 'heart'");
     }
     expect(() => run({ layers: [null] })).toThrow(/layer 1 must be an object/i);
     expect(() => run({ layers: [{}] })).toThrow(/unknown shape/i);
     expect(() => run({ layers: [{ shape: "constructor" }] })).toThrow(/unknown shape/i);
+  });
+
+  it("leaves the properties of other shapes out of a layer's records, but keeps the ones its shape uses", () => {
+    const out = run({
+      layers: [{ shape: "polygon" }, { shape: "circle" }, { shape: "oval" }, { shape: "star" }, { shape: "roundrect" }, { shape: "ring" }],
+    });
+    const own = (i: number) => ["aspect", "innerRatio", "corner"].filter((k) => k in out.layers[i].records[0].values);
+    expect(out.layers.map((_, i) => own(i))).toEqual([[], [], ["aspect"], ["innerRatio"], ["aspect", "corner"], ["innerRatio"]]);
+    expect(out.layers[0].records[0].values.sides).toBe(6); // sides stays in every record, as before
+    expect(out.layers[4].records[0].values.corner).toBe(0.25);
+  });
+
+  it("still checks formulas for a property the shape does not use", () => {
+    expect(() => run({ layers: [{ shape: "polygon", formulas: { aspect: "1 +" } }] })).toThrow(FormulaError);
+    const out = run({ layers: [{ shape: "oval", formulas: { aspect: "2" } }] });
+    expect(out.layers[0].records[0].values.aspect).toBe(2);
   });
 
   it("rejects a sparse layers array", () => {

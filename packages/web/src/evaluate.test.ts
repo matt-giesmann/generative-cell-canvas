@@ -127,9 +127,9 @@ describe("computeFrame", () => {
   });
 
   it("locates an unknown property or shape error by layer", () => {
-    let s = reducer(base(), { type: "setShape", index: 0, shape: "star" });
+    let s = reducer(base(), { type: "setShape", index: 0, shape: "heart" });
     let r = computeFrame(s);
-    expect(r).toMatchObject({ ok: false, error: "Layer 1: unknown shape 'star'", layerIndex: 0 });
+    expect(r).toMatchObject({ ok: false, error: "Layer 1: unknown shape 'heart'", layerIndex: 0 });
     s = withFormula(base(), 0, "sparkle", "1");
     r = computeFrame(s);
     expect(r).toMatchObject({ ok: false, layerIndex: 0, property: "sparkle" });

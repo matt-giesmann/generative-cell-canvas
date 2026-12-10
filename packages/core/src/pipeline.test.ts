@@ -8,6 +8,15 @@ import { listProperties } from "./registry/properties";
 const grid = createSquareGrid(2, 2);
 
 describe("evaluateGrid", () => {
+  it("leaves the properties named in `omit` out of the records but still compiles their formulas", () => {
+    const records = evaluateGrid(grid, { formulas: { aspect: "3", fillHue: "5" }, seed: 1, omit: ["aspect", "corner"] });
+    expect(records[0].values.fillHue).toBe(5);
+    expect("aspect" in records[0].values).toBe(false);
+    expect("corner" in records[0].values).toBe(false);
+    expect("innerRatio" in records[0].values).toBe(true);
+    expect(() => evaluateGrid(grid, { formulas: { aspect: "1 +" }, seed: 1, omit: ["aspect"] })).toThrow(FormulaError);
+  });
+
   it("evaluates a formula per cell, row by row", () => {
     const records = evaluateGrid(grid, { formulas: { fillHue: "x * 90 + y * 10" }, seed: 1 });
     expect(records.map((r) => r.values.fillHue)).toEqual([0, 90, 10, 100]);

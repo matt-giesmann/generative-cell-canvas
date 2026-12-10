@@ -72,9 +72,9 @@ describe("parsePreset", () => {
   });
 
   it("checks layers: shape in the registry, property names, formula text and length", () => {
-    const layers = [{ shape: "star", formulas: { nope: "1", size: 3 } }];
+    const layers = [{ shape: "heart", formulas: { nope: "1", size: 3 } }];
     expect(errorsOf({ ...GOOD(), layers })).toEqual([
-      "layers[0].shape: unknown shape 'star' (known: polygon, circle)",
+      "layers[0].shape: unknown shape 'heart' (known: polygon, circle, oval, star, roundrect, ring)",
       "layers[0].formulas.nope: unknown property 'nope'",
       "layers[0].formulas.size: must be text",
     ]);
@@ -144,7 +144,7 @@ describe("parsePreset", () => {
   });
 
   it("caps the number of reported problems", () => {
-    const layers = Array.from({ length: 30 }, () => ({ shape: "star" }));
+    const layers = Array.from({ length: 30 }, () => ({ shape: "heart" }));
     const errors = errorsOf({ ...GOOD(), layers });
     expect(errors).toHaveLength(21);
     expect(errors[20]).toBe("...and 10 more problems");

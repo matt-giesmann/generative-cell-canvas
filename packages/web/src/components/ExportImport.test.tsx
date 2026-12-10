@@ -83,7 +83,7 @@ describe("import from pasted JSON", () => {
     ["no version", JSON.stringify({ ...SHIPPED_PRESETS[0], version: undefined }), /Missing 'version'/],
     ["a bad slider name", JSON.stringify({ ...SHIPPED_PRESETS[0], sliders: [{ name: "a b", value: 1, min: 0, max: 2, step: 1 }] }), /sliders\[0\]\.name: Invalid slider name 'a b'/],
     ["huge dimensions", JSON.stringify({ ...SHIPPED_PRESETS[0], grid: { kind: "square", cols: 5000, rows: 5000 } }), /exceeds the 2,000,000 cell limit/],
-    ["an unknown shape", JSON.stringify({ ...SHIPPED_PRESETS[0], layers: [{ shape: "star" }] }), /layers\[0\]\.shape: unknown shape 'star'/],
+    ["an unknown shape", JSON.stringify({ ...SHIPPED_PRESETS[0], layers: [{ shape: "heart" }] }), /layers\[0\]\.shape: unknown shape 'heart'/],
   ];
   it.each(bad)("rejects %s with a readable alert and changes nothing", async (_label, text, pattern) => {
     const user = setup();
