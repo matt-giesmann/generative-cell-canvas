@@ -79,3 +79,13 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   agent; whether a hidden layer with a formula error still reports the error.
 - [ ] **Drag to reorder layers.** Today layers move one step with the up and down buttons; a draggable list would
   allow bigger moves (the dropdown is a native select, so this needs a different control).
+
+## Random fields
+
+- [ ] **Explore different random fields.** Noise is nice for now, but different random distributions should be easy
+  to get. Candidates: uniform per-cell random, gaussian, value noise, ridged or fractal noise (octaves), worley or
+  cellular noise, blue-noise-like spacing, and hash-based random with a per-layer or per-equation seed. Questions for
+  the brainstorm: function names and arguments (e.g. `rand(a, b)`, `gauss(a, b)`, `fbm(a, b, octaves)`); built-in
+  functions versus choosing a field once in a reference equation and using it everywhere; making the distribution a
+  one-line change rather than rewriting formulas; seed handling so results are reproducible between the browser, the
+  CLI and SVG export; cost on large grids (evaluation per cell per layer).
