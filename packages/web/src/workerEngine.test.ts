@@ -37,6 +37,20 @@ describe("createWorkerEngine", () => {
     expect(ctx.drawImage).toHaveBeenCalledWith(bitmap, 0, 0);
   });
 
+  it("release closes the bitmap; drawing after that does nothing instead of throwing", () => {
+    const { worker, results, engine } = setup();
+    engine.submit(req(), "a");
+    const bitmap = worker.reply(worker.posted[0].id);
+    const r = results[0].result;
+    if (!r.ok) throw new Error("must be ok");
+    r.release?.();
+    r.release?.(); // idempotent
+    expect((bitmap as unknown as { closed?: boolean }).closed).toBe(true);
+    const ctx = { drawImage: vi.fn() };
+    expect(() => r.draw(ctx as unknown as CanvasRenderingContext2D)).not.toThrow();
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+  });
+
   it("an error answer comes through as an error result, without the id", () => {
     const { worker, results, engine } = setup();
     engine.submit(req(), "a");

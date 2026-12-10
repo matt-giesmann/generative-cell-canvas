@@ -43,6 +43,33 @@ describe("useFrameState with the worker engine", () => {
     expect(result.current.result).toMatchObject({ ok: true, width: 40, height: 30 });
   });
 
+  it("closes the bitmap of a picture once a newer good one has replaced it, and the last one on unmount", () => {
+    const a = initialState();
+    const { rerender, worker, unmount } = mount(a);
+    rerender({ state: seed(a, 5), w: 600 });
+    let first!: ImageBitmap;
+    act(() => { first = worker().reply(worker().posted[0].id); });
+    expect((first as unknown as { closed?: boolean }).closed).toBeUndefined();
+    rerender({ state: seed(a, 6), w: 600 });
+    let second!: ImageBitmap;
+    act(() => { second = worker().reply(worker().posted[1].id); });
+    expect((first as unknown as { closed?: boolean }).closed).toBe(true);
+    expect((second as unknown as { closed?: boolean }).closed).toBeUndefined();
+    unmount();
+    expect((second as unknown as { closed?: boolean }).closed).toBe(true);
+  });
+
+  it("a failed answer in between does not close the last good picture", () => {
+    const a = initialState();
+    const { rerender, worker } = mount(a);
+    rerender({ state: seed(a, 5), w: 600 });
+    let first!: ImageBitmap;
+    act(() => { first = worker().reply(worker().posted[0].id); });
+    rerender({ state: seed(a, 6), w: 600 });
+    act(() => { worker().reply(worker().posted[1].id, { ok: false, error: "layer 1: nope" }); });
+    expect((first as unknown as { closed?: boolean }).closed).toBeUndefined();
+  });
+
   it("does not debounce a large grid: the job is posted at once", () => {
     const a = big();
     const { rerender, worker } = mount(a);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SIZE, parseDim, type FrameInput } from "./evaluate";
-import { computeCanvasResult, type CanvasResult } from "./canvasJob";
+import { computeCanvasResult, type CanvasResult, type GoodCanvasResult } from "./canvasJob";
 import { chooseEngine, createWorkerEngine, type WorkerEngine, type WorkerLike } from "./workerEngine";
 import { spotlightIndexes, type EditorState } from "./state/editorState";
 
@@ -155,6 +155,17 @@ function useWorkerFrame(input: ViewInput, targetWidth: number, factory: { makeWo
       engine.current = null;
     };
   }, [factory]);
+
+  // A picture's bitmap is closed once a newer good picture has replaced it (a failed answer keeps the last good one,
+  // which the canvas still shows), and the last one when the hook goes away. A released picture draws nothing.
+  const lastGood = useRef<GoodCanvasResult | null>(null);
+  const answer = settled?.result;
+  useEffect(() => {
+    if (!answer?.ok || answer === lastGood.current) return;
+    lastGood.current?.release?.();
+    lastGood.current = answer;
+  }, [answer]);
+  useEffect(() => () => lastGood.current?.release?.(), []);
 
   useEffect(() => {
     if (!active || settled?.job === job) return;

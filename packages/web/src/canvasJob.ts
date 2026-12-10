@@ -48,7 +48,7 @@ export interface CanvasInfo {
 }
 
 /** What the main thread keeps of an evaluation: no scene, only what the UI reads, and how to paint it. */
-export type CanvasResult = (CanvasInfo & { ok: true; draw(ctx: CanvasRenderingContext2D): void }) | CanvasFailure;
+export type CanvasResult = (CanvasInfo & { ok: true; draw(ctx: CanvasRenderingContext2D): void; /** Frees what the picture holds (the worker engine's bitmap); drawing afterwards does nothing. Idempotent. */ release?(): void }) | CanvasFailure;
 
 /** The good case of `CanvasResult`. */
 export type GoodCanvasResult = Extract<CanvasResult, { ok: true }>;

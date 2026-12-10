@@ -37,7 +37,18 @@ function toResult(out: JobOutput): CanvasResult {
     return failure;
   }
   const { id: _id, bitmap, ...info } = out;
-  return { ...info, ok: true, draw: (ctx) => ctx.drawImage(bitmap, 0, 0) };
+  let released = false;
+  return {
+    ...info,
+    ok: true,
+    // A released bitmap is closed and cannot be drawn; the canvas keeps the pixels it already has.
+    draw: (ctx) => { if (!released) ctx.drawImage(bitmap, 0, 0); },
+    release: () => {
+      if (released) return;
+      released = true;
+      bitmap.close?.();
+    },
+  };
 }
 
 /**
