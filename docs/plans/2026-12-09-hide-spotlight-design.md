@@ -50,3 +50,21 @@ Lock layer, colour tags, hide-all/show-all shortcuts, per-cell hide (the `visibl
 Core: schema, scene skip (no cells drawn, errors still reported), view filter semantics, svgRisk, serializePreset,
 fingerprints unchanged. Web: reducer actions, spotlight follows move/remove/load, exports ignore spotlight, canvas frame
 honours it, Log entry for hide, row buttons and markers, banner. Agent op tests. Real-browser check.
+
+## As built
+
+Built as designed. Details worth knowing:
+
+- `setLayerHidden` is op number 19; `packages/mcp/README.md` already lists nineteen operations and the example.
+- Export and the spotlight: the canvas frame drawn through the spotlight carries `viewLayers`. `frameForExport` therefore
+  re-evaluates the full input whenever the shown frame has `viewLayers` (as it already did when pending), so PNG, SVG, the
+  agent screenshot and JSON never contain the spotlight. The cost is one extra evaluation per export while a spotlight
+  is active.
+- MCP `tools/list` budget: after adding the op the `live_edit` description is 1,199 of 1,200 characters, and the
+  `tools/list` response has 199 bytes of headroom (the design estimated about 400).
+- Real-browser check (Chromium, own dev server): the eye button hides a layer on the canvas and `hidden: true` is in
+  Export JSON; the spotlight button shows only the spotlighted layers (a hidden and spotlighted layer is drawn) with the
+  banner and Clear spotlight; the SVG export of a hidden+spotlighted layer set had 400 shapes (the visible layer only),
+  the JSON had no spotlight; the Log shows one entry, `Layer 1 · hidden: no → yes`, and none for the spotlight; the
+  dropdown option text carries `⊘ hidden` / `★ spotlight`; the layer row wraps at a 480 px window; a reload keeps hidden
+  and clears the spotlight. At 320 px the options pane is clipped by the splitter (existing behaviour, it scrolls).

@@ -56,8 +56,12 @@ status bar under the picture shows formula errors on every tab.
 
 **Gen config**
 - **Layers** (one row above the editor): a dropdown picks the layer (`1. Layer 1 (polygon)`; a warning mark shows a
-  layer with a formula error) with a count such as `2 / 5` beside it, and four icon buttons add, remove, and move the
-  layer up or down (hover for the name). Each layer has a shape and a formula per property; later
+  layer with a formula error) with a count such as `2 / 5` beside it, and icon buttons add, remove, and move the
+  layer up or down (hover for the name). Two more icon buttons are **Hide layer** (an eye: a hidden layer keeps its
+  formulas but is not drawn anywhere, and is saved in presets and Export JSON; the dropdown shows `⊘ hidden`) and
+  **Spotlight layer** (a star: while any layer is spotlighted the canvas shows only those layers, even hidden ones, with a
+  `Spotlight: layer 2` banner and a **Clear spotlight** button above the picture; the spotlight is a view aid only: it is
+  never saved, exported, logged or sent to the agent, and a reload clears it). Each layer has a shape and a formula per property; later
   layers draw on top. The **Layer name** field (first in the editor, up to 40 characters, empty = `Layer N`) names a
   layer; names are saved in presets, Export JSON and the Log tab, and never change the picture.
 - **Shapes**: `polygon`, `circle`, `oval`, `star`, `roundrect` and `ring`, each centered in its cell at `size` and turned by

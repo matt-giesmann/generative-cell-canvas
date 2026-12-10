@@ -73,15 +73,7 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 ## Ideas (layers)
 
-- [ ] **Layer colour tags, and hide or lock a layer.** A colour dot per layer in the dropdown, a hide toggle (skip a
-  layer without deleting its formulas) and a lock (refuse edits to it, also from the agent).
-- [ ] **Hide a layer (icon button, icon in the dropdown).** An eye icon button in the layer row (with hover help text
-  like the others) toggles the selected layer hidden or shown; a hidden layer is skipped when drawing but keeps its
-  formulas, and the dropdown option shows a hidden icon (and screen-reader text) for it. Questions for the brainstorm:
-  saved in the preset (an optional layer flag, like the name) or editor-only; how it relates to the existing
-  per-cell `visible` formula property (hide = a layer-level override on top of it); Export PNG/SVG, CLI and agent
-  renders skip hidden layers too, while the Log tab records the toggle; a `setLayerHidden` edit operation for the
-  agent; whether a hidden layer with a formula error still reports the error.
+- [ ] **Layer colour tags and lock a layer.** A colour dot per layer in the dropdown and a lock (refuse edits to it, also from the agent).
 - [ ] **Drag to reorder layers.** Today layers move one step with the up and down buttons; a draggable list would
   allow bigger moves (the dropdown is a native select, so this needs a different control).
 
