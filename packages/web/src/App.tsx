@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { parseLink, type ParsedLink } from "@gcc/bridge";
-import { reducer, initialState } from "./state/editorState";
+import { reducer, initialState, spotlightIndexes } from "./state/editorState";
 import type { Frame } from "./evaluate";
 import { useFrameInput, useFrameState } from "./useFrame";
 import { useAutosave } from "./useAutosave";
@@ -103,11 +103,17 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [agentEnabled]);
 
+  const lit = spotlightIndexes(state);
+  const spotlight = lit && {
+    labels: lit.map((i) => state.layers[i].name?.trim() || `layer ${i + 1}`),
+    onClear: () => dispatch({ type: "clearSpotlight" }),
+  };
+
   return (
     <SplitPane
       left={
         <main ref={paneRef} className="flex flex-col gap-2" aria-busy={pending}>
-          <RenderBar preview={preview} onPreviewChange={choosePreview} badge={agentEnabled ? <AgentBadge bridge={bridge} /> : undefined} />
+          <RenderBar preview={preview} onPreviewChange={choosePreview} badge={agentEnabled ? <AgentBadge bridge={bridge} /> : undefined} spotlight={spotlight} />
           <RenderBoundary resetKey={frame}><CanvasView frame={frame} mode={preview} /></RenderBoundary>
           <StatusBar error={result.ok ? null : result.error} warnings={result.ok ? result.frame.warnings : []} pending={pending} />
         </main>

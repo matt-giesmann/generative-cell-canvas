@@ -1,7 +1,7 @@
 import type { Dispatch, ReactNode } from "react";
 import { PRESET_LIMITS } from "@gcc/core";
 import type { Action, EditorState } from "../state/editorState";
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "./icons";
+import { ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeOffIcon, PlusIcon, SpotlightIcon, TrashIcon } from "./icons";
 
 const iconButton =
   "shrink-0 rounded border border-neutral-600 p-1.5 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
@@ -25,8 +25,11 @@ export function LayerRow({
   const none = layers.length === 0;
   const full = layers.length >= PRESET_LIMITS.layers;
   const selectedHasError = !none && errorLayerIndex === selected;
-  const button = (label: string, icon: ReactNode, disabled: boolean, onClick: () => void, describedBy?: string) => (
-    <button type="button" className={iconButton} title={label} aria-label={label} disabled={disabled} aria-describedby={describedBy} onClick={onClick}>
+  const current = none ? undefined : layers[selected];
+  const hidden = current?.hidden === true;
+  const spotlit = current !== undefined && state.spotlight.includes(current.id);
+  const button = (label: string, icon: ReactNode, disabled: boolean, onClick: () => void, describedBy?: string, pressed?: boolean) => (
+    <button type="button" className={iconButton} title={label} aria-label={label} aria-pressed={pressed} disabled={disabled} aria-describedby={describedBy} onClick={onClick}>
       {icon}
     </button>
   );
@@ -46,7 +49,7 @@ export function LayerRow({
         >
           {layers.map((layer, i) => (
             <option key={layer.id} value={String(i)}>
-              {`${i + 1}. ${layerDisplayName(layer, i)} (${layer.shape})${errorLayerIndex === i ? " ⚠" : ""}`}
+              {`${i + 1}. ${layerDisplayName(layer, i)} (${layer.shape})${errorLayerIndex === i ? " ⚠" : ""}${layer.hidden ? " ⊘ hidden" : ""}${state.spotlight.includes(layer.id) ? " ★ spotlight" : ""}`}
             </option>
           ))}
         </select>
@@ -54,6 +57,8 @@ export function LayerRow({
         {button("Remove layer", <TrashIcon />, none, () => dispatch({ type: "removeLayer", index: selected }))}
         {button("Move layer up", <ArrowUpIcon />, none || selected === 0, () => dispatch({ type: "moveLayer", index: selected, delta: -1 }))}
         {button("Move layer down", <ArrowDownIcon />, none || selected === layers.length - 1, () => dispatch({ type: "moveLayer", index: selected, delta: 1 }))}
+        {button(hidden ? "Show layer" : "Hide layer", hidden ? <EyeOffIcon /> : <EyeIcon />, none, () => dispatch({ type: "setLayerHidden", index: selected, hidden: !hidden }), undefined, hidden)}
+        {button(spotlit ? "Remove spotlight" : "Spotlight layer", <SpotlightIcon />, none, () => dispatch({ type: "toggleSpotlight", index: selected }), undefined, spotlit)}
       </div>
       {selectedHasError && <span id="layer-error-note" className="sr-only">This layer has a formula error.</span>}
       <p className="text-xs text-neutral-400">Layers are drawn in order; later layers are on top.</p>

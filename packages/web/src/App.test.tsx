@@ -135,3 +135,16 @@ describe("options tabs", () => {
     expect(selectedTab()).toBe("Setup");
   });
 });
+
+describe("spotlight banner", () => {
+  it("appears in the render bar while a layer is spotlit and goes away on Clear", () => {
+    render(<App />);
+    expect(screen.queryByRole("button", { name: "Clear spotlight" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Spotlight layer" }));
+    expect(screen.getByRole("status").textContent).toMatch(/^Spotlight: /);
+    expect(screen.getByRole("button", { name: "Remove spotlight" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Clear spotlight" }));
+    expect(screen.queryByRole("button", { name: "Clear spotlight" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Spotlight layer" })).toBeTruthy();
+  });
+});
