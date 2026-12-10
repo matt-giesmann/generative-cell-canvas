@@ -27,7 +27,7 @@ export interface ShapeCtx2D extends Ctx2D {
   arc(x: number, y: number, radius: number, startAngle: number, endAngle: number): void;
   /** Needed only to draw an oval (every browser and node canvas context has it). */
   ellipse?(x: number, y: number, radiusX: number, radiusY: number, rotation: number, startAngle: number, endAngle: number): void;
-  /** `rule` is "evenodd" to leave overlapping areas (a ring's hole) unfilled; omitted, the default non-zero rule. */
+  /** `rule` is "evenodd" to leave overlapping areas (a ring's hole, a custom polygon's overlaps) unfilled, or "nonzero"; omitted, the default non-zero rule. */
   fill(rule?: string): void;
   stroke(): void;
 }
@@ -85,6 +85,12 @@ function traceOutline(ctx: ShapeCtx2D, g: Geometry, stroke: boolean): void {
       ctx.closePath();
       return;
     }
+    case "custom": {
+      ctx.beginPath();
+      (stroke ? g.strokePoints : g.fillPoints).forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      return;
+    }
     case "ring": {
       ctx.beginPath();
       ctx.moveTo(stroke ? g.strokeRadius : g.fillRadius, 0);
@@ -133,7 +139,7 @@ export function renderScene(
 
   for (const layer of scene.layers) {
     for (const { cell, values } of layer.records) {
-      const plan = planShape(layer.shape, values, cell, sx, sy);
+      const plan = planShape(layer.shape, values, cell, sx, sy, layer.polygon);
       if (!plan) continue;
       const { geometry: g, fillOn, strokeOn } = plan;
 
@@ -144,6 +150,7 @@ export function renderScene(
         ctx.fillStyle = hsla(values.fillHue, values.fillSat, values.fillLight, values.fillAlpha);
         traceOutline(ctx, g, false);
         if (g.kind === "ring") ctx.fill("evenodd");
+        else if (g.kind === "custom") ctx.fill(g.fillRule);
         else ctx.fill();
       }
       if (strokeOn) {

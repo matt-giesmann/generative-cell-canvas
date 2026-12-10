@@ -342,3 +342,136 @@ describe("renderScene: new shapes", () => {
     }
   });
 });
+
+describe("custom polygon geometry", () => {
+  type Pt = [number, number];
+  const TRI: Pt[] = [[0, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+  const SQUARE: Pt[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  const poly = (points: Pt[], fillRule?: "nonzero" | "evenodd") => ({ name: "P", points, ...(fillRule ? { fillRule } : {}) });
+  const cgeo = (points: Pt[], o: Record<string, number> = {}, fillRule?: "nonzero" | "evenodd") =>
+    resolveGeometry("custom", vals(o), cell, 100, 100, poly(points, fillRule));
+  const key = (p: { x: number; y: number }) => `${p.x.toFixed(6)},${p.y.toFixed(6)}`;
+
+  it("scales so the farthest point lies on R = size * unit / 2, keeping the shape and the origin", () => {
+    const g = cgeo(TRI);
+    const farthest = Math.max(...g.fillPoints.map((p) => Math.hypot(p.x, p.y)));
+    expect(farthest).toBeCloseTo(50, 9);
+    expect(g).toMatchObject({ kind: "custom", fillRadius: 50, cx: 50, cy: 50, sides: 0 });
+    const k = 50 / Math.hypot(0.5, 0.5);
+    expect(g.fillPoints[0].x).toBeCloseTo(0, 9);
+    expect(g.fillPoints[0].y).toBeCloseTo(-0.5 * k, 9);
+    expect(g.fillPoints[1].x).toBeCloseTo(0.5 * k, 9);
+    const half = cgeo(TRI, { size: 0.5 });
+    expect(Math.max(...half.fillPoints.map((p) => Math.hypot(p.x, p.y)))).toBeCloseTo(25, 9);
+    // The same polygon authored at half the size draws identically.
+    const small = cgeo(TRI.map(([x, y]) => [x / 2, y / 2] as Pt));
+    small.fillPoints.forEach((p, i) => {
+      expect(p.x).toBeCloseTo(g.fillPoints[i].x, 9);
+      expect(p.y).toBeCloseTo(g.fillPoints[i].y, 9);
+    });
+  });
+
+  it("keeps rotation for the renderer and reports the fill rule (nonzero by default)", () => {
+    expect(cgeo(TRI, { rotation: 0.5 }).rotation).toBe(0.5);
+    expect(cgeo(TRI).fillRule).toBe("nonzero");
+    expect(cgeo(TRI, {}, "evenodd").fillRule).toBe("evenodd");
+    expect(geo("ring").fillRule).toBe("evenodd");
+    expect(geo("polygon").fillRule).toBe("nonzero");
+  });
+
+  it("draws nothing for a polygon whose points are all at the origin, without NaN", () => {
+    const g = cgeo([[0, 0], [0, 0], [0, 0]], { strokeWidth: 0.1, strokeAlign: 1 });
+    expect(g.fillPoints).toEqual([]);
+    for (const v of [...g.fillPoints, ...g.strokePoints]) expect(Number.isFinite(v.x) && Number.isFinite(v.y)).toBe(true);
+    expect(g.fillPoints.concat(g.strokePoints).every((p) => p.x === 0 && p.y === 0)).toBe(true);
+    expect(planShape("custom", vals({ strokeWidth: 0.1, strokeAlign: 1 }), cell, 100, 100, poly([[0, 0], [0, 0], [0, 0]]))).toBeNull();
+  });
+
+  it("handles negative, zero and non-finite sizes like the other shapes (nothing is drawn)", () => {
+    for (const size of [-1, 0, NaN, Infinity, -Infinity]) {
+      const plan = planShape("custom", vals({ size }), cell, 100, 100, poly(TRI));
+      const circle = planShape("circle", vals({ size }), cell, 100, 100);
+      expect(plan === null, `size ${size}`).toBe(circle === null);
+      const g = cgeo(TRI, { size });
+      for (const p of [...g.fillPoints, ...g.strokePoints]) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+    }
+  });
+
+  it("throws for a custom shape without a polygon (the scene checks this first)", () => {
+    expect(() => resolveGeometry("custom", vals(), cell, 100, 100)).toThrow(/polygon/);
+  });
+
+  it("offsets the outline by w * (align - 0.5) along the edge normals, like the star", () => {
+    // Square: farthest point sqrt(2) -> scaled so the half-side is 50 / sqrt(2) * 1 = 35.355.
+    const half = 50 / Math.SQRT2;
+    const at = (strokeAlign: number) => cgeo(SQUARE, { strokeWidth: 0.1, strokeAlign });
+    const extent = (g: ReturnType<typeof at>) => Math.max(...g.strokePoints.map((p) => Math.abs(p.x)));
+    expect(at(0).strokeWidth).toBeCloseTo(10, 9);
+    expect(extent(at(0))).toBeCloseTo(half - 5, 9);
+    expect(extent(at(0.5))).toBeCloseTo(half, 9);
+    expect(extent(at(1))).toBeCloseTo(half + 5, 9);
+    expect(at(1).strokeRadius).toBeCloseTo(Math.SQRT2 * (half + 5), 9);
+  });
+
+  it("offsets the same way whichever way the points wind", () => {
+    const reversed = [...SQUARE].reverse();
+    const a = cgeo(SQUARE, { strokeWidth: 0.1, strokeAlign: 1 });
+    const b = cgeo(reversed, { strokeWidth: 0.1, strokeAlign: 1 });
+    expect(b.strokePoints.map(key).sort()).toEqual(a.strokePoints.map(key).sort());
+    expect(b.fillPoints.map(key)).toEqual(a.fillPoints.map(key).reverse());
+    const inA = cgeo(SQUARE, { strokeWidth: 0.1, strokeAlign: 0 });
+    const inB = cgeo(reversed, { strokeWidth: 0.1, strokeAlign: 0 });
+    expect(inB.strokePoints.map(key).sort()).toEqual(inA.strokePoints.map(key).sort());
+  });
+
+  it("limits an outward miter at a sharp vertex to 10 times the offset, like the star", () => {
+    const spike: Pt[] = [[1, 0], [-1, 0.05], [-1, -0.05]];
+    const g = cgeo(spike, { strokeWidth: 0.1, strokeAlign: 1 }); // d = 5
+    g.strokePoints.forEach((p, i) => expect(Math.hypot(p.x - g.fillPoints[i].x, p.y - g.fillPoints[i].y)).toBeLessThanOrEqual(50.0001));
+  });
+
+  it("caps the stroke width at one cell and keeps everything finite for an inward stroke", () => {
+    const g = cgeo(TRI, { strokeWidth: 5, strokeAlign: 0 });
+    expect(g.strokeWidth).toBeLessThanOrEqual(100);
+    for (const p of g.strokePoints) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+  });
+
+  it("plans fill and stroke like the other shapes", () => {
+    const p = planShape("custom", vals({ strokeWidth: 0.1 }), cell, 100, 100, poly(TRI))!;
+    expect([p.fillOn, p.strokeOn]).toEqual([true, true]);
+    expect(planShape("custom", vals({ fillAlpha: 0, strokeWidth: 0 }), cell, 100, 100, poly(TRI))).toBeNull();
+    expect(planShape("custom", vals({ visible: 0 }), cell, 100, 100, poly(TRI))).toBeNull();
+  });
+});
+
+describe("renderScene: custom polygons", () => {
+  const spec = (fillRule?: "nonzero" | "evenodd", formulas: Record<string, string> = {}): SceneSpec => ({
+    polygons: [{ name: "P", points: [[0, -1], [1, 1], [-1, 1], [0, 0.5]], ...(fillRule ? { fillRule } : {}) }],
+    layers: [{ shape: "custom", polygon: "P", formulas }],
+  });
+
+  it("traces the scaled points and closes the path, filling with the polygon's rule", () => {
+    const ctx = draw(spec());
+    expect(ctx.names()).toEqual([...PATH, "beginPath", "moveTo", "lineTo", "lineTo", "lineTo", "closePath", "fill", "restore"]);
+    const pts = [ctx.ops.find((o) => o.op === "moveTo")!, ...ctx.ops.filter((o) => o.op === "lineTo")].map((o) => o.args as number[]);
+    const k = 50 / Math.hypot(1, 1);
+    expect(pts[0][0]).toBeCloseTo(0, 9);
+    expect(pts[0][1]).toBeCloseTo(-k, 9);
+    expect(pts[1][0]).toBeCloseTo(k, 9);
+    expect(ctx.ops.find((o) => o.op === "fill")!.args).toEqual(["nonzero"]);
+    expect(draw(spec("evenodd")).ops.find((o) => o.op === "fill")!.args).toEqual(["evenodd"]);
+  });
+
+  it("strokes the offset outline and keeps save and restore balanced", () => {
+    const ctx = draw(spec("evenodd", { strokeWidth: "0.1", strokeAlign: "1" }));
+    const strokePath = ctx.after("fill");
+    expect(strokePath.filter((o) => o.op === "lineTo")).toHaveLength(3);
+    expect(strokePath.filter((o) => o.op === "stroke")).toHaveLength(1);
+    expect(ctx.names().filter((n) => n === "save")).toHaveLength(ctx.names().filter((n) => n === "restore").length);
+  });
+
+  it("draws nothing for a degenerate polygon", () => {
+    const ctx = draw({ polygons: [{ name: "P", points: [[0, 0], [0, 0], [0, 0]] }], layers: [{ shape: "custom", polygon: "P" }] });
+    expect(ctx.names()).toEqual(["fillRect"]);
+  });
+});

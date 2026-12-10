@@ -50,7 +50,13 @@ export function estimateSvgBytes(scene: EvaluatedScene): number {
     let fillBytes = CIRCLE_FILL;
     let strokeBytes = CIRCLE_STROKE;
     let perCount = 0;
+    let fixedVertices = 0; // a custom polygon prints its own points, whatever `sides` says
     switch (layer.shape) {
+      case "custom":
+        fillBytes = POLYGON_FILL;
+        strokeBytes = POLYGON_STROKE;
+        fixedVertices = layer.polygon?.points.length ?? 0;
+        break;
       case "polygon":
       case "star":
         fillBytes = POLYGON_FILL;
@@ -76,7 +82,7 @@ export function estimateSvgBytes(scene: EvaluatedScene): number {
       const stroke = values.strokeAlpha > 0 && values.strokeWidth > 0;
       if (!fill && !stroke) continue;
       const sides = Number.isFinite(values.sides) ? Math.min(Math.max(Math.round(values.sides), 3), 64) : 6;
-      const vertices = perCount * sides * PER_VERTEX;
+      const vertices = (fixedVertices > 0 ? fixedVertices : perCount * sides) * PER_VERTEX;
       if (fill) total += fillBytes + vertices;
       if (stroke) total += strokeBytes + vertices;
     }

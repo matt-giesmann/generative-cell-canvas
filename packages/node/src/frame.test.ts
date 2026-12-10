@@ -136,3 +136,19 @@ describe("describeEvalError", () => {
     expect(describeEvalError("text")).toBe("text");
   });
 });
+
+describe("buildFrame polygons", () => {
+  const tri: [number, number][] = [[0, -1], [1, 1], [-1, 1]];
+  it("passes the preset's polygons to the scene", () => {
+    const r = buildFrame(makePreset({ polygons: [{ name: "T", points: tri, fillRule: "evenodd" }], layers: [{ shape: "custom", polygon: "T", formulas: {} }] }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.frame.scene.layers[0].polygon).toEqual({ name: "T", points: tri, fillRule: "evenodd" });
+  });
+
+  it("reports an unknown polygon with the layer number", () => {
+    const r = buildFrame(makePreset({ polygons: [{ name: "T", points: tri }], layers: [{ shape: "circle", formulas: {} }, { shape: "custom", polygon: "U", formulas: {} }] }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join(" ")).toMatch(/Layer 2: unknown polygon 'U'/);
+  });
+});

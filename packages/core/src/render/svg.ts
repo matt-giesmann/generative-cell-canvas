@@ -50,7 +50,7 @@ function paintAttrs(kind: "fill" | "stroke", hue: number, saturation: number, li
  *
  * Coordinates are pixels of the nominal size (`viewBox` = `width` x `height`, the height from the grid aspect),
  * so every number equals what the canvas renderer would use at that size. Per cell the shared `planShape`
- * decides what is painted; the fill is the shape's outline (polygon, circle, ellipse, rect with rx, star polygon, or a ring path with two
+ * decides what is painted; the fill is the shape's outline (polygon, circle, ellipse, rect with rx, star or custom polygon (`fill-rule="evenodd"` only when the polygon says so), or a ring path with two
  * circles and `fill-rule="evenodd"`), the stroke a second outline along the stroke path (the centre line of the stroke band, which is how inward, centred and outward alignment work:
  * no clipping is needed) with the same width, and `miter` joins with limit 10 like the canvas. When both radii
  * print identically (centred stroke) they share one element. Rotation is applied to polygon and star vertices and written as a `transform` on ellipses and rects.
@@ -124,6 +124,7 @@ export function renderSceneToSvg(grid: Grid, scene: EvaluatedScene, opts: SvgOpt
         };
       }
       case "star":
+      case "custom":
         return { tag: "polygon", attrs: pointsAttr(g, stroke ? g.strokePoints : g.fillPoints) };
       case "ring": {
         const hole = stroke ? g.strokeHoleRadius : g.holeRadius;
@@ -146,10 +147,10 @@ export function renderSceneToSvg(grid: Grid, scene: EvaluatedScene, opts: SvgOpt
   scene.layers.forEach((layer, index) => {
     push(`<g data-layer="${index + 1}" data-shape="${xmlEscape(layer.shape)}" stroke-linejoin="miter" stroke-miterlimit="10">`);
     for (const { cell, values } of layer.records) {
-      const plan = planShape(layer.shape, values, cell, sx, sy);
+      const plan = planShape(layer.shape, values, cell, sx, sy, layer.polygon);
       if (!plan) continue;
       const { geometry: g, fillOn, strokeOn } = plan;
-      const evenodd = g.kind === "ring" ? ' fill-rule="evenodd"' : "";
+      const evenodd = g.fillRule === "evenodd" ? ' fill-rule="evenodd"' : "";
       const fill = fillOn ? paintAttrs("fill", values.fillHue, values.fillSat, values.fillLight, values.fillAlpha) : "";
       const stroke = strokeOn
         ? `${paintAttrs("stroke", values.strokeHue, values.strokeSat, values.strokeLight, values.strokeAlpha)} stroke-width="${num(g.strokeWidth)}"`

@@ -27,7 +27,11 @@ export function evaluateDirect(preset: Preset, seed: number = preset.seed): { gr
   const grid = kind === "square" ? createSquareGrid(cols, rows) : createHexGrid(cols, rows, kind === "hex-pointy" ? "pointy" : "flat");
   const scene = evaluateScene(
     grid,
-    { background: { ...preset.background }, layers: preset.layers.map((l) => ({ shape: l.shape, formulas: { ...l.formulas } })) },
+    {
+      background: { ...preset.background },
+      layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), formulas: { ...l.formulas } })),
+      polygons: preset.polygons,
+    },
     { seed, sliders: Object.fromEntries(preset.sliders.map((s) => [s.name, s.value])) }
   );
   return { grid, scene };

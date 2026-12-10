@@ -122,3 +122,20 @@ describe("describeSvgRisk", () => {
     expect(describeSvgRisk(grid(100, 100), 300_000_000).message).toMatch(/about 300\.0 MB, over the 200\.0 MB limit/);
   });
 });
+
+describe("estimateSvgBytes for custom polygons", () => {
+  const grid = createSquareGrid(10, 10);
+  const ring = (n: number): [number, number][] => Array.from({ length: n }, (_, i) => [Math.cos((2 * Math.PI * i) / n), Math.sin((2 * Math.PI * i) / n)]);
+  const sceneOf = (n: number, formulas: Record<string, string> = {}) =>
+    evaluateScene(grid, { polygons: [{ name: "P", points: ring(n) }], layers: [{ shape: "custom", polygon: "P", formulas }] }, { seed: 1 });
+
+  it("counts the real number of points and is not below the real size", () => {
+    for (const n of [3, 12, 256]) {
+      for (const formulas of <Record<string, string>[]>[{}, { strokeWidth: "0.1", strokeAlign: "0" }, { strokeWidth: "0.1", strokeAlign: "0.5", rotation: "0.5" }]) {
+        const s = sceneOf(n, formulas);
+        expect(estimateSvgBytes(s), `${n} points`).toBeGreaterThanOrEqual(renderSceneToSvg(grid, s, { width: 1000 }).length);
+      }
+    }
+    expect(estimateSvgBytes(sceneOf(256))).toBeGreaterThan(estimateSvgBytes(sceneOf(3)) * 10);
+  });
+});

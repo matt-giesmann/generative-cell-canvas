@@ -333,3 +333,57 @@ describe("renderSceneToSvg: oval, star, roundrect and ring", () => {
     expect(rg.d).toContain(`A${Number(ring.strokeHoleRadius.toFixed(3))} `);
   });
 });
+
+describe("renderSceneToSvg: custom polygons", () => {
+  const TRI: [number, number][] = [[0, -1], [1, 1], [-1, 1]];
+  const spec = (opts: { fillRule?: "nonzero" | "evenodd"; formulas?: Record<string, string> } = {}): SceneSpec => ({
+    polygons: [{ name: "P", points: TRI, ...(opts.fillRule ? { fillRule: opts.fillRule } : {}) }],
+    layers: [{ shape: "custom", polygon: "P", formulas: opts.formulas }],
+  });
+  const wrap = (body: string) =>
+    head(100, 100) +
+    '<rect width="100" height="100" fill="#121212"/>\n' +
+    '<g data-layer="1" data-shape="custom" stroke-linejoin="miter" stroke-miterlimit="10">\n' +
+    body +
+    "</g>\n</svg>\n";
+
+  it("writes the scaled points as a polygon, without fill-rule for nonzero", () => {
+    expect(svg(one, spec(), { width: 100 })).toBe(
+      wrap('<polygon points="50,14.645 85.355,85.355 14.645,85.355" fill="#269dd9"/>\n')
+    );
+    expect(svg(one, spec({ fillRule: "nonzero" }), { width: 100 })).toBe(svg(one, spec(), { width: 100 }));
+  });
+
+  it("adds fill-rule only for evenodd", () => {
+    expect(svg(one, spec({ fillRule: "evenodd" }), { width: 100 })).toBe(
+      wrap('<polygon points="50,14.645 85.355,85.355 14.645,85.355" fill="#269dd9" fill-rule="evenodd"/>\n')
+    );
+  });
+
+  it("rotates the points about the cell centre", () => {
+    const out = svg(one, spec({ formulas: { rotation: "pi" } }), { width: 100 });
+    expect(out).toContain('points="50,85.355 14.645,14.645 85.355,14.645"');
+  });
+
+  it("writes a stroke polygon along the offset outline, without fill-rule on it", () => {
+    const out = svg(one, spec({ fillRule: "evenodd", formulas: { strokeWidth: "0.1", strokeAlign: "1", strokeAlpha: "1" } }), { width: 100 });
+    const polys = out.split("\n").filter((l) => l.startsWith("<polygon"));
+    expect(polys).toHaveLength(2);
+    expect(polys[0]).toContain('fill-rule="evenodd"');
+    expect(polys[1]).toContain('fill="none"');
+    expect(polys[1]).toContain('stroke-width="10"');
+    expect(polys[1]).not.toContain("fill-rule");
+    expect(polys[1]).not.toBe(polys[0]);
+  });
+
+  it("matches the canvas points and omits a degenerate polygon", () => {
+    const grid = one;
+    const s = scene(grid, spec());
+    const g = resolveGeometry("custom", s.layers[0].records[0].values, s.layers[0].records[0].cell, 100, 100, s.layers[0].polygon);
+    const expected = g.fillPoints.map((p) => `${Number((50 + p.x).toFixed(3))},${Number((50 + p.y).toFixed(3))}`).join(" ");
+    expect(svg(grid, spec(), { width: 100 })).toContain(`points="${expected}"`);
+    const empty = svg(grid, { polygons: [{ name: "P", points: [[0, 0], [0, 0], [0, 0]] }], layers: [{ shape: "custom", polygon: "P" }] }, { width: 100 });
+    expect(empty).not.toContain("<polygon");
+    expect(empty).not.toContain("NaN");
+  });
+});

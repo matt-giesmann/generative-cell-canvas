@@ -73,3 +73,52 @@ describe("canvas pixels of the parametric shapes", () => {
     expect(on(outward, ox, oy) && off(outward, ix, iy)).toBe(true);
   });
 });
+
+describe("canvas pixels of custom polygons", () => {
+  // A pentagram drawn as one self-crossing outline: nonzero fills the middle pentagon, evenodd leaves it empty.
+  const STAR: [number, number][] = [0, 2, 4, 1, 3].map((k) => [Math.sin((2 * Math.PI * k) / 5), -Math.cos((2 * Math.PI * k) / 5)]);
+  async function custom(fillRule: "nonzero" | "evenodd" | undefined, formulas: Record<string, string> = {}): Promise<DecodedImage> {
+    const preset = makePreset({
+      polygons: [{ name: "Star", points: STAR, ...(fillRule ? { fillRule } : {}) }],
+      layers: [{ shape: "custom", polygon: "Star", formulas: { fillHue: "0", fillSat: "1", fillLight: "0.5", ...formulas } }],
+    });
+    const r = await renderPresetToPng(preset, { width: 64, transparent: true });
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    return decodePng(r.data);
+  }
+
+  it("fills the overlap with nonzero (the default) and leaves it empty with evenodd", async () => {
+    for (const rule of [undefined, "nonzero"] as const) {
+      const img = await custom(rule);
+      expect(on(img, 32, 32)).toBe(true); // the middle pentagon
+      expect(on(img, 32, 6)).toBe(true); // near the top tip (radius 32)
+      expect(off(img, 2, 2)).toBe(true);
+    }
+    const eo = await custom("evenodd");
+    expect(off(eo, 32, 32)).toBe(true);
+    expect(on(eo, 32, 6)).toBe(true);
+  });
+
+  it("puts the farthest point on the circumscribed radius and honours rotation", async () => {
+    const img = await custom(undefined, { size: "1" });
+    expect(on(img, 32, 8) && off(img, 3, 3)).toBe(true); // the top tip is 32 px from the centre, at the image edge
+    const turned = await custom(undefined, { rotation: "pi" });
+    expect(on(turned, 32, 56) && off(turned, 32, 8)).toBe(true); // tip now at the bottom; at the top only the notch between two tips
+  });
+
+  it("strokeAlign moves the outline: an outward stroke covers pixels just outside the tip", async () => {
+    const base = { fillAlpha: "0", strokeWidth: "0.1", strokeAlpha: "1", size: "0.5" };
+    const inward = await custom(undefined, { ...base, strokeAlign: "0" });
+    const outward = await custom(undefined, { ...base, strokeAlign: "1" });
+    // The top tip is at y = 32 - 16 = 16; a 6.4 px band lies below it inward and above it outward (the miter at the tip is sharp; the outward one also covers the middle, as the offset of a self-crossing outline does).
+    expect(on(inward, 32, 20) && off(inward, 32, 12)).toBe(true);
+    expect(on(outward, 32, 12)).toBe(true);
+  });
+
+  it("a scene naming an unknown polygon fails with the layer number, in buildFrame and in the PNG", async () => {
+    const preset = makePreset({ layers: [{ shape: "circle", formulas: {} }, { shape: "custom", polygon: "Nope", formulas: {} }] });
+    const r = await renderPresetToPng(preset, { width: 64 });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join(" ")).toMatch(/layer 2: unknown polygon 'Nope'/i);
+  });
+});

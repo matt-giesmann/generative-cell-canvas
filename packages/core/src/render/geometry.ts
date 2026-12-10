@@ -1,9 +1,10 @@
 import type { Cell } from "../grid/types";
 import { getProperty } from "../registry/properties";
+import type { FillRule, PolygonSpec } from "../scene";
 
-const SHAPE_KINDS = ["polygon", "circle", "oval", "star", "roundrect", "ring"] as const;
+const SHAPE_KINDS = ["polygon", "circle", "oval", "star", "roundrect", "ring", "custom"] as const;
 
-export type ShapeKind = "polygon" | "circle" | "oval" | "star" | "roundrect" | "ring";
+export type ShapeKind = "polygon" | "circle" | "oval" | "star" | "roundrect" | "ring" | "custom";
 
 export interface Point {
   x: number;
@@ -43,9 +44,15 @@ export interface Geometry {
   /** Hole radius of the filled ring and of its stroke path (the second circle), in pixels (0 for other shapes). */
   holeRadius: number;
   strokeHoleRadius: number;
-  /** Star outline vertices (alternating outer and inner, first one pointing right) for the fill and the stroke path, relative to the center, unrotated; empty for other shapes. */
+  /**
+   * Outline vertices for the fill and the stroke path, relative to the center, unrotated; empty for the other shapes.
+   * Star: alternating outer and inner, the first one pointing right. Custom: the polygon's points scaled so the farthest
+   * lies at `fillRadius`, in the polygon's own order (empty when nothing is drawn: all points at the origin or no size).
+   */
   fillPoints: Point[];
   strokePoints: Point[];
+  /** How overlaps are filled: the polygon's rule for custom, "evenodd" for a ring, "nonzero" otherwise. */
+  fillRule: FillRule;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
@@ -100,6 +107,23 @@ export function offsetPolygon(pts: Point[], d: number): Point[] {
   });
 }
 
+/** Twice the signed area of a polygon (positive when the vertices run in increasing angle around the origin, the orientation `offsetPolygon` expects). */
+function signedArea2(pts: Point[]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const q = pts[(i + 1) % pts.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a;
+}
+
+/** `offsetPolygon` for a polygon wound either way: a clockwise one is offset reversed, then put back in its order. */
+function offsetAnyWinding(pts: Point[], d: number): Point[] {
+  if (signedArea2(pts) >= 0) return offsetPolygon(pts, d);
+  return offsetPolygon([...pts].reverse(), d).reverse();
+}
+
 /**
  * Turn one cell's property values into pixel geometry. `sx` and `sy` convert
  * grid units to pixels. Sizes are fractions of the cell's unit: its smaller
@@ -114,12 +138,17 @@ export function offsetPolygon(pts: Point[], d: number): Point[] {
  * - roundrect: same box as the oval; corner radius = corner (0..1) * the shorter half-side.
  * - star: `sides` points (3..64), outer radius R, inner radius R * innerRatio (0.05..0.95).
  * - ring: outer radius R, hole radius R * innerRatio.
+ * - custom: the `polygon` argument's points, scaled uniformly so the farthest point from the cell center lies at R
+ *   (not re-centered; all points at the origin, or R = 0, gives no points and nothing is drawn).
  *
  * The stroke band lies between the outline offset by `-w * (1 - align)` and by `+w * align`. The path the stroke
  * is drawn along is the band's center line, the outline offset by d = w * (align - 0.5). For a polygon the offset is
  * measured at the apothem (the distance from the center to the middle of an edge). Stroke width is also capped at one cell side, and an inward band cannot pass the
  * center (polygon, circle: the apothem; oval, roundrect: the shorter half-side; star: the distance from the center
  * to an edge; ring: the ring thickness, and an outward band cannot shrink the hole past 0).
+ * - custom: like the star, each edge moves by d along its normal (whichever way the points wind) and each vertex is the
+ *   miter of its neighbours, outward tip displacement limited to 10 d. For a concave polygon, or an offset deeper than
+ *   the polygon is thick, the offset outline can cross itself; an inward stroke is only capped at R.
  * - polygon, circle, roundrect, star, ring: the offset is exact along edges and arcs. Roundrect: sides move by d
  *   and the corner radius becomes max(cr + d, 0). Star: edges move by d along their normals and each vertex is the
  *   miter of its neighbours (corners stay sharp instead of rounded, outward tip displacement limited to 10 d).
@@ -138,7 +167,8 @@ export function resolveGeometry(
   values: Record<string, number>,
   cell: Cell,
   sx: number,
-  sy: number
+  sy: number,
+  polygon?: PolygonSpec
 ): Geometry {
   if (!(SHAPE_KINDS as readonly string[]).includes(shape)) throw new Error(`Unknown shape '${shape}'`);
   const kind = shape as ShapeKind;
@@ -155,7 +185,14 @@ export function resolveGeometry(
   const halfHeight = boxed ? (aspect >= 1 ? fillRadius / aspect : fillRadius) : 0;
   const cornerRadius = kind === "roundrect" ? corner * Math.min(halfWidth, halfHeight) : 0;
   const holeRadius = kind === "ring" ? fillRadius * innerRatio : 0;
-  const fillPoints = kind === "star" ? starVertices(sides, fillRadius, fillRadius * innerRatio) : [];
+  let fillPoints: Point[] = [];
+  if (kind === "star") fillPoints = starVertices(sides, fillRadius, fillRadius * innerRatio);
+  else if (kind === "custom") {
+    if (!polygon || !Array.isArray(polygon.points)) throw new Error("The custom shape needs a polygon");
+    const farthest = Math.max(0, ...polygon.points.map(([x, y]) => Math.hypot(x, y)));
+    const k = farthest > 0 ? fillRadius / farthest : 0;
+    if (k > 0 && Number.isFinite(k)) fillPoints = polygon.points.map(([x, y]) => ({ x: x * k, y: y * k }));
+  }
 
   // How deep an inward band can go, and how far an outward band can go (only a ring's hole limits that).
   let depth = fillRadius;
@@ -183,7 +220,8 @@ export function resolveGeometry(
   else if (kind === "ring") strokeRadius = fillRadius + d;
   else if (boxed) strokeRadius = Math.max(halfWidth, halfHeight) + d;
   else strokeRadius = 0;
-  const strokePoints = kind === "star" ? offsetPolygon(fillPoints, d) : [];
+  const strokePoints = kind === "star" ? offsetPolygon(fillPoints, d) : kind === "custom" ? offsetAnyWinding(fillPoints, d) : [];
+  if (kind === "custom") strokeRadius = Math.max(0, ...strokePoints.map((p) => Math.hypot(p.x, p.y)));
   if (kind === "star") strokeRadius = Math.max(...strokePoints.map((p) => Math.hypot(p.x, p.y)));
   return {
     kind,
@@ -204,6 +242,7 @@ export function resolveGeometry(
     strokeHoleRadius: kind === "ring" ? Math.max(holeRadius - d, 0) : 0,
     fillPoints,
     strokePoints,
+    fillRule: kind === "custom" ? (polygon?.fillRule === "evenodd" ? "evenodd" : "nonzero") : kind === "ring" ? "evenodd" : "nonzero",
   };
 }
 
@@ -238,12 +277,14 @@ export function planShape(
   values: Record<string, number>,
   cell: Cell,
   sx: number,
-  sy: number
+  sy: number,
+  polygon?: PolygonSpec
 ): ShapePlan | null {
   if (!(values.visible > 0.5)) return null;
-  const geometry = resolveGeometry(shape, values, cell, sx, sy);
-  const fillOn = values.fillAlpha > 0 && geometry.fillRadius > 0;
+  const geometry = resolveGeometry(shape, values, cell, sx, sy, polygon);
+  const hasOutline = geometry.kind !== "custom" || geometry.fillPoints.length > 0; // a polygon of points all at the origin has none
+  const fillOn = values.fillAlpha > 0 && geometry.fillRadius > 0 && hasOutline;
   const strokeOn =
-    values.strokeAlpha > 0 && geometry.fillRadius > 0 && geometry.strokeWidth > 0 && geometry.strokeRadius > 0;
+    values.strokeAlpha > 0 && geometry.fillRadius > 0 && geometry.strokeWidth > 0 && geometry.strokeRadius > 0 && hasOutline;
   return fillOn || strokeOn ? { geometry, fillOn, strokeOn } : null;
 }
