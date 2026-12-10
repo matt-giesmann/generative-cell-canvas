@@ -56,3 +56,48 @@ extremes 0 and 1, tiny `size`, non-finite properties fall back to defaults); str
 parses and matches the Canvas geometry; svgRisk estimates; pinned shape lists in cli/mcp/web tests; the shipped
 fingerprint tests unchanged; web editor shows the right properties per shape; real-browser check of every shape on square
 and hex grids, with fill, stroke and each strokeAlign value, plus an SVG export opened in the browser.
+
+## As built (Phase A)
+
+Built on branch `shapes` (registry, geometry and drawing, SVG, CLI/MCP/node, web editor), then checked in a real browser
+(Playwright against `vite`, plus `gcc render` PNG and SVG of the same scenes).
+
+**Stroke per shape** (`strokeAlign` 0 = inward, 0.5 = centered, 1 = outward; the stroke path is the outline offset by
+`w * (align - 0.5)`):
+
+- polygon, circle, roundrect, ring: exact. Roundrect moves its sides by the offset and its corner radius becomes
+  `max(cr + d, 0)`; a ring moves the outer radius by d and the hole radius by -d, so the stroke follows both circles
+  (at align 0 on a thick stroke the whole ring is covered, at align 1 the hole closes up). In the browser all three
+  look uniform with square, centered and rounded outward strokes, and fill and stroke meet without gaps.
+- star: exact on the edges, offset along the edge normals, each vertex the miter of its neighbours. The corners stay
+  sharp (they are not rounded as a true outward offset would be), and an outward tip is moved by at most 10 d. With
+  `strokeAlign` 1 on a thick stroke the tips become long spikes (visible in the browser, as expected; it is the
+  miter rule). With align 0 on a thick stroke the stroke eats the whole star and only a tiny star of fill is left.
+- oval: an approximation. Both radii are offset by d, which is exact only for a circle; for other aspects the true
+  offset of an ellipse is not an ellipse and the band is a little thinner or thicker than the stroke width along the
+  outline. At aspect 0.3 to 2.8 and a stroke of 0.05 to 0.12 of the cell it looked uniform in the browser.
+
+SVG output uses `ellipse`, `rect` with `rx/ry` plus a rotate transform, `polygon` and a two-circle `path` with
+`fill-rule="evenodd"`; the SVG and the PNG of the same scene look the same on square and hex grids (compared by eye,
+including overlaps where a later layer's translucent fill covers a neighbour's stroke).
+
+**Decision: `evaluateScene` `omit`.** To keep every shipped preset's fingerprint unchanged, `evaluateScene` takes an
+`omit` list and each layer is evaluated without the shape properties its shape does not use (`unusedShapeProperties`).
+Consequence: a layer's records (what the pipeline returns, the Log/agent views, error reports) carry only its own
+shape-specific properties. A formula for another shape's property is kept in the layer and is not evaluated, so it cannot
+show up as a runtime error or change the picture; the editor reports a compile
+error in a hidden property in a note under the layer (`Show unused properties` reveals it).
+
+**Tests** (root `pnpm test`, all green): core 426, bridge 105, node 73, cli 80, web 846, mcp 271 (3 skipped).
+
+**Findings**
+
+- Bug found only in the browser: a rounded rectangle with `corner > 0` started its path at the right edge instead of
+  where the first corner arc starts, so `closePath` cut a diagonal across the top-right corner (a spike and a missing
+  corner on the canvas, in the PNG and in a node render; the SVG used `rect rx` and was right). The unit test pinned
+  the wrong start point from the mock context, which is why it passed. Fixed in `fix(core): rounded rectangle path ...`
+  and the test now pins the start at the first arc.
+- Where shapes overlap neighbours (large `size` with an outward stroke, hex cells) a later layer's translucent fill
+  tints an earlier layer's white stroke; this is correct layering, not an artefact.
+- The `tools/list` reply of the MCP server is at about 27,080 of 27,100 bytes; see the TODO follow-up.
+- Unchanged by design: `PRESET_VERSION` 1, shipped presets and their fingerprints.

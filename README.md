@@ -1,7 +1,7 @@
 # Generative Cell Canvas
 
 Draw generative art from formulas. A canvas is a grid of cells (square or hexagonal); every cell is drawn with one or
-more layers (a polygon or circle), and every property of a layer (size, rotation, fill and stroke colour, number of
+more layers (a polygon, circle, oval, star, rounded rectangle or ring), and every property of a layer (size, rotation, fill and stroke colour, number of
 sides, and so on) is a formula that can use the cell's position, a seed, noise, and your own sliders. Change a formula
 and the image redraws. Export as PNG (any size, e.g. 4K) or SVG.
 
@@ -57,9 +57,15 @@ status bar under the picture shows formula errors on every tab.
 **Gen config**
 - **Layers** (one row above the editor): a dropdown picks the layer (`1. Layer 1 (polygon)`; a warning mark shows a
   layer with a formula error) with a count such as `2 / 5` beside it, and four icon buttons add, remove, and move the
-  layer up or down (hover for the name). Each layer has a shape (polygon or circle) and a formula per property; later
+  layer up or down (hover for the name). Each layer has a shape and a formula per property; later
   layers draw on top. The **Layer name** field (first in the editor, up to 40 characters, empty = `Layer N`) names a
   layer; names are saved in presets, Export JSON and the Log tab, and never change the picture.
+- **Shapes**: `polygon`, `circle`, `oval`, `star`, `roundrect` and `ring`, each centered in its cell at `size` and turned by
+  `rotation`. Besides the common properties, a shape has its own: `sides` (polygon, star points), `aspect` (oval,
+  roundrect: width / height, 0.1 to 10), `innerRatio` (star, ring: inner / outer radius, 0.05 to 0.95) and `corner`
+  (roundrect: corner radius, 0 to 1 of the shorter half-side). The editor shows only the properties of the selected
+  shape; a formula for a property the shape does not use is kept, so switching shape back loses nothing (**Show unused
+  properties** reveals them). `pnpm gcc list shapes` prints them.
 - **Formulas**: type an expression such as `0.8 + 0.2 * sin(u * 6)`. The editor completes names and underlines errors.
   Variables: `x`, `y` (column and row), `u`, `v` (0 to 1 across and down), `r` (distance from the centre), `theta`
   (angle), plus `q`, `s` on hex grids. Functions include `sin`, `cos`, `abs`, `floor`, `mod`, `noise(a, b)`,

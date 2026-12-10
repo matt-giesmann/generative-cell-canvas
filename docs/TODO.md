@@ -13,6 +13,8 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 ## Small follow-ups (from Phase 5c-2)
 
+- [ ] **Restructure MCP tool descriptions.** `tools/list` is at about 27,080 of 27,100 bytes: point to `get_formula_reference`
+  instead of repeating guide text in the descriptions.
 - [ ] **Formula-error location text.** `live_get_state` / `live_screenshot` still append "(characters a-b)" after an engine
   message that already says "(at char 5)" or "(chars 0-44)". The `live_apply_edits` reply is already deduplicated;
   share that logic.
@@ -42,15 +44,8 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 ## Shapes
 
-- [ ] **More shapes, starting with an oval (ellipse).** Today the shape registry (`packages/core/src/registry/shapes.ts`)
-  has only `polygon` and `circle`. An oval needs an aspect/eccentricity property (width:height ratio, maybe tied to
-  `rotation`) so it is not just a stretched circle. Other candidates to weigh in the brainstorm: star (points and inner
-  radius), rounded rectangle (corner radius), ring/annulus, cross/plus, heart, leaf/petal, line/arc segment.
-  Things each shape touches: the registry entry and any new properties, Canvas 2D drawing and SVG export
-  (`render/geometry.ts`, `render/scene.ts`, `export/svgRisk.ts`), the formula property list and completion, the shape
-  picker, the preset schema (new shape names and properties; old presets must still load and the shipped-preset
-  fingerprint tests stay unchanged), the MCP tool descriptions and the live-link `setShape` operation, and the
-  CLI/`@gcc/node` rendering. Later, WebGL parity if WebGL lands.
+- [ ] **More shape ideas (not built).** heart, leaf/petal, cross/plus, arc/line segment; each needs a registry entry,
+  Canvas and SVG drawing, `svgRisk` and the shape's own properties (the oval, star, roundrect and ring are done).
 
 - [ ] **Arbitrary polygons (user-defined vertex lists).** Beyond the regular `polygon` (which only has `sides`), allow a
   shape defined by its own points, e.g. a list of (x, y) vertices in cell-local coordinates. Questions for the
@@ -60,7 +55,8 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   in the UI (click to add, drag to move) versus typing a list; import from SVG path or polygon points; concave and
   self-intersecting polygons (fill rule); limits on vertex count for evaluation and SVG size; preset schema and
   version bump with `migratePreset`, and the same surfaces as the other new shapes (SVG export, CLI, MCP, live-link edit
-  operations for adding and moving points).
+  operations for adding and moving points). Decided and outlined as Phase B in `docs/plans/2026-12-09-shapes-design.md`
+  (fixed points, preset-level named polygons, point editor); it gets its own plan after Phase A merges.
 
 ## Ideas (change log)
 
