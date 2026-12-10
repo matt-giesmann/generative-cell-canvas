@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { diffContent } from "./diffContent";
-import type { Content, EquationState, LayerState, SliderState } from "./editorState";
+import type { Content, EquationState, LayerState, PolygonState, SliderState } from "./editorState";
 
 const layer = (id: number, shape = "polygon", formulas: Record<string, string> = {}, name?: string): LayerState => ({ id, shape, formulas, ...(name !== undefined ? { name } : {}) });
 const slider = (id: number, name: string, value = 0.5): SliderState => ({ id, name, value, min: 0, max: 10, step: 0.1 });
 const eq = (id: number, name: string, formula = "u"): EquationState => ({ id, name, formula });
+const poly = (id: number, name: string, points: [number, number][] = [[0, 0], [1, 0], [0, 1]], fillRule: PolygonState["fillRule"] = "nonzero"): PolygonState => ({ id, name, points, fillRule });
 const base = (over: Partial<Content> = {}): Content => ({
   gridKind: "square",
   colsText: "20",
@@ -14,6 +15,7 @@ const base = (over: Partial<Content> = {}): Content => ({
   layers: [layer(1), layer(2)],
   sliders: [slider(10, "scale", 4)],
   equations: [],
+  polygons: [],
   ...over,
 });
 
@@ -151,6 +153,56 @@ describe("diffContent layer names", () => {
       expect(diffContent(base({ equations: [eq(1, "n")] }), base({ equations: [eq(7, "n")] }))).toEqual([]);
       expect(diffContent(base({ equations: [eq(1, "n", "u")] }), base({ equations: [eq(7, "n", "v")] }))).toEqual([
         { label: "Equation n", before: "u", after: "v" },
+      ]);
+    });
+  });
+  describe("polygons", () => {
+    const sq: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    it("reports an added and a removed polygon", () => {
+      expect(diffContent(base(), base({ polygons: [poly(1, "A")] }))).toEqual([{ label: "Polygon A added", before: "", after: "" }]);
+      expect(diffContent(base({ polygons: [poly(1, "A")] }), base())).toEqual([{ label: "Polygon A removed", before: "", after: "" }]);
+    });
+
+    it("reports a changed point count, or edited points when the count is equal", () => {
+      expect(diffContent(base({ polygons: [poly(1, "A")] }), base({ polygons: [poly(1, "A", sq)] }))).toEqual([
+        { label: "Polygon A: points changed (3 -> 4)", before: "", after: "" },
+      ]);
+      expect(diffContent(base({ polygons: [poly(1, "A")] }), base({ polygons: [poly(1, "A", [[0, 0], [1, 0], [0, 2]])] }))).toEqual([
+        { label: "Polygon A: points edited", before: "", after: "" },
+      ]);
+      expect(diffContent(base({ polygons: [poly(1, "A")] }), base({ polygons: [poly(1, "A", [[0, 0], [1, 0], [0, 1]])] }))).toEqual([]);
+    });
+
+    it("reports a fill rule change", () => {
+      expect(diffContent(base({ polygons: [poly(1, "A")] }), base({ polygons: [poly(1, "A", undefined, "evenodd")] }))).toEqual([
+        { label: "Polygon A: fill rule nonzero -> evenodd", before: "", after: "" },
+      ]);
+    });
+
+    it("reports a rename by id, and the layers that follow it are not a second change", () => {
+      const prev = base({ polygons: [poly(1, "A")], layers: [layer(1, "custom"), layer(2)].map((l, i) => (i === 0 ? { ...l, polygon: "A" } : l)) });
+      const next = base({ polygons: [poly(1, "B")], layers: [layer(1, "custom"), layer(2)].map((l, i) => (i === 0 ? { ...l, polygon: "B" } : l)) });
+      expect(diffContent(prev, next)).toEqual([{ label: "Polygon A -> B", before: "A", after: "B" }]);
+    });
+
+    it("matches by name when the ids all changed (a preset reload)", () => {
+      expect(diffContent(base({ polygons: [poly(1, "A")] }), base({ polygons: [poly(7, "A")] }))).toEqual([]);
+      expect(diffContent(base({ polygons: [poly(1, "A")] }), base({ polygons: [poly(7, "A", sq)] }))).toEqual([
+        { label: "Polygon A: points changed (3 -> 4)", before: "", after: "" },
+      ]);
+    });
+
+    it("reports a layer pointing at another polygon", () => {
+      const withPoly = (name: string) => base({ polygons: [poly(1, "A"), poly(2, "B")], layers: [{ ...layer(1, "custom"), polygon: name }, layer(2)] });
+      expect(diffContent(withPoly("A"), withPoly("B"))).toEqual([{ label: "Layer 1 · polygon", before: "A", after: "B" }]);
+    });
+
+    it("switching a layer to custom reports the shape and its polygon", () => {
+      const prev = base({ polygons: [poly(1, "A")] });
+      const next = base({ polygons: [poly(1, "A")], layers: [{ ...layer(1, "custom"), polygon: "A" }, layer(2)] });
+      expect(diffContent(prev, next)).toEqual([
+        { label: "Layer 1 · shape", before: "polygon", after: "custom" },
+        { label: "Layer 1 · polygon", before: "(none)", after: "A" },
       ]);
     });
   });

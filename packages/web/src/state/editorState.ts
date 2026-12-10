@@ -1,4 +1,4 @@
-import { checkEquationName, DEFAULT_BACKGROUND, PipelineError, PRESET_LIMITS, renameVariable, SHIPPED_PRESETS, type Background, type Preset, type SceneSpec } from "@gcc/core";
+import { checkEquationName, DEFAULT_BACKGROUND, PipelineError, PRESET_LIMITS, renameVariable, SHIPPED_PRESETS, type Background, type FillRule, type Preset, type SceneSpec } from "@gcc/core";
 import type { Edit } from "@gcc/bridge";
 import { MAX_DIM, MIN_DIM } from "../evaluate";
 import { applyEdits } from "./agentEdits";
@@ -11,6 +11,8 @@ export interface LayerState {
   /** Display name as typed; blank or missing means unnamed. */
   name?: string;
   formulas: Record<string, string>;
+  /** Name of the polygon a `custom` layer draws. Kept when the shape changes away, so switching back restores it. */
+  polygon?: string;
 }
 
 export interface SliderState {
@@ -29,6 +31,14 @@ export interface EquationState {
   formula: string;
 }
 
+/** A user-drawn polygon (points around the cell centre, about -1..1, y down); layers with shape `custom` refer to it by name. */
+export interface PolygonState {
+  id: number;
+  name: string;
+  points: [number, number][];
+  fillRule: FillRule;
+}
+
 /** Who made the latest content change: the user's own edit, an agent push, a preset or imported scene, or an agent undo. */
 export type ChangeSource = "user" | "agent" | "load" | "undo";
 
@@ -44,10 +54,11 @@ export interface EditorState {
   selected: number;
   sliders: SliderState[];
   equations: EquationState[];
+  polygons: PolygonState[];
   nextId: number;
   /** Bumped by every loadScene/loadPreset, so views holding a local draft of the scene can start over. */
   loadCount: number;
-  /** Bumped by every action that changes any of the 8 image-deciding fields (see CONTENT). Lets an agent detect that the user edited. */
+  /** Bumped by every action that changes any of the 9 image-deciding fields (see CONTENT). Lets an agent detect that the user edited. */
   revision: number;
   /** One level of undo for what an agent pushed; null when there is nothing to undo. */
   agentUndo: AgentUndo | null;
@@ -57,11 +68,11 @@ export interface EditorState {
   lastSource: ChangeSource;
 }
 
-/** The fields that decide the image (the same eight as the frame input). */
-const CONTENT = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders", "equations"] as const;
+/** The fields that decide the image (the same nine as the frame input). */
+const CONTENT = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders", "equations", "polygons"] as const;
 export type Content = Pick<EditorState, (typeof CONTENT)[number]>;
 const pickContent = (s: EditorState): Content => ({
-  gridKind: s.gridKind, colsText: s.colsText, rowsText: s.rowsText, seed: s.seed, background: s.background, layers: s.layers, sliders: s.sliders, equations: s.equations,
+  gridKind: s.gridKind, colsText: s.colsText, rowsText: s.rowsText, seed: s.seed, background: s.background, layers: s.layers, sliders: s.sliders, equations: s.equations, polygons: s.polygons,
 });
 const contentChanged = (a: EditorState, b: EditorState) => CONTENT.some((k) => a[k] !== b[k]);
 
@@ -80,9 +91,11 @@ export interface SceneLoad {
   cols?: number;
   rows?: number;
   background: Background;
-  layers: { shape: string; name?: string; formulas?: Record<string, string> }[];
+  layers: { shape: string; polygon?: string; name?: string; formulas?: Record<string, string> }[];
   /** The scene's equations; absent means none (equations belong to the scene, unlike sliders). */
   equations?: { name: string; formula: string }[];
+  /** The scene's polygons; absent means none (they belong to the scene like equations). */
+  polygons?: { name: string; points: [number, number][]; fillRule?: FillRule }[];
 }
 
 /** The editor-state fields a preset sets, without ids (the reducer assigns those). */
@@ -92,9 +105,10 @@ export interface PresetLoad {
   rowsText: string;
   seed: number;
   background: Background;
-  layers: { shape: string; name?: string; formulas: Record<string, string> }[];
+  layers: { shape: string; polygon?: string; name?: string; formulas: Record<string, string> }[];
   sliders: Omit<SliderState, "id">[];
   equations: Omit<EquationState, "id">[];
+  polygons: Omit<PolygonState, "id">[];
 }
 
 /** Map a preset onto the editor's vocabulary, copying everything. */
@@ -106,9 +120,10 @@ export function presetToLoad(preset: Preset): PresetLoad {
     rowsText: String(Math.min(MAX_DIM, Math.max(MIN_DIM, preset.grid.rows))),
     seed: preset.seed,
     background: { ...preset.background },
-    layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...l.formulas } })),
+    layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...l.formulas } })),
     sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
     equations: (preset.equations ?? []).map((e) => ({ name: e.name, formula: e.formula })),
+    polygons: (preset.polygons ?? []).map((p) => ({ name: p.name, points: p.points.map(([x, y]): [number, number] => [x, y]), fillRule: p.fillRule ?? "nonzero" })),
   };
 }
 
@@ -132,6 +147,12 @@ export type Action =
   | { type: "updateEquation"; id: number; patch: Partial<Omit<EquationState, "id">> }
   | { type: "removeEquation"; id: number }
   | { type: "renameEquation"; id: number; name: string }
+  | { type: "addPolygon" }
+  | { type: "updatePolygon"; id: number; patch: { name?: string; fillRule?: FillRule } }
+  | { type: "setPolygonPoints"; id: number; points: [number, number][] }
+  | { type: "removePolygon"; id: number }
+  | { type: "renamePolygon"; id: number; name: string }
+  | { type: "setLayerPolygon"; index: number; polygon: string }
   | { type: "loadScene"; scene: SceneLoad }
   | { type: "loadPreset"; preset: Preset }
   | { type: "applyAgentPreset"; requestId: string; preset: Preset; baseRevision?: number }
@@ -141,7 +162,7 @@ export type Action =
 const clampIndex = (i: number, n: number) => (n === 0 ? 0 : Math.min(Math.max(i, 0), n - 1));
 
 function layersFrom(scene: SceneLoad, firstId: number): LayerState[] {
-  return scene.layers.map((l, i) => ({ id: firstId + i, shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...(l.formulas ?? {}) } }));
+  return scene.layers.map((l, i) => ({ id: firstId + i, shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...(l.formulas ?? {}) } }));
 }
 
 /** A fresh state: the given preset (default: the first shipped one) loaded into an empty editor. */
@@ -157,6 +178,7 @@ export function initialState(preset: Preset = SHIPPED_PRESETS[0]): EditorState {
       selected: 0,
       sliders: [],
       equations: [],
+      polygons: [],
       nextId: 1,
       loadCount: 0,
       revision: 0,
@@ -353,10 +375,53 @@ export function step(state: EditorState, action: StepAction): EditorState {
         }),
       };
     }
+    case "addPolygon": {
+      if (state.polygons.length >= PRESET_LIMITS.polygons) return state;
+      const names = new Set(state.polygons.map((p) => p.name));
+      let n = 1;
+      while (names.has(`Polygon ${n}`)) n++;
+      const polygon: PolygonState = { id: state.nextId, name: `Polygon ${n}`, points: [[0, -1], [0.866, 0.5], [-0.866, 0.5]], fillRule: "nonzero" };
+      return { ...state, polygons: [...state.polygons, polygon], nextId: state.nextId + 1 };
+    }
+    case "updatePolygon": {
+      const current = state.polygons.find((p) => p.id === action.id);
+      if (!current) return state;
+      const name = action.patch.name ?? current.name;
+      const fillRule = action.patch.fillRule ?? current.fillRule;
+      if (name === current.name && fillRule === current.fillRule) return state;
+      return { ...state, polygons: state.polygons.map((p) => (p === current ? { ...p, name, fillRule } : p)) };
+    }
+    case "setPolygonPoints": {
+      const current = state.polygons.find((p) => p.id === action.id);
+      if (!current || !validPoints(action.points)) return state;
+      const points = action.points.map(([x, y]): [number, number] => [x, y]);
+      if (points.length === current.points.length && points.every(([x, y], i) => x === current.points[i][0] && y === current.points[i][1])) return state;
+      return { ...state, polygons: state.polygons.map((p) => (p === current ? { ...p, points } : p)) };
+    }
+    case "removePolygon":
+      return state.polygons.some((p) => p.id === action.id) ? { ...state, polygons: state.polygons.filter((p) => p.id !== action.id) } : state;
+    case "renamePolygon": {
+      if (validatePolygonName(state, action.id, action.name) !== null) return state;
+      const current = state.polygons.find((p) => p.id === action.id)!;
+      const to = action.name.trim();
+      if (current.name === to) return state;
+      const from = current.name;
+      return {
+        ...state,
+        polygons: state.polygons.map((p) => (p === current ? { ...p, name: to } : p)),
+        layers: state.layers.map((l) => (l.polygon === from ? { ...l, polygon: to } : l)),
+      };
+    }
+    case "setLayerPolygon": {
+      const current = state.layers[action.index];
+      if (!current || (current.shape === "custom" && current.polygon === action.polygon)) return state;
+      return updateLayer(state, action.index, (l) => ({ ...l, shape: "custom", polygon: action.polygon }));
+    }
     case "loadScene": {
       const s = action.scene;
       const layers = layersFrom(s, state.nextId);
       const equations: EquationState[] = (s.equations ?? []).map((e, i) => ({ id: state.nextId + layers.length + i, name: e.name, formula: e.formula }));
+      const polygons: PolygonState[] = (s.polygons ?? []).map((p, i) => ({ id: state.nextId + layers.length + equations.length + i, name: p.name, points: p.points.map(([x, y]): [number, number] => [x, y]), fillRule: p.fillRule ?? "nonzero" }));
       return {
         ...state,
         gridKind: s.gridKind ?? state.gridKind,
@@ -366,15 +431,17 @@ export function step(state: EditorState, action: StepAction): EditorState {
         layers,
         selected: 0,
         equations,
-        nextId: state.nextId + layers.length + equations.length,
+        polygons,
+        nextId: state.nextId + layers.length + equations.length + polygons.length,
         loadCount: state.loadCount + 1,
       };
     }
     case "loadPreset": {
       const p = presetToLoad(action.preset);
-      const layers: LayerState[] = p.layers.map((l, i) => ({ id: state.nextId + i, shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: l.formulas }));
+      const layers: LayerState[] = p.layers.map((l, i) => ({ id: state.nextId + i, shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), formulas: l.formulas }));
       const sliders: SliderState[] = p.sliders.map((s, i) => ({ id: state.nextId + layers.length + i, ...s }));
       const equations: EquationState[] = p.equations.map((e, i) => ({ id: state.nextId + layers.length + sliders.length + i, ...e }));
+      const polygons: PolygonState[] = p.polygons.map((q, i) => ({ id: state.nextId + layers.length + sliders.length + equations.length + i, ...q }));
       return {
         ...state,
         gridKind: p.gridKind,
@@ -386,7 +453,8 @@ export function step(state: EditorState, action: StepAction): EditorState {
         selected: 0,
         sliders,
         equations,
-        nextId: state.nextId + layers.length + sliders.length + equations.length,
+        polygons,
+        nextId: state.nextId + layers.length + sliders.length + equations.length + polygons.length,
         loadCount: state.loadCount + 1,
       };
     }
@@ -440,17 +508,43 @@ export function validateEquationName(state: Pick<EditorState, "equations" | "sli
   return null;
 }
 
+/** Whether `points` is 3..256 [x, y] pairs of finite numbers within [-4, 4]. */
+function validPoints(points: unknown): points is [number, number][] {
+  const lim = PRESET_LIMITS.polygonCoordinate;
+  return (
+    Array.isArray(points) &&
+    points.length >= 3 &&
+    points.length <= PRESET_LIMITS.polygonPoints &&
+    points.every((q) => Array.isArray(q) && q.length === 2 && q.every((c) => typeof c === "number" && Number.isFinite(c) && Math.abs(c) <= lim))
+  );
+}
+
+/** Why `name` cannot be the name of polygon `id` (trimmed, 1 to 40 characters, unique), or null when it can, including its current name. Shown by the Polygons panel. */
+export function validatePolygonName(state: Pick<EditorState, "polygons">, id: number, name: string): string | null {
+  const current = state.polygons.find((p) => p.id === id);
+  if (!current) return "There is no such polygon";
+  const trimmed = name.trim();
+  if (trimmed === current.name) return null;
+  if (trimmed === "") return "The name cannot be empty";
+  if (trimmed.length > PRESET_LIMITS.polygonNameLength) return `The name is too long (the limit is ${PRESET_LIMITS.polygonNameLength} characters)`;
+  if (state.polygons.some((p) => p.id !== id && p.name === trimmed)) return `Another polygon is already named '${trimmed}'`;
+  return null;
+}
+
 /** The scene as core's SceneSpec: blank formulas are omitted, everything is copied. Equations with a blank name or formula are skipped; an empty list is left out. */
-export function toSceneSpec(state: Pick<EditorState, "background" | "layers"> & { equations?: EquationState[] }): SceneSpec {
+export function toSceneSpec(state: Pick<EditorState, "background" | "layers"> & { equations?: EquationState[]; polygons?: PolygonState[] }): SceneSpec {
   const equations = (state.equations ?? []).filter((e) => e.name.trim() !== "" && e.formula.trim() !== "").map((e) => ({ name: e.name, formula: e.formula }));
+  const polygons = (state.polygons ?? []).filter((p) => p.name.trim() !== "").map((p) => ({ name: p.name, points: p.points.map(([x, y]): [number, number] => [x, y]), fillRule: p.fillRule }));
   return {
     background: { ...state.background },
     layers: state.layers.map((l) => ({
       shape: l.shape,
+      ...(l.shape === "custom" && l.polygon !== undefined ? { polygon: l.polygon } : {}),
       ...(l.name !== undefined && l.name.trim() !== "" ? { name: l.name.trim() } : {}),
       formulas: Object.fromEntries(Object.entries(l.formulas).filter(([, text]) => text.trim() !== "")),
     })),
     ...(equations.length > 0 ? { equations } : {}),
+    ...(polygons.length > 0 ? { polygons } : {}),
   };
 }
 
@@ -475,7 +569,7 @@ export function parseSceneJson(text: string): ParseResult {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     return { ok: false, error: "Scene must be an object with a 'layers' array" };
   }
-  const obj = data as { background?: unknown; layers?: unknown; equations?: unknown };
+  const obj = data as { background?: unknown; layers?: unknown; equations?: unknown; polygons?: unknown };
   if (!Array.isArray(obj.layers)) return { ok: false, error: "Scene must have a 'layers' array" };
 
   let background: Background = { ...DEFAULT_BACKGROUND };
@@ -490,12 +584,13 @@ export function parseSceneJson(text: string): ParseResult {
 
   const layers: SceneLoad["layers"] = [];
   for (let i = 0; i < obj.layers.length; i++) {
-    const layer = obj.layers[i] as { shape?: unknown; name?: unknown; formulas?: unknown } | null;
+    const layer = obj.layers[i] as { shape?: unknown; polygon?: unknown; name?: unknown; formulas?: unknown } | null;
     if (layer === null || typeof layer !== "object" || Array.isArray(layer)) {
       return { ok: false, error: `Layer ${i + 1} must be an object` };
     }
     if (typeof layer.shape !== "string") return { ok: false, error: `Layer ${i + 1}: shape must be text` };
     if (layer.name !== undefined && typeof layer.name !== "string") return { ok: false, error: `Layer ${i + 1}: name must be text` };
+    if (layer.polygon !== undefined && typeof layer.polygon !== "string") return { ok: false, error: `Layer ${i + 1}: polygon must be text` };
     // No prototype, so a "__proto__" key is a real entry that core can reject, not a silently ignored assignment.
     const formulas: Record<string, string> = Object.create(null);
     if (layer.formulas !== undefined) {
@@ -507,7 +602,7 @@ export function parseSceneJson(text: string): ParseResult {
         formulas[name] = value;
       }
     }
-    layers.push({ shape: layer.shape, ...(layer.name !== undefined ? { name: layer.name } : {}), formulas });
+    layers.push({ shape: layer.shape, ...(layer.polygon !== undefined ? { polygon: layer.polygon } : {}), ...(layer.name !== undefined ? { name: layer.name } : {}), formulas });
   }
 
   let equations: { name: string; formula: string }[] | undefined;
@@ -522,5 +617,28 @@ export function parseSceneJson(text: string): ParseResult {
       equations.push({ name: eq.name, formula: eq.formula });
     }
   }
-  return { ok: true, scene: { background, layers, ...(equations ? { equations } : {}) } };
+  let polygons: NonNullable<SceneLoad["polygons"]> | undefined;
+  if (obj.polygons !== undefined) {
+    if (!Array.isArray(obj.polygons)) return { ok: false, error: "Scene 'polygons' must be a list of { name, points }" };
+    polygons = [];
+    for (let i = 0; i < obj.polygons.length; i++) {
+      const poly = obj.polygons[i] as { name?: unknown; points?: unknown; fillRule?: unknown } | null;
+      if (poly === null || typeof poly !== "object" || Array.isArray(poly)) return { ok: false, error: `Polygon ${i + 1} must be an object` };
+      if (typeof poly.name !== "string") return { ok: false, error: `Polygon ${i + 1}: name must be text` };
+      if (!Array.isArray(poly.points)) return { ok: false, error: `Polygon ${i + 1}: points must be a list of [x, y] pairs` };
+      const points: [number, number][] = [];
+      for (let j = 0; j < poly.points.length; j++) {
+        const q = poly.points[j] as unknown;
+        if (!Array.isArray(q) || q.length !== 2 || typeof q[0] !== "number" || typeof q[1] !== "number") {
+          return { ok: false, error: `Polygon ${i + 1}: point ${j + 1} must be a pair of numbers [x, y]` };
+        }
+        points.push([q[0], q[1]]);
+      }
+      if (poly.fillRule !== undefined && poly.fillRule !== "nonzero" && poly.fillRule !== "evenodd") {
+        return { ok: false, error: `Polygon ${i + 1}: fillRule must be "nonzero" or "evenodd"` };
+      }
+      polygons.push({ name: poly.name, points, ...(poly.fillRule !== undefined ? { fillRule: poly.fillRule } : {}) });
+    }
+  }
+  return { ok: true, scene: { background, layers, ...(equations ? { equations } : {}), ...(polygons ? { polygons } : {}) } };
 }

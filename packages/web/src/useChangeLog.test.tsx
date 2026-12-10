@@ -26,6 +26,19 @@ const agentSeed = (s: EditorState, n: number) =>
   reducer(s, { type: "applyAgentEdits", requestId: "r", edits: [{ op: "setSeed", seed: n }] });
 
 describe("useChangeLog", () => {
+  it("records a polygon change and one entry for a rename that rewrites a layer", () => {
+    const { a, result, rerender } = setup();
+    let s = reducer(reducer(a, { type: "addPolygon" }), { type: "setLayerPolygon", index: 0, polygon: "Polygon 1" });
+    rerender({ s, r: OK });
+    advance(1000);
+    expect(result.current.entries).toHaveLength(1);
+    s = reducer(s, { type: "renamePolygon", id: s.polygons[0].id, name: "Star" });
+    rerender({ s, r: OK });
+    advance(1000);
+    expect(result.current.entries).toHaveLength(2);
+    expect(result.current.entries[1].changes).toEqual([{ label: "Polygon Polygon 1 -> Star", before: "Polygon 1", after: "Star" }]);
+  });
+
   it("does not record the initial state", () => {
     const { result } = setup();
     advance(5000);

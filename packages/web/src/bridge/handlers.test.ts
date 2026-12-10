@@ -20,13 +20,13 @@ function harness(start: EditorState = initialState(), opts: { pending?: boolean;
     snapshot: () => {
       const input = {
         gridKind: state.gridKind, colsText: state.colsText, rowsText: state.rowsText, seed: state.seed,
-        background: state.background, layers: state.layers, sliders: state.sliders, equations: state.equations,
+        background: state.background, layers: state.layers, sliders: state.sliders, equations: state.equations, polygons: state.polygons,
       };
       // `stale` lets a test hand in a shown result that belongs to older input (a large grid mid-debounce)
       const shownInput = opts.stale ?? state;
       const result = computeFrame({
         gridKind: shownInput.gridKind, colsText: shownInput.colsText, rowsText: shownInput.rowsText, seed: shownInput.seed,
-        background: shownInput.background, layers: shownInput.layers, sliders: shownInput.sliders, equations: shownInput.equations,
+        background: shownInput.background, layers: shownInput.layers, sliders: shownInput.sliders, equations: shownInput.equations, polygons: shownInput.polygons,
       });
       return { state, input, result, pending: opts.pending ?? false, name };
     },

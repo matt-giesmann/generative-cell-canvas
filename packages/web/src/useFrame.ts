@@ -19,10 +19,10 @@ export const IMMEDIATE_CELLS = 2500;
  * `selected` (the layer tab) is deliberately not part of it, so switching tabs does not redraw.
  */
 export function useFrameInput(state: EditorState): FrameInput {
-  const { gridKind, colsText, rowsText, seed, background, layers, sliders, equations } = state;
+  const { gridKind, colsText, rowsText, seed, background, layers, sliders, equations, polygons } = state;
   return useMemo(
-    () => ({ gridKind, colsText, rowsText, seed, background, layers, sliders, equations }),
-    [gridKind, colsText, rowsText, seed, background, layers, sliders, equations]
+    () => ({ gridKind, colsText, rowsText, seed, background, layers, sliders, equations, polygons }),
+    [gridKind, colsText, rowsText, seed, background, layers, sliders, equations, polygons]
   );
 }
 
@@ -31,17 +31,21 @@ const shallowEqual = (a: object, b: object) => {
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === (b as typeof a)[k]);
 };
 
-/** Whether two inputs draw the same picture: everything but the layer names (names are content, not image; equation names and formulas are image). */
+const samePoints = (a: [number, number][], b: [number, number][]) => a === b || (a.length === b.length && a.every((p, i) => p[0] === b[i][0] && p[1] === b[i][1]));
+
+/** Whether two inputs draw the same picture: everything but the layer names (names are content, not image; equation names and formulas, polygons and layer polygons are image). */
 function sameImage(a: FrameInput, b: FrameInput): boolean {
   return (
     a.gridKind === b.gridKind && a.colsText === b.colsText && a.rowsText === b.rowsText && a.seed === b.seed &&
     shallowEqual(a.background, b.background) &&
     a.sliders.length === b.sliders.length && a.sliders.every((x, i) => x === b.sliders[i] || shallowEqual(x, b.sliders[i])) &&
     a.equations.length === b.equations.length && a.equations.every((x, i) => x === b.equations[i] || (x.name === b.equations[i].name && x.formula === b.equations[i].formula)) &&
+    a.polygons.length === b.polygons.length &&
+    a.polygons.every((x, i) => x === b.polygons[i] || (x.name === b.polygons[i].name && x.fillRule === b.polygons[i].fillRule && samePoints(x.points, b.polygons[i].points))) &&
     a.layers.length === b.layers.length &&
     a.layers.every((l, i) => {
       const m = b.layers[i];
-      return l === m || (l.id === m.id && l.shape === m.shape && shallowEqual(l.formulas, m.formulas));
+      return l === m || (l.id === m.id && l.shape === m.shape && l.polygon === m.polygon && shallowEqual(l.formulas, m.formulas));
     })
   );
 }

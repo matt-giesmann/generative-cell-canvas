@@ -1,4 +1,4 @@
-import type { Content, EquationState, LayerState, SliderState } from "./editorState";
+import type { Content, EquationState, LayerState, PolygonState, SliderState } from "./editorState";
 
 /** One line of the change log: a field and its before/after as display text (both empty for add, remove and move). */
 export interface Change {
@@ -15,7 +15,7 @@ const hasName = (l: LayerState) => (l.name ?? "").trim() !== "";
 /** `Layer 2` or, when the layer has a name, `Layer 2 "Eyes"`. */
 const layerLabel = (l: LayerState, i: number) => (hasName(l) ? `Layer ${i + 1} "${l.name!.trim()}"` : `Layer ${i + 1}`);
 
-function layerChanges(prev: LayerState[], next: LayerState[], replaced: boolean): Change[] {
+function layerChanges(prev: LayerState[], next: LayerState[], replaced: boolean, renames: Map<string, string>): Change[] {
   if (replaced) return [];
   const out: Change[] = [];
   const prevIds = new Set(prev.map((l) => l.id));
@@ -38,6 +38,9 @@ function layerChanges(prev: LayerState[], next: LayerState[], replaced: boolean)
       out.push({ label: `Layer ${i + 1} name`, before: shown(old.name ?? ""), after: shown(l.name ?? "") });
     }
     if (old.shape !== l.shape) out.push({ label: `${label} · shape`, before: old.shape, after: l.shape });
+    if (old.polygon !== l.polygon && (old.shape === "custom" || l.shape === "custom") && !(old.polygon !== undefined && renames.get(old.polygon) === l.polygon)) {
+      out.push({ label: `${label} · polygon`, before: old.polygon ?? "(none)", after: l.polygon ?? "(none)" });
+    }
     for (const prop of new Set([...Object.keys(old.formulas), ...Object.keys(l.formulas)])) {
       const a = old.formulas[prop] ?? "";
       const b = l.formulas[prop] ?? "";
@@ -117,7 +120,46 @@ function equationChanges(prev: EquationState[], next: EquationState[]): Change[]
   return out;
 }
 
-/** What changed between two scenes, as display strings. Layers are matched by id, sliders and equations by id then name. */
+/** Pairs polygons by id first (so a rename is a rename), then by name (a preset reload gives every polygon a new id). */
+function pairPolygons(prev: PolygonState[], next: PolygonState[]) {
+  const pairs: [PolygonState, PolygonState][] = [];
+  const usedPrev = new Set<PolygonState>();
+  const added: PolygonState[] = [];
+  const unmatched: PolygonState[] = [];
+  for (const n of next) {
+    const p = prev.find((e) => e.id === n.id);
+    if (p) {
+      pairs.push([p, n]);
+      usedPrev.add(p);
+    } else unmatched.push(n);
+  }
+  for (const n of unmatched) {
+    const p = prev.find((e) => !usedPrev.has(e) && e.name === n.name);
+    if (p) {
+      pairs.push([p, n]);
+      usedPrev.add(p);
+    } else added.push(n);
+  }
+  return { pairs, added, removed: prev.filter((p) => !usedPrev.has(p)) };
+}
+
+function polygonChanges(paired: ReturnType<typeof pairPolygons>): Change[] {
+  const out: Change[] = [];
+  const shownName = (p: PolygonState) => (p.name.trim() === "" ? "(unnamed)" : p.name);
+  for (const p of paired.removed) out.push(note(`Polygon ${shownName(p)} removed`));
+  for (const n of paired.added) out.push(note(`Polygon ${shownName(n)} added`));
+  for (const [p, n] of paired.pairs) {
+    if (p === n) continue;
+    if (p.name !== n.name) out.push({ label: `Polygon ${shownName(p)} -> ${shownName(n)}`, before: p.name, after: n.name });
+    const label = `Polygon ${shownName(n)}`;
+    if (p.points.length !== n.points.length) out.push(note(`${label}: points changed (${p.points.length} -> ${n.points.length})`));
+    else if (p.points.some(([x, y], i) => x !== n.points[i][0] || y !== n.points[i][1])) out.push(note(`${label}: points edited`));
+    if (p.fillRule !== n.fillRule) out.push(note(`${label}: fill rule ${p.fillRule} -> ${n.fillRule}`));
+  }
+  return out;
+}
+
+/** What changed between two scenes, as display strings. Layers are matched by id, sliders, equations and polygons by id then name. */
 export function diffContent(prev: Content, next: Content): Change[] {
   const out: Change[] = [];
   const nextIds = new Set(next.layers.map((l) => l.id));
@@ -132,7 +174,15 @@ export function diffContent(prev: Content, next: Content): Change[] {
       out.push({ label: `Background ${k}`, before: String(prev.background[k]), after: String(next.background[k]) });
     }
   }
-  out.push(...layerChanges(prev.layers, next.layers, replaced), ...sliderChanges(prev.sliders, next.sliders), ...equationChanges(prev.equations, next.equations));
+  const polygons = pairPolygons(prev.polygons, next.polygons);
+  // Layers that follow a polygon rename are part of that one change, not a change of their own.
+  const renames = new Map(polygons.pairs.filter(([p, n]) => p.name !== n.name).map(([p, n]) => [p.name, n.name]));
+  out.push(
+    ...layerChanges(prev.layers, next.layers, replaced, renames),
+    ...sliderChanges(prev.sliders, next.sliders),
+    ...equationChanges(prev.equations, next.equations),
+    ...polygonChanges(polygons)
+  );
   if (out.length <= MAX_CHANGES) return out;
   return [...out.slice(0, MAX_CHANGES), note(`...and ${out.length - MAX_CHANGES} more`)];
 }

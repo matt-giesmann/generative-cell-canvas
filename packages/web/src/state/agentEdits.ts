@@ -1,6 +1,6 @@
 import { listProperties, listShapes, PRESET_LIMITS } from "@gcc/core";
 import { BRIDGE_LIMITS, type Edit } from "@gcc/bridge";
-import { validateEquationName, type EditorState, type EquationState, type LayerState, type SliderState, type StepAction } from "./editorState";
+import { validateEquationName, type EditorState, type EquationState, type LayerState, type PolygonState, type SliderState, type StepAction } from "./editorState";
 import { toPreset } from "./toPreset";
 
 /**
@@ -83,17 +83,20 @@ const sameLayers = (a: LayerState[], b: LayerState[]) =>
     // Blank formulas count as absent, as in toSceneSpec.
     const live = (f: Record<string, string>) => Object.keys(f).filter((k) => f[k].trim() !== "");
     const ka = live(l.formulas);
-    return l.id === m.id && l.shape === m.shape && (l.name ?? "").trim() === (m.name ?? "").trim() && ka.length === live(m.formulas).length && ka.every((k) => l.formulas[k] === m.formulas[k]);
+    return l.id === m.id && l.shape === m.shape && l.polygon === m.polygon && (l.name ?? "").trim() === (m.name ?? "").trim() && ka.length === live(m.formulas).length && ka.every((k) => l.formulas[k] === m.formulas[k]);
   });
 const sameSliders = (a: SliderState[], b: SliderState[]) =>
   a.length === b.length && a.every((x, i) => (Object.keys(x) as (keyof SliderState)[]).every((k) => x[k] === b[i][k]));
 const sameEquations = (a: EquationState[], b: EquationState[]) =>
   a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name && x.formula === b[i].formula);
+const sameSegment = (a: [number, number][], b: [number, number][]) => a.length === b.length && a.every((p, i) => p[0] === b[i][0] && p[1] === b[i][1]);
+const samePolygons = (a: PolygonState[], b: PolygonState[]) =>
+  a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name && x.fillRule === b[i].fillRule && sameSegment(x.points, b[i].points));
 function sameContent(a: EditorState, b: EditorState): boolean {
   return (
     a.gridKind === b.gridKind && a.colsText === b.colsText && a.rowsText === b.rowsText && a.seed === b.seed &&
     a.background.hue === b.background.hue && a.background.saturation === b.background.saturation && a.background.lightness === b.background.lightness &&
-    sameLayers(a.layers, b.layers) && sameSliders(a.sliders, b.sliders) && sameEquations(a.equations, b.equations)
+    sameLayers(a.layers, b.layers) && sameSliders(a.sliders, b.sliders) && sameEquations(a.equations, b.equations) && samePolygons(a.polygons, b.polygons)
   );
 }
 

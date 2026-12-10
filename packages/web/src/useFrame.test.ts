@@ -81,3 +81,27 @@ describe("equations and the frame", () => {
     expect(result.current.result).toBe(second);
   });
 });
+
+describe("polygons and the frame", () => {
+  it("the frame input carries the polygons", () => {
+    const s = reducer(initialState(), { type: "addPolygon" });
+    const { result } = renderHook(() => useFrameInput(s));
+    expect(result.current.polygons).toBe(s.polygons);
+  });
+
+  it("a polygon edit recomputes the picture", () => {
+    let a = reducer(initialState(), { type: "addPolygon" });
+    a = reducer(a, { type: "setLayerPolygon", index: 0, polygon: "Polygon 1" });
+    const { result, rerender } = renderHook(({ s }) => useFrameState(s), { initialProps: { s: a } });
+    const first = result.current.result;
+    expect(first.ok).toBe(true);
+    const edited = reducer(a, { type: "setPolygonPoints", id: a.polygons[0].id, points: [[0, 0], [1, 0], [0, 1], [-1, 1]] });
+    rerender({ s: edited });
+    expect(result.current.result).not.toBe(first);
+    const second = result.current.result;
+    rerender({ s: reducer(a, { type: "setPolygonPoints", id: a.polygons[0].id, points: [[0, 0], [1, 0], [0, 1], [-1, 1]] }) });
+    expect(result.current.result).toBe(second);
+    rerender({ s: reducer(edited, { type: "updatePolygon", id: a.polygons[0].id, patch: { fillRule: "evenodd" } }) });
+    expect(result.current.result).not.toBe(second);
+  });
+});
