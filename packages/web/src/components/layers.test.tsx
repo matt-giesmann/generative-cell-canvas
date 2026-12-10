@@ -160,10 +160,10 @@ describe("layer editor", () => {
     expect(screen.queryByLabelText("sides")).toBeNull();
   });
 
-  it("lists every shape from the registry", () => {
+  it("lists every built-in shape from the registry; custom is offered as Custom: <name> options instead", () => {
     render(<App />);
     const options = Array.from((screen.getByLabelText("Shape") as HTMLSelectElement).options).map((o) => o.value);
-    expect(options).toEqual(["polygon", "circle", "oval", "star", "roundrect", "ring", "custom"]);
+    expect(options).toEqual(["polygon", "circle", "oval", "star", "roundrect", "ring"]);
   });
 });
 

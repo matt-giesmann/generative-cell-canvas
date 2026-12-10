@@ -5,6 +5,9 @@ import type { FormulaDetail } from "../evaluate";
 import { FormulaEditor } from "./FormulaEditor";
 import { LAYER_SELECT_ID } from "./LayerRow";
 
+/** Select values for custom polygons, kept apart from built-in shape names. */
+const CUSTOM_PREFIX = "polygon:";
+
 const GROUPS = [
   { title: "Fill", names: ["fillHue", "fillSat", "fillLight", "fillAlpha"] },
   { title: "Stroke", names: ["strokeHue", "strokeSat", "strokeLight", "strokeAlpha", "strokeWidth", "strokeAlign"] },
@@ -47,6 +50,10 @@ export function LayerEditor({ state, dispatch, error }: Props) {
   const groups = groupProperties(all.filter((p) => isUsed(p.name)));
   const hiddenError = error?.layerIndex === index && error.property !== undefined && unused.some((p) => p.name === error.property) ? error.property : undefined;
   const context = { hex: state.gridKind !== "square", sliders: state.sliders.map((s) => s.name), equations: state.equations.map((e) => e.name).filter((n) => n.trim() !== "") };
+  const isCustom = layer.shape === "custom";
+  const shapeValue = isCustom ? CUSTOM_PREFIX + (layer.polygon ?? "") : layer.shape;
+  const missingPolygon = isCustom && !state.polygons.some((p) => p.name === layer.polygon);
+  const noPolygons = state.polygons.length === 0;
   const nameId = `layer-${layer.id}-name`;
   const shapeId = `layer-${layer.id}-shape`;
 
@@ -89,18 +96,28 @@ export function LayerEditor({ state, dispatch, error }: Props) {
           onChange={(e) => dispatch({ type: "setLayerName", index, name: e.target.value })}
         />
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <label htmlFor={shapeId}>Shape</label>
         <select
           id={shapeId}
           className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1"
-          value={layer.shape}
-          onChange={(e) => dispatch({ type: "setShape", index, shape: e.target.value })}
+          value={shapeValue}
+          aria-describedby={noPolygons ? `${shapeId}-hint` : undefined}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v.startsWith(CUSTOM_PREFIX)) dispatch({ type: "setLayerPolygon", index, polygon: v.slice(CUSTOM_PREFIX.length) });
+            else dispatch({ type: "setShape", index, shape: v });
+          }}
         >
-          {listShapes().map((s) => (
+          {listShapes().filter((s) => s.name !== "custom").map((s) => (
             <option key={s.name} value={s.name} title={s.description}>{s.name}</option>
           ))}
+          {state.polygons.map((p) => (
+            <option key={p.id} value={CUSTOM_PREFIX + p.name}>{`Custom: ${p.name}`}</option>
+          ))}
+          {missingPolygon && <option value={shapeValue}>{`Custom: ${layer.polygon || "(none)"} (missing)`}</option>}
         </select>
+        {noPolygons && <span id={`${shapeId}-hint`} className="text-xs text-neutral-400">Add a polygon in the Polygons panel to use a custom shape</span>}
       </div>
       {groups.map((g) => (
         <div key={g.title} className="flex flex-col gap-1">
