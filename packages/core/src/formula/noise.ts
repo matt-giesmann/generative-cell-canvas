@@ -3,7 +3,7 @@
  * The constants are arbitrary large odd constants from the xxHash/PCG family.
  * Coordinates are expected to stay well below 2^31 in magnitude.
  */
-function hash(ix: number, iy: number, seed: number): number {
+export function hash(ix: number, iy: number, seed: number): number {
   let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   h = h ^ (h >>> 16);
