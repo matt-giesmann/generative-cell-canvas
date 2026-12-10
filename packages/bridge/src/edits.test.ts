@@ -8,6 +8,7 @@ const valid: Record<string, unknown> = {
   setFormula: { op: "setFormula", layer: 0, property: "size", formula: "0.4 + 0.3 * sin(x)" },
   setShape: { op: "setShape", layer: 1, shape: "circle" },
   setLayerName: { op: "setLayerName", layer: 1, name: "Eyes" },
+  setLayerHidden: { op: "setLayerHidden", layer: 1, hidden: true },
   addLayer: { op: "addLayer", shape: "circle", formulas: { size: "0.5" }, at: 0, name: "Eyes" },
   removeLayer: { op: "removeLayer", layer: 2 },
   moveLayer: { op: "moveLayer", layer: 0, to: 3 },
@@ -32,7 +33,7 @@ const messageOf = (value: unknown): string => {
 };
 
 describe("edit operations", () => {
-  it("lists exactly the eighteen operations", () => {
+  it("lists exactly the nineteen operations", () => {
     expect([...EDIT_OPS]).toEqual(Object.keys(valid));
   });
 
@@ -50,7 +51,7 @@ describe("edit operations", () => {
 
   it.each([
     ["setFormula", "layer"], ["setFormula", "property"], ["setFormula", "formula"],
-    ["setShape", "layer"], ["setShape", "shape"], ["setLayerName", "layer"], ["setLayerName", "name"],
+    ["setShape", "layer"], ["setShape", "shape"], ["setLayerName", "layer"], ["setLayerName", "name"], ["setLayerHidden", "layer"], ["setLayerHidden", "hidden"],
     ["removeLayer", "layer"], ["moveLayer", "layer"], ["moveLayer", "to"],
     ["addSlider", "name"], ["setSlider", "name"], ["removeSlider", "name"], ["setSeed", "seed"],
     ["addEquation", "name"], ["addEquation", "formula"], ["setEquation", "name"], ["removeEquation", "name"],
@@ -114,6 +115,13 @@ describe("edit operations", () => {
     expect(messageOf({ op: "addPolygon", name: "x".repeat(PRESET_LIMITS.polygonNameLength + 1), points: pts(3) })).toContain(`the limit is ${PRESET_LIMITS.polygonNameLength} characters`);
     expect(editSchema.safeParse({ op: "setPolygon", name: "p", newName: "x".repeat(PRESET_LIMITS.polygonNameLength + 1) }).success).toBe(false);
     expect(editSchema.safeParse({ op: "removePolygon", name: "" }).success).toBe(false);
+  });
+
+  it("setLayerHidden needs a boolean hidden and a non-negative whole layer", () => {
+    expect(editSchema.safeParse({ op: "setLayerHidden", layer: 0, hidden: false }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "setLayerHidden", layer: 0, hidden: "yes" }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "setLayerHidden", layer: -1, hidden: true }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "setLayerHidden", layer: 0, hidden: true, extra: 1 }).success).toBe(false);
   });
 
   it("setShape takes an optional polygon name", () => {

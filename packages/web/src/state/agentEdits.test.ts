@@ -676,3 +676,47 @@ describe("applyEdits: hidden counts as content", () => {
     expect(r.ok && r.warnings).toEqual([]);
   });
 });
+
+describe("setLayerHidden", () => {
+  it("equals the web action setLayerHidden (real reducer)", () => {
+    const s = scene();
+    const r = ok(s, [{ op: "setLayerHidden", layer: 2, hidden: true }]);
+    expect(r.state).toEqual(step(s, { type: "setLayerHidden", index: 2, hidden: true }));
+    expect(r.state.layers[2].hidden).toBe(true);
+    expect(r.warnings).toEqual([]);
+  });
+  it("showing a hidden layer changes it back", () => {
+    const hidden = ok(scene(), [{ op: "setLayerHidden", layer: 0, hidden: true }]).state;
+    const r = ok(hidden, [{ op: "setLayerHidden", layer: 0, hidden: false }]);
+    expect(r.state.layers[0].hidden).not.toBe(true);
+    const p = toPreset(r.state);
+    if (p.ok) expect(p.preset.layers[0]).not.toHaveProperty("hidden");
+  });
+  it("hiding a hidden layer or showing a visible one changes nothing", () => {
+    const s = scene();
+    const same = ok(s, [{ op: "setLayerHidden", layer: 0, hidden: false }]);
+    expect(same.state).toBe(s);
+    expect(same.warnings).toEqual(["The edits changed nothing: the scene already had these values."]);
+    const hidden = ok(s, [{ op: "setLayerHidden", layer: 0, hidden: true }]).state;
+    expect(ok(hidden, [{ op: "setLayerHidden", layer: 0, hidden: true }]).state).toBe(hidden);
+  });
+  it("hide then show in one batch is a net no-op", () => {
+    const s = scene();
+    expect(ok(s, [{ op: "setLayerHidden", layer: 1, hidden: true }, { op: "setLayerHidden", layer: 1, hidden: false }]).state).toBe(s);
+  });
+  it("refuses a layer that does not exist, like the other layer ops", () => {
+    expect(fails(scene(), [{ op: "setLayerHidden", layer: 3, hidden: true }])).toEqual([
+      { index: 0, message: "layer 3 does not exist; the scene has 3 layers (0 to 2)" },
+    ]);
+  });
+  it("is atomic: a later failure leaves the state untouched", () => {
+    const s = scene();
+    const errors = fails(s, [{ op: "setLayerHidden", layer: 0, hidden: true }, { op: "setLayerHidden", layer: 9, hidden: true }]);
+    expect(errors[0].index).toBe(1);
+    expect(s.layers[0].hidden).toBeUndefined();
+  });
+  it("a later op addresses layers by index after hiding (indexes do not shift)", () => {
+    const r = ok(scene(), [{ op: "setLayerHidden", layer: 0, hidden: true }, { op: "setLayerName", layer: 0, name: "A" }]);
+    expect(r.state.layers[0]).toMatchObject({ hidden: true, name: "A" });
+  });
+});

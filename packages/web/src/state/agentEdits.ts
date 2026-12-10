@@ -147,6 +147,9 @@ function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): E
     case "setLayerName":
       checkLayer(s, edit.layer);
       return step(s, { type: "setLayerName", index: edit.layer, name: checkedLayerName(edit.name) });
+    case "setLayerHidden":
+      checkLayer(s, edit.layer);
+      return step(s, { type: "setLayerHidden", index: edit.layer, hidden: edit.hidden });
     case "addLayer": {
       if (s.layers.length >= PRESET_LIMITS.layers) {
         refuse(`the scene already has the most layers allowed (at most ${PRESET_LIMITS.layers} layers)`);

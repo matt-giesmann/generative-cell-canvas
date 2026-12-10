@@ -13,6 +13,8 @@ function target(e: Edit): string {
       return e.shape === "custom" && e.polygon !== undefined ? `set layer ${e.layer + 1} to polygon ${short(e.polygon)}` : `layer ${e.layer + 1} shape`;
     case "setLayerName":
       return e.name.trim() === "" ? `cleared the name of layer ${e.layer + 1}` : `renamed layer ${e.layer + 1} to ${short(e.name.trim())}`;
+    case "setLayerHidden":
+      return `${e.hidden ? "hid" : "showed"} layer ${e.layer + 1}`;
     case "addLayer":
       return "add layer";
     case "removeLayer":

@@ -58,13 +58,19 @@ Flow: call `live_connect_link`, show the link to the user; they open it (or past
 
 ### live_apply_edits
 
-Eighteen operations, each an object with an `op` field: `setGrid` (kind, cols, rows; each 1 to 100), `setSeed` (32-bit whole number), `setBackground` (hue, saturation, lightness; any subset), `addLayer` (shape, formulas, optional `at`, optional `name`), `removeLayer`, `moveLayer` (`layer`, `to`), `setShape` (`layer`, `shape`; for `custom` also `polygon`, the name of one of the scene's polygons), `setLayerName` (`layer`, `name`; at most 40 characters, `""` clears it), `setFormula` (`layer`, `property`, `formula`), `addSlider` (name, value, min, max, step), `setSlider` (value, newName, range; any subset), `removeSlider`, `addEquation` (`name`, `formula`), `setEquation` (`name`, then `newName` and/or `formula`), `removeEquation`, `addPolygon` (`name`, `points`, optional `fillRule`), `setPolygon` (`name`, then `newName`, `points` and/or `fillRule`) and `removePolygon`. Equations are named formulas shared by all layers and polygons are named point lists that layers with the shape `custom` draw (both below); both are addressed by name like sliders. The exact fields and bounds are in the tool's input schema; layer numbers are 0-based.
+Nineteen operations, each an object with an `op` field: `setGrid` (kind, cols, rows; each 1 to 100), `setSeed` (32-bit whole number), `setBackground` (hue, saturation, lightness; any subset), `addLayer` (shape, formulas, optional `at`, optional `name`), `removeLayer`, `moveLayer` (`layer`, `to`), `setShape` (`layer`, `shape`; for `custom` also `polygon`, the name of one of the scene's polygons), `setLayerName` (`layer`, `name`; at most 40 characters, `""` clears it), `setLayerHidden` (`layer`, `hidden`; a hidden layer is saved with the scene and skipped by every render, but its formulas are still checked), `setFormula` (`layer`, `property`, `formula`), `addSlider` (name, value, min, max, step), `setSlider` (value, newName, range; any subset), `removeSlider`, `addEquation` (`name`, `formula`), `setEquation` (`name`, then `newName` and/or `formula`), `removeEquation`, `addPolygon` (`name`, `points`, optional `fillRule`), `setPolygon` (`name`, then `newName`, `points` and/or `fillRule`) and `removePolygon`. Equations are named formulas shared by all layers and polygons are named point lists that layers with the shape `custom` draw (both below); both are addressed by name like sliders. The exact fields and bounds are in the tool's input schema; layer numbers are 0-based.
 
 ```json
 { "baseRevision": 3, "edits": [
   { "op": "setGrid", "kind": "hex-pointy", "cols": 24, "rows": 24 },
   { "op": "addSlider", "name": "k", "value": 1.5, "min": 0, "max": 2 },
   { "op": "setFormula", "layer": 0, "property": "size", "formula": "0.4 * k" } ] }
+```
+
+Hide a layer, or show it again (setting the state it already has changes nothing); the user can still see and toggle it in the app:
+
+```json
+{ "edits": [ { "op": "setLayerHidden", "layer": 1, "hidden": true } ] }
 ```
 
 An example with an equation: define `n` once, use it in two properties, then rename it. `setEquation` with `newName` rewrites the uses in layer formulas and other equations (exactly like renaming in the app); a `formula` given in the same operation is stored as written.

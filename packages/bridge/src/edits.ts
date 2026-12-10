@@ -11,7 +11,7 @@ import { BRIDGE_LIMITS as L } from "./limits";
  */
 
 export const EDIT_OPS = [
-  "setFormula", "setShape", "setLayerName", "addLayer", "removeLayer", "moveLayer",
+  "setFormula", "setShape", "setLayerName", "setLayerHidden", "addLayer", "removeLayer", "moveLayer",
   "addSlider", "setSlider", "removeSlider", "addEquation", "setEquation", "removeEquation",
   "addPolygon", "setPolygon", "removePolygon", "setGrid", "setSeed", "setBackground",
 ] as const;
@@ -53,6 +53,7 @@ export const setLayerNameSchema = z.strictObject({
   layer: layerIndex,
   name: layerName.describe('Layer name shown in the app and saved in the preset; "" clears it'),
 });
+export const setLayerHiddenSchema = z.strictObject({ op: z.literal("setLayerHidden"), layer: layerIndex, hidden: z.boolean() });
 export const addLayerSchema = z.strictObject({
   op: z.literal("addLayer"),
   shape: name.optional(),
@@ -131,7 +132,7 @@ export const setBackgroundSchema = z
 export const editSchema = z.discriminatedUnion(
   "op",
   [
-    setFormulaSchema, setShapeSchema, setLayerNameSchema, addLayerSchema, removeLayerSchema, moveLayerSchema, addSliderSchema,
+    setFormulaSchema, setShapeSchema, setLayerNameSchema, setLayerHiddenSchema, addLayerSchema, removeLayerSchema, moveLayerSchema, addSliderSchema,
     setSliderSchema, removeSliderSchema, addEquationSchema, setEquationSchema, removeEquationSchema, addPolygonSchema, setPolygonSchema, removePolygonSchema, setGridSchema, setSeedSchema, setBackgroundSchema,
   ],
   { error: (issue) => `unknown or missing "op" (${JSON.stringify(issue.input === undefined ? null : (issue.input as { op?: unknown })?.op ?? null)}); the valid ops are ${EDIT_OPS.join(", ")}` },

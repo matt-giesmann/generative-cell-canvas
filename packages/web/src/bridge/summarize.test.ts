@@ -22,6 +22,11 @@ describe("summarizeEdits", () => {
     ).toBe("4 edits: add slider k, slider k, remove slider j, grid");
   });
 
+  it("names hiding and showing a layer 1-based", () => {
+    expect(summarizeEdits([{ op: "setLayerHidden", layer: 1, hidden: true }])).toBe("1 edit: hid layer 2");
+    expect(summarizeEdits([{ op: "setLayerHidden", layer: 0, hidden: false }])).toBe("1 edit: showed layer 1");
+  });
+
   it("names the polygon operations and a layer set to a polygon", () => {
     const tri: [number, number][] = [[0, 0], [1, 0], [0, 1]];
     expect(summarizeEdits([{ op: "addPolygon", name: "Star", points: tri }])).toBe("1 edit: added polygon Star");

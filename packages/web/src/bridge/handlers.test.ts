@@ -447,6 +447,22 @@ describe("apply_edits", () => {
     expect(st.preset.layers[st.preset.layers.length - 1].name).toBe("Eyes");
   });
 
+  it("applies setLayerHidden: the state and get_state show hidden, a repeat changes nothing", async () => {
+    const h = harness();
+    const r = (await h.handler("apply_edits", { edits: [{ op: "setLayerHidden", layer: 0, hidden: true }] })) as { applied: number; revision: number };
+    expect(r.applied).toBe(1);
+    expect(r.revision).toBe(1);
+    expect(h.state.layers[0].hidden).toBe(true);
+    const st = (await h.handler("get_state", {})) as { preset: { layers: { hidden?: boolean }[] } };
+    expect(st.preset.layers[0].hidden).toBe(true);
+    const again = (await h.handler("apply_edits", { edits: [{ op: "setLayerHidden", layer: 0, hidden: true }] })) as { revision: number; warnings: string[] };
+    expect(again.revision).toBe(1);
+    expect(again.warnings.join(" ")).toMatch(/changed nothing/);
+    const f = await failure(h.handler("apply_edits", { edits: [{ op: "setLayerHidden", layer: 99, hidden: true }] }));
+    expect(f.message).toContain("Operation 1 of 1 (setLayerHidden)");
+    expect(f.message).toContain("layer 99 does not exist");
+  });
+
   it("applies the equation operations, get_state shows them, and an error names the op index", async () => {
     const h = harness();
     const r = (await h.handler("apply_edits", {
