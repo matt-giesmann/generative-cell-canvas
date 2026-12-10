@@ -64,8 +64,8 @@ function traceOutline(ctx: ShapeCtx2D, g: Geometry, stroke: boolean): void {
       const cr = Math.min(stroke ? g.strokeCornerRadius : g.cornerRadius, hw, hh);
       ctx.beginPath();
       if (cr > 0) {
-        // Each arc starts with an implicit line from the previous point, so the four arcs also draw the sides.
-        ctx.moveTo(hw, -hh + cr);
+        // Start where the first arc starts: each arc adds a line from the previous point, so the four arcs also draw the sides and closePath draws the top.
+        ctx.moveTo(hw - cr, -hh);
         ctx.arc(hw - cr, -hh + cr, cr, -Math.PI / 2, 0);
         ctx.arc(hw - cr, hh - cr, cr, 0, Math.PI / 2);
         ctx.arc(-hw + cr, hh - cr, cr, Math.PI / 2, Math.PI);

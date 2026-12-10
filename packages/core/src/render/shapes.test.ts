@@ -286,7 +286,7 @@ describe("renderScene: new shapes", () => {
       [-37.5, 37.5, 12.5, Math.PI / 2, Math.PI],
       [-37.5, -37.5, 12.5, Math.PI, 1.5 * Math.PI],
     ]);
-    expect(ctx.ops.find((o) => o.op === "moveTo")!.args).toEqual([50, -37.5]);
+    expect(ctx.ops.find((o) => o.op === "moveTo")!.args).toEqual([37.5, -50]); // where the first arc starts, else closePath cuts the top side and corner off
   });
 
   it("draws corner 0 as a plain rectangle with sharp corners", () => {
