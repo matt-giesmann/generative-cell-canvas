@@ -3,6 +3,7 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App";
 import { contextOf } from "../test/fakeCanvas";
+import { listProperties } from "@gcc/core";
 import { groupProperties } from "./LayerEditor";
 import { formulaText, placeholderOf, setFormulaText, viewOf } from "../test/editors";
 import { forEachDiagnostic } from "@codemirror/lint";
@@ -65,7 +66,7 @@ describe("layer editor", () => {
   it("has a field for every registry property, with its default as the placeholder", () => {
     render(<App />);
     for (const name of ["fillHue", "fillSat", "fillLight", "fillAlpha", "strokeHue", "strokeSat", "strokeLight", "strokeAlpha", "strokeWidth", "strokeAlign", "size", "rotation", "sides", "visible"]) {
-      expect(screen.getByLabelText(name)).toBeTruthy();
+      expect(screen.getByLabelText(name)).toBeTruthy(); // a polygon layer: the other shapes' properties are covered under "shape properties"
     }
     // The placeholder only shows while a formula is empty.
     setFormulaText(screen.getByLabelText("fillHue"), "");
@@ -150,13 +151,13 @@ describe("layer editor", () => {
     expect(formulaText(screen.getByLabelText("size"))).toBe("0.11");
   });
 
-  it("changes the shape and disables sides for circles", async () => {
+  it("changes the shape and hides sides for circles", async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect(screen.getByLabelText("sides").getAttribute("aria-disabled")).toBeNull();
+    expect(screen.getByLabelText("sides")).toBeTruthy();
     await user.selectOptions(screen.getByLabelText("Shape"), "circle");
     expect(tabs()[0]).toBe("1. Layer 1 (circle)");
-    expect(screen.getByLabelText("sides").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByLabelText("sides")).toBeNull();
   });
 
   it("lists every shape from the registry", () => {
@@ -233,6 +234,104 @@ describe("layer row accessibility", () => {
     const help = document.getElementById(size.getAttribute("aria-describedby")!);
     expect(help?.textContent).toMatch(/[(].+[)]$/);
     expect(size.closest(".grid")?.firstElementChild?.getAttribute("title")).toBe(help?.textContent);
+  });
+});
+
+describe("shape properties", () => {
+  const shapeSelect = () => screen.getByLabelText("Shape");
+  const pick = (shape: string) => fireEvent.change(shapeSelect(), { target: { value: shape } });
+  const has = (name: string) => screen.queryByLabelText(name) !== null;
+  const shapeOnly = ["sides", "aspect", "innerRatio", "corner"];
+  const visibleOf = () => shapeOnly.filter(has);
+
+  it("always shows the common properties and only the selected shape's own", () => {
+    render(<App />);
+    const common = ["fillHue", "fillSat", "fillLight", "fillAlpha", "strokeHue", "strokeSat", "strokeLight", "strokeAlpha", "strokeWidth", "strokeAlign", "size", "rotation", "visible"];
+    const expected: Record<string, string[]> = {
+      polygon: ["sides"],
+      circle: [],
+      oval: ["aspect"],
+      star: ["sides", "innerRatio"],
+      roundrect: ["aspect", "corner"],
+      ring: ["innerRatio"],
+    };
+    for (const [shape, own] of Object.entries(expected)) {
+      pick(shape);
+      for (const n of common) expect(has(n), `${shape} ${n}`).toBe(true);
+      expect(visibleOf(), shape).toEqual(shapeOnly.filter((n) => own.includes(n)));
+    }
+  });
+
+  it("orders the Shape group size, rotation, sides, aspect, innerRatio, corner, visible", () => {
+    render(<App />);
+    expect(groupProperties(listProperties()).find((g) => g.title === "Shape")?.props.map((p) => p.name)).toEqual(["size", "rotation", "sides", "aspect", "innerRatio", "corner", "visible"]);
+  });
+
+  it("keeps formulas of hidden properties and restores them when the shape comes back", () => {
+    render(<App />);
+    setFormulaText(screen.getByLabelText("sides"), "3 + 1");
+    pick("oval");
+    expect(has("sides")).toBe(false);
+    setFormulaText(screen.getByLabelText("aspect"), "2");
+    pick("polygon");
+    expect(has("aspect")).toBe(false);
+    expect(formulaText(screen.getByLabelText("sides"))).toBe("3 + 1");
+    pick("oval");
+    expect(formulaText(screen.getByLabelText("aspect"))).toBe("2");
+  });
+
+  it("draws an oval with its aspect formula", () => {
+    render(<App />);
+    pick("oval");
+    const ctx = contextOf(canvas());
+    const ratio = () => {
+      const [, , rx, ry] = ctx.ellipse.mock.calls[0] as number[];
+      return rx / ry;
+    };
+    setFormulaText(screen.getByLabelText("aspect"), "1");
+    expect(ratio()).toBeCloseTo(1, 5);
+    ctx.ellipse.mockClear();
+    setFormulaText(screen.getByLabelText("aspect"), "2");
+    expect(ratio()).toBeCloseTo(2, 5);
+  });
+
+  it("shows no note while no hidden formula is in error", () => {
+    render(<App />);
+    expect(screen.queryByText(/does not use has an error/)).toBeNull();
+  });
+
+  it("surfaces an error in a formula of a property the shape does not use, and reveals it on request", () => {
+    render(<App />);
+    pick("oval");
+    setFormulaText(screen.getByLabelText("aspect"), "nope");
+    pick("polygon");
+    expect(has("aspect")).toBe(false);
+    expect(screen.getByRole("alert").textContent).toMatch(/layer 1, aspect/);
+    expect(screen.getByText("A formula for a property this shape does not use has an error: aspect")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show unused properties" }));
+    const field = screen.getByLabelText("aspect");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    setFormulaText(field, "1");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/does not use has an error/)).toBeNull();
+  });
+
+  it("lists unused properties that have formulas when asked, and hides them again", () => {
+    render(<App />);
+    pick("circle"); // polygon's sides formula is now unused
+    fireEvent.click(screen.getByRole("button", { name: "Show unused properties" }));
+    expect(formulaText(screen.getByLabelText("sides"))).not.toBe("");
+    expect(has("aspect")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Hide unused properties" }));
+    expect(has("sides")).toBe(false);
+  });
+
+  it("has no unused-properties button when nothing hidden has a formula", () => {
+    render(<App />);
+    setFormulaText(screen.getByLabelText("sides"), "");
+    expect(screen.queryByRole("button", { name: /unused properties/ })).toBeNull();
+    pick("circle");
+    expect(screen.queryByRole("button", { name: /unused properties/ })).toBeNull();
   });
 });
 

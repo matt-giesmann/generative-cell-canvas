@@ -79,6 +79,15 @@ describe("setShape", () => {
     const s = scene();
     expect(ok(s, [{ op: "setShape", layer: 0, shape: "circle" }]).state).toEqual(step(s, { type: "setShape", index: 0, shape: "circle" }));
   });
+  it("accepts the new shapes and their properties", () => {
+    const s = scene();
+    for (const shape of ["oval", "star", "roundrect", "ring"]) {
+      expect(ok(s, [{ op: "setShape", layer: 0, shape }]).state.layers[0].shape).toBe(shape);
+    }
+    for (const property of ["aspect", "innerRatio", "corner"]) {
+      expect(ok(s, [{ op: "setFormula", layer: 0, property, formula: "0.5" }]).state.layers[0].formulas[property]).toBe("0.5");
+    }
+  });
   it("refuses an unknown shape and lists the valid ones", () => {
     expect(fails(scene(), [{ op: "setShape", layer: 0, shape: "heart" }])[0].message).toBe("unknown shape 'heart'; the shapes are: polygon, circle, oval, star, roundrect, ring");
   });

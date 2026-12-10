@@ -23,6 +23,7 @@ export function makeFakeContext() {
     lineTo: vi.fn(),
     closePath: vi.fn(),
     arc: vi.fn(),
+    ellipse: vi.fn(),
     fill: vi.fn(),
     stroke: vi.fn(),
     /** One opaque black pixel, or a transparent one when `canvasBehavior.deadCanvas` is set (a canvas that failed silently). */
