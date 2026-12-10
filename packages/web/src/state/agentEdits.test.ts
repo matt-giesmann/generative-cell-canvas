@@ -89,7 +89,7 @@ describe("setShape", () => {
     }
   });
   it("refuses an unknown shape and lists the valid ones", () => {
-    expect(fails(scene(), [{ op: "setShape", layer: 0, shape: "heart" }])[0].message).toBe("unknown shape 'heart'; the shapes are: polygon, circle, oval, star, roundrect, ring");
+    expect(fails(scene(), [{ op: "setShape", layer: 0, shape: "heart" }])[0].message).toBe("unknown shape 'heart'; the shapes are: polygon, circle, oval, star, roundrect, ring, custom");
   });
   it("refuses a missing layer", () => {
     expect(fails(scene(), [{ op: "setShape", layer: 3, shape: "circle" }])[0].message).toContain("layer 3 does not exist");

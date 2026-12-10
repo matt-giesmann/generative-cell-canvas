@@ -74,7 +74,7 @@ describe("parsePreset", () => {
   it("checks layers: shape in the registry, property names, formula text and length", () => {
     const layers = [{ shape: "heart", formulas: { nope: "1", size: 3 } }];
     expect(errorsOf({ ...GOOD(), layers })).toEqual([
-      "layers[0].shape: unknown shape 'heart' (known: polygon, circle, oval, star, roundrect, ring)",
+      "layers[0].shape: unknown shape 'heart' (known: polygon, circle, oval, star, roundrect, ring, custom)",
       "layers[0].formulas.nope: unknown property 'nope'",
       "layers[0].formulas.size: must be text",
     ]);
@@ -208,6 +208,117 @@ describe("layer names", () => {
     const text = serializePreset(r.preset);
     expect(Object.keys(JSON.parse(text).layers[0])).toEqual(["shape", "name", "formulas"]);
     expect(parsePreset(JSON.parse(text))).toEqual(r);
+  });
+});
+
+describe("polygons", () => {
+  const TRI = [[0, -1], [1, 1], [-1, 1]];
+  const withPolys = (polygons: unknown, layers: unknown[] = [{ shape: "circle" }]) => ({ ...GOOD(), polygons, layers });
+  const custom = (polygon?: string) => ({ shape: "custom", ...(polygon !== undefined ? { polygon } : {}) });
+
+  it("has the limits", () => {
+    expect(PRESET_LIMITS.polygons).toBe(16);
+    expect(PRESET_LIMITS.polygonPoints).toBe(256);
+    expect(PRESET_LIMITS.polygonNameLength).toBe(40);
+    expect(PRESET_LIMITS.polygonCoordinate).toBe(4);
+  });
+
+  it("accepts polygons and a custom layer that names one", () => {
+    const r = parsePreset(withPolys([{ name: "  Tri  ", points: TRI }], [custom("Tri")]));
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.preset.polygons).toEqual([{ name: "Tri", points: TRI }]);
+      expect(r.preset.layers[0]).toEqual({ shape: "custom", polygon: "Tri", formulas: {} });
+    }
+  });
+
+  it("leaves old presets without the key", () => {
+    const r = parsePreset(GOOD());
+    expect(r.ok && "polygons" in r.preset).toBe(false);
+    expect(r.ok && r.preset.layers.every((l) => !("polygon" in l))).toBe(true);
+  });
+
+  it("limits the list, the points and the coordinates", () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, points: TRI }));
+    expect(parsePreset(withPolys(many(16))).ok).toBe(true);
+    expect(errorsOf(withPolys(many(17)))).toEqual(["polygons: must have at most 16 polygons"]);
+    const pts = (n: number) => Array.from({ length: n }, (_, i) => [Math.cos(i), Math.sin(i)]);
+    expect(parsePreset(withPolys([{ name: "A", points: pts(256) }])).ok).toBe(true);
+    expect(errorsOf(withPolys([{ name: "A", points: pts(257) }]))).toEqual(["polygons[0].points: must have at most 256 points"]);
+    expect(errorsOf(withPolys([{ name: "A", points: pts(2) }]))).toEqual(["polygons[0].points: must have at least 3 points"]);
+    expect(parsePreset(withPolys([{ name: "A", points: [[4, -4], [-4, 4], [0, 0]] }])).ok).toBe(true);
+    expect(errorsOf(withPolys([{ name: "A", points: [[4.5, 0], [0, 1], [1, 1]] }]))).toEqual([
+      "polygons[0].points[0][0]: must be between -4 and 4",
+    ]);
+  });
+
+  it("rejects non-finite and malformed points", () => {
+    expect(errorsOf(withPolys([{ name: "A", points: [[0, 0], [1, null], [1, 1]] }]))[0]).toMatch(/^polygons\[0\]\.points\[1\]\[1\]: /);
+    expect(errorsOf(withPolys([{ name: "A", points: [[0, 0], [1, 2, 3], [1, 1]] }]))[0]).toMatch(/^polygons\[0\]\.points\[1\]: /);
+    expect(errorsOf(withPolys([{ name: "A", points: [[0, 0], "x", [1, 1]] }]))[0]).toMatch(/^polygons\[0\]\.points\[1\]: /);
+    expect(errorsOf(withPolys([{ name: "A", points: "no" }]))[0]).toMatch(/^polygons\[0\]\.points: /);
+    expect(errorsOf(withPolys("no"))[0]).toMatch(/^polygons: /);
+    expect(errorsOf(withPolys([{ name: "A", points: TRI, extra: 1 }]))[0]).toMatch(/^polygons\[0\]: /);
+  });
+
+  it("checks the names: trimmed, 1 to 40, unique", () => {
+    expect(errorsOf(withPolys([{ name: "   ", points: TRI }]))).toEqual(["polygons[0].name: must not be empty"]);
+    expect(errorsOf(withPolys([{ name: 3, points: TRI }]))).toEqual(["polygons[0].name: must be text"]);
+    expect(parsePreset(withPolys([{ name: "x".repeat(40), points: TRI }])).ok).toBe(true);
+    expect(errorsOf(withPolys([{ name: "x".repeat(41), points: TRI }]))).toEqual([
+      "polygons[0].name: is too long (the limit is 40 characters)",
+    ]);
+    expect(errorsOf(withPolys([{ name: "A", points: TRI }, { name: " A ", points: TRI }]))).toEqual([
+      "polygons[1].name: duplicate polygon name 'A'",
+    ]);
+    expect(parsePreset(withPolys([{ name: "A", points: TRI }, { name: "a", points: TRI }])).ok).toBe(true);
+  });
+
+  it("accepts the two fill rules, nothing else", () => {
+    for (const fillRule of ["nonzero", "evenodd"]) expect(parsePreset(withPolys([{ name: "A", points: TRI, fillRule }])).ok).toBe(true);
+    expect(errorsOf(withPolys([{ name: "A", points: TRI, fillRule: "zigzag" }]))).toEqual([
+      'polygons[0].fillRule: must be "nonzero" or "evenodd"',
+    ]);
+  });
+
+  it("requires a polygon on a custom layer and checks it exists", () => {
+    expect(errorsOf(withPolys([{ name: "A", points: TRI }], [{ shape: "circle" }, custom()]))).toEqual([
+      "layers[1].polygon: required when the shape is 'custom'",
+    ]);
+    expect(errorsOf(withPolys([{ name: "A", points: TRI }], [{ shape: "circle" }, custom("Foo")]))).toEqual([
+      "layers[1].polygon: unknown polygon 'Foo'",
+    ]);
+    expect(errorsOf({ ...GOOD(), layers: [custom("Foo")] })).toEqual(["layers[0].polygon: unknown polygon 'Foo'"]);
+    expect(errorsOf(withPolys([{ name: "A", points: TRI }], [{ shape: "custom", polygon: "" }]))[0]).toMatch(/^layers\[0\]\.polygon: /);
+    expect(errorsOf(withPolys([{ name: "A", points: TRI }], [{ shape: "custom", polygon: 4 }]))).toEqual(["layers[0].polygon: must be text"]);
+  });
+
+  it("rejects a polygon key on a shape that is not custom", () => {
+    expect(errorsOf(withPolys([{ name: "A", points: TRI }], [{ shape: "circle", polygon: "A" }]))).toEqual([
+      "layers[0].polygon: only applies to the 'custom' shape",
+    ]);
+  });
+
+  it("serializes polygon right after shape, omits empty lists and the default fill rule, and round-trips", () => {
+    const r = parsePreset(withPolys([{ name: "A", points: TRI, fillRule: "nonzero" }, { name: "B", points: TRI, fillRule: "evenodd" }], [custom("A")]));
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    const json = JSON.parse(serializePreset(r.preset));
+    expect(Object.keys(json)).toEqual(["version", "name", "grid", "seed", "background", "layers", "sliders", "polygons"]);
+    expect(Object.keys(json.layers[0])).toEqual(["shape", "polygon", "formulas"]);
+    expect(json.polygons).toEqual([{ name: "A", points: TRI }, { name: "B", points: TRI, fillRule: "evenodd" }]);
+    expect(Object.keys(json.polygons[1])).toEqual(["name", "points", "fillRule"]);
+    const again = parsePreset(json);
+    if (!again.ok) throw new Error("round trip");
+    expect(again.preset.polygons?.map((p) => p.name)).toEqual(["A", "B"]);
+    const empty = parsePreset(withPolys([]));
+    if (!empty.ok) throw new Error("empty list is fine");
+    expect("polygons" in JSON.parse(serializePreset(empty.preset))).toBe(false);
+  });
+
+  it("puts the name after the polygon key when a layer has both", () => {
+    const r = parsePreset(withPolys([{ name: "A", points: TRI }], [{ shape: "custom", polygon: "A", name: "Mine" }]));
+    if (!r.ok) throw new Error("valid");
+    expect(Object.keys(JSON.parse(serializePreset(r.preset)).layers[0])).toEqual(["shape", "polygon", "name", "formulas"]);
   });
 });
 

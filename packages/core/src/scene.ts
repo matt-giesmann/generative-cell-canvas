@@ -12,9 +12,21 @@ export interface Background {
 
 export const DEFAULT_BACKGROUND: Readonly<Background> = Object.freeze({ hue: 0, saturation: 0, lightness: 0.07 });
 
+/** How overlapping areas of a custom polygon are filled. */
+export type FillRule = "nonzero" | "evenodd";
+
+/** A user-drawn polygon: points in about -1..1 around the cell centre (y down); `fillRule` defaults to "nonzero". */
+export interface PolygonSpec {
+  name: string;
+  points: [number, number][];
+  fillRule?: FillRule;
+}
+
 /** One layer: a shape and a formula per property (missing or blank means the property default). */
 export interface LayerSpec {
   shape: string;
+  /** Name of one of the scene's `polygons`; required when `shape` is "custom", ignored otherwise. */
+  polygon?: string;
   formulas?: Record<string, string>;
 }
 
@@ -24,6 +36,8 @@ export interface SceneSpec {
   layers: LayerSpec[];
   /** Named shared formulas every layer's formulas (and each other) can read by name. */
   equations?: EquationSpec[];
+  /** Polygons a layer with shape "custom" can name. */
+  polygons?: PolygonSpec[];
 }
 
 export interface SceneOptions {
@@ -37,6 +51,8 @@ export interface SceneOptions {
 
 export interface EvaluatedLayer {
   shape: string;
+  /** The polygon a "custom" layer draws (resolved from the scene's polygons); absent for other shapes. */
+  polygon?: PolygonSpec;
   records: CellRecord[];
 }
 
@@ -61,6 +77,31 @@ function resolveBackground(bg: unknown): Background {
   return { hue: b.hue as number, saturation: b.saturation as number, lightness: b.lightness as number };
 }
 
+/** Check the scene's polygons list and return it by name. Throws a "scene" PipelineError. */
+function checkPolygons(polygons: unknown): Map<string, PolygonSpec> {
+  const byName = new Map<string, PolygonSpec>();
+  if (polygons === undefined) return byName;
+  if (!Array.isArray(polygons)) throw sceneError("Scene polygons must be a list");
+  for (let i = 0; i < polygons.length; i++) {
+    const p = polygons[i] as PolygonSpec | null;
+    if (p === null || typeof p !== "object" || typeof p.name !== "string") {
+      throw sceneError(`Polygon ${i + 1} must be an object with a name and points`);
+    }
+    if (!Array.isArray(p.points) || p.points.length < 3) throw sceneError(`Polygon '${p.name}' needs at least 3 points`);
+    for (const pt of p.points) {
+      if (!Array.isArray(pt) || pt.length !== 2 || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) {
+        throw sceneError(`Polygon '${p.name}' points must be [x, y] pairs of finite numbers`);
+      }
+    }
+    if (p.fillRule !== undefined && p.fillRule !== "nonzero" && p.fillRule !== "evenodd") {
+      throw sceneError(`Polygon '${p.name}' has an unknown fill rule '${String(p.fillRule)}' (use "nonzero" or "evenodd")`);
+    }
+    if (byName.has(p.name)) throw sceneError(`Duplicate polygon name '${p.name}'`);
+    byName.set(p.name, p);
+  }
+  return byName;
+}
+
 /**
  * Shape-specific properties added after the first release. A layer's records only carry the ones its shape uses, so
  * the records (and the fingerprints of presets that predate them) are unchanged for polygon and circle layers.
@@ -79,7 +120,7 @@ function unusedShapeProperties(shape: string): string[] {
  * and the noise seed are shared.
  *
  * Errors: PipelineError kind "scene" for a malformed scene, an unknown shape or
- * a bad background; kind "slider" or "equation" (bad, duplicate or clashing names); and for a layer's own problems (unknown
+ * a bad background, a bad polygons list or a "custom" layer whose polygon is missing or unknown (with `layerIndex`); kind "slider" or "equation" (bad, duplicate or clashing names); and for a layer's own problems (unknown
  * property, non-text formula) kind "property"/"formulas" with `layerIndex` set.
  * FormulaError carries `layerIndex` and `property`. Everything is validated
  * before any layer is evaluated where possible.
@@ -91,12 +132,17 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
   checkSliders(opts.sliders ?? {});
   checkEquations(scene.equations ?? [], opts.sliders ?? {});
   const background = resolveBackground(scene.background);
+  const polygons = checkPolygons(scene.polygons);
   // Indexed loops, not forEach/map: those skip the holes of a sparse array.
   for (let i = 0; i < scene.layers.length; i++) {
     const layer = scene.layers[i];
     if (layer === null || typeof layer !== "object") throw sceneError(`Layer ${i + 1} must be an object`, i);
     if (typeof layer.shape !== "string" || !getShape(layer.shape)) {
       throw sceneError(`Layer ${i + 1}: unknown shape '${String(layer.shape)}'`, i);
+    }
+    if (layer.shape === "custom") {
+      if (typeof layer.polygon !== "string") throw sceneError(`Layer ${i + 1}: shape 'custom' needs a polygon`, i);
+      if (!polygons.has(layer.polygon)) throw sceneError(`Layer ${i + 1}: unknown polygon '${layer.polygon}'`, i);
     }
   }
 
@@ -113,7 +159,7 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
         onNonFinite: opts.onNonFinite ? (p, c, t) => opts.onNonFinite!(i, p, c, t) : undefined,
         omit: unusedShapeProperties(layer.shape),
       });
-      layers.push({ shape: layer.shape, records });
+      layers.push({ shape: layer.shape, ...(layer.shape === "custom" ? { polygon: polygons.get(layer.polygon as string) } : {}), records });
     } catch (err) {
       // Problems in a slider or an equation belong to no layer.
       if (err instanceof FormulaError) {

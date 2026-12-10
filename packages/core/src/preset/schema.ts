@@ -2,13 +2,13 @@ import { z } from "zod";
 import { checkDimensions, MAX_CELLS } from "../grid/dims";
 import { checkEquationName, checkSliders, PipelineError, PROPERTY_DEFAULTS } from "../pipeline";
 import { getShape, listShapes } from "../registry/shapes";
-import type { Background } from "../scene";
+import type { Background, FillRule } from "../scene";
 
 /** The only preset version this build writes and reads without migrating. */
 export const PRESET_VERSION = 1 as const;
 
 /** Upper bounds that keep a hand-edited or generated file from being absurd. */
-export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, equations: 32, formulaLength: 2000, layerNameLength: 40, cellLayers: 4_000_000 });
+export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, equations: 32, formulaLength: 2000, layerNameLength: 40, polygons: 16, polygonPoints: 256, polygonNameLength: 40, polygonCoordinate: 4, cellLayers: 4_000_000 });
 
 export type PresetGridKind = "square" | "hex-flat" | "hex-pointy";
 const GRID_KINDS = ["square", "hex-flat", "hex-pointy"] as const;
@@ -17,6 +17,8 @@ export interface PresetLayer {
   shape: string;
   /** Optional display name (1 to `PRESET_LIMITS.layerNameLength` characters). Ignored by rendering. */
   name?: string;
+  /** For shape "custom": the name of one of the preset's polygons. Not allowed for other shapes. */
+  polygon?: string;
   /** Property name to formula text. Missing or blank means the property default. */
   formulas: Record<string, string>;
 }
@@ -24,6 +26,14 @@ export interface PresetLayer {
 export interface PresetEquation {
   name: string;
   formula: string;
+}
+
+/** A user-drawn polygon: points in about -1..1 around the cell centre (y down), at most `PRESET_LIMITS.polygonPoints`. */
+export interface PresetPolygon {
+  name: string;
+  points: [number, number][];
+  /** Default "nonzero". */
+  fillRule?: FillRule;
 }
 
 export interface PresetSlider {
@@ -45,6 +55,8 @@ export interface Preset {
   sliders: PresetSlider[];
   /** Optional named shared formulas (at most `PRESET_LIMITS.equations`). Absent in presets written before they existed. */
   equations?: PresetEquation[];
+  /** Optional polygons for `custom` layers (at most `PRESET_LIMITS.polygons`). Absent in presets written before they existed. */
+  polygons?: PresetPolygon[];
 }
 
 export type ParsePresetResult = { ok: true; preset: Preset } | { ok: false; errors: string[] };
@@ -103,6 +115,12 @@ const layerSchema = z.strictObject({
     .min(1, "must not be empty")
     .max(PRESET_LIMITS.layerNameLength, `is too long (the limit is ${PRESET_LIMITS.layerNameLength} characters)`)
     .optional(),
+  polygon: z
+    .string("must be text")
+    .trim()
+    .min(1, "must not be empty")
+    .max(PRESET_LIMITS.polygonNameLength, `is too long (the limit is ${PRESET_LIMITS.polygonNameLength} characters)`)
+    .optional(),
   formulas: formulasSchema,
 });
 
@@ -134,6 +152,24 @@ const equationSchema = z
     }
   });
 
+const coordinate = z
+  .number("must be a number")
+  .min(-PRESET_LIMITS.polygonCoordinate, `must be between -${PRESET_LIMITS.polygonCoordinate} and ${PRESET_LIMITS.polygonCoordinate}`)
+  .max(PRESET_LIMITS.polygonCoordinate, `must be between -${PRESET_LIMITS.polygonCoordinate} and ${PRESET_LIMITS.polygonCoordinate}`);
+
+const polygonSchema = z.strictObject({
+  name: z
+    .string("must be text")
+    .trim()
+    .min(1, "must not be empty")
+    .max(PRESET_LIMITS.polygonNameLength, `is too long (the limit is ${PRESET_LIMITS.polygonNameLength} characters)`),
+  points: z
+    .array(z.tuple([coordinate, coordinate], "must be a point [x, y]"), "must be a list of [x, y] points")
+    .min(3, "must have at least 3 points")
+    .max(PRESET_LIMITS.polygonPoints, `must have at most ${PRESET_LIMITS.polygonPoints} points`),
+  fillRule: z.enum(["nonzero", "evenodd"], 'must be "nonzero" or "evenodd"').optional(),
+});
+
 const presetSchema = z
   .strictObject({
     version: z.literal(PRESET_VERSION),
@@ -151,6 +187,10 @@ const presetSchema = z
     equations: z
       .array(equationSchema, "must be a list")
       .max(PRESET_LIMITS.equations, `must have at most ${PRESET_LIMITS.equations} equations`)
+      .optional(),
+    polygons: z
+      .array(polygonSchema, "must be a list")
+      .max(PRESET_LIMITS.polygons, `must have at most ${PRESET_LIMITS.polygons} polygons`)
       .optional(),
   })
   .superRefine((p, ctx) => {
@@ -172,6 +212,19 @@ const presetSchema = z
       if (equationNames.has(eq.name)) ctx.addIssue({ code: "custom", path: ["equations", i, "name"], message: `duplicate equation name '${eq.name}'` });
       else if (seen.has(eq.name)) ctx.addIssue({ code: "custom", path: ["equations", i, "name"], message: `equation name '${eq.name}' is already used by a slider` });
       equationNames.add(eq.name);
+    });
+    const polygonNames = new Set<string>();
+    (p.polygons ?? []).forEach((poly, i) => {
+      if (polygonNames.has(poly.name)) ctx.addIssue({ code: "custom", path: ["polygons", i, "name"], message: `duplicate polygon name '${poly.name}'` });
+      polygonNames.add(poly.name);
+    });
+    p.layers.forEach((l, i) => {
+      if (l.shape === "custom") {
+        if (l.polygon === undefined) ctx.addIssue({ code: "custom", path: ["layers", i, "polygon"], message: "required when the shape is 'custom'" });
+        else if (!polygonNames.has(l.polygon)) ctx.addIssue({ code: "custom", path: ["layers", i, "polygon"], message: `unknown polygon '${l.polygon}'` });
+      } else if (l.polygon !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["layers", i, "polygon"], message: "only applies to the 'custom' shape" });
+      }
     });
   });
 
@@ -258,10 +311,19 @@ export function serializePreset(preset: Preset): string {
       saturation: preset.background.saturation,
       lightness: preset.background.lightness,
     },
-    layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...l.formulas } })),
+    layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...l.formulas } })),
     sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
     ...(preset.equations && preset.equations.length > 0
       ? { equations: preset.equations.map((e) => ({ name: e.name, formula: e.formula })) }
+      : {}),
+    ...(preset.polygons && preset.polygons.length > 0
+      ? {
+          polygons: preset.polygons.map((poly) => ({
+            name: poly.name,
+            points: poly.points.map(([x, y]) => [x, y]),
+            ...(poly.fillRule === "evenodd" ? { fillRule: poly.fillRule } : {}),
+          })),
+        }
       : {}),
   };
   return `${JSON.stringify(ordered, null, 2)}\n`;

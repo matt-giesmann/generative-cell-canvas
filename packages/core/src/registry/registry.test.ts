@@ -60,7 +60,7 @@ describe("property registry", () => {
 
 describe("shape registry", () => {
   it("lists the shapes", () => {
-    expect(listShapes().map((s) => s.name)).toEqual(["polygon", "circle", "oval", "star", "roundrect", "ring"]);
+    expect(listShapes().map((s) => s.name)).toEqual(["polygon", "circle", "oval", "star", "roundrect", "ring", "custom"]);
   });
 
   it("declares each shape's own properties, all registered", () => {
@@ -71,6 +71,7 @@ describe("shape registry", () => {
       star: ["sides", "innerRatio"],
       roundrect: ["aspect", "corner"],
       ring: ["innerRatio"],
+      custom: [],
     });
     for (const s of SHAPES) for (const name of s.properties) expect(getProperty(name)).toBeDefined();
     for (const s of SHAPES) expect(s.usesSides).toBe(s.properties.includes("sides"));

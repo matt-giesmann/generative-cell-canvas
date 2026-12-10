@@ -77,6 +77,45 @@ describe("evaluateScene", () => {
     expect(() => run({ layers: [{ shape: "constructor" }] })).toThrow(/unknown shape/i);
   });
 
+  it("custom layers: resolves the named polygon onto the evaluated layer, others carry none", () => {
+    const polygons = [{ name: "A", points: [[0, -1], [1, 1], [-1, 1]] as [number, number][] }, { name: "B", points: [[0, 0], [1, 0], [1, 1]] as [number, number][], fillRule: "evenodd" as const }];
+    const out = run({ polygons, layers: [{ shape: "custom", polygon: "B" }, { shape: "circle" }, { shape: "custom", polygon: "A" }] });
+    expect(out.layers[0].polygon).toEqual(polygons[1]);
+    expect("polygon" in out.layers[1]).toBe(false);
+    expect(out.layers[2].polygon?.name).toBe("A");
+    expect(["aspect", "innerRatio", "corner"].filter((k) => k in out.layers[0].records[0].values)).toEqual([]);
+  });
+
+  it("custom layers: an unknown or missing polygon is a scene error with the layer index", () => {
+    const polygons = [{ name: "A", points: [[0, -1], [1, 1], [-1, 1]] as [number, number][] }];
+    const cases: [unknown, string][] = [
+      [{ polygons, layers: [{ shape: "circle" }, { shape: "custom", polygon: "Foo" }] }, "Layer 2: unknown polygon 'Foo'"],
+      [{ layers: [{ shape: "custom", polygon: "A" }] }, "Layer 1: unknown polygon 'A'"],
+      [{ polygons, layers: [{ shape: "custom" }] }, "Layer 1: shape 'custom' needs a polygon"],
+    ];
+    for (const [spec, message] of cases) {
+      try {
+        run(spec);
+        throw new Error("expected throw");
+      } catch (err) {
+        expect(err).toBeInstanceOf(PipelineError);
+        expect((err as PipelineError).kind).toBe("scene");
+        expect((err as PipelineError).message).toBe(message);
+        expect((err as PipelineError).layerIndex).toBe((spec as SceneSpec).layers.length - 1);
+      }
+    }
+  });
+
+  it("rejects malformed polygons lists as a scene error", () => {
+    const bad = (polygons: unknown) => () => run({ polygons, layers: [] } as unknown as SceneSpec);
+    expect(bad("x")).toThrow(/polygons must be a list/i);
+    expect(bad([null])).toThrow(/polygon 1/i);
+    expect(bad([{ name: "A", points: [[0, 0], [1, 1]] }])).toThrow(/polygon 'A'.*at least 3/i);
+    expect(bad([{ name: "A", points: [[0, 0], [1, NaN], [1, 1]] }])).toThrow(/polygon 'A'.*finite/i);
+    expect(bad([{ name: "A", points: [[0, 0], [1, 0], [1, 1]] }, { name: "A", points: [[0, 0], [1, 0], [1, 1]] }])).toThrow(/duplicate polygon name 'A'/i);
+    expect(bad([{ name: "A", points: [[0, 0], [1, 0], [1, 1]], fillRule: "x" }])).toThrow(/fill rule/i);
+  });
+
   it("leaves the properties of other shapes out of a layer's records, but keeps the ones its shape uses", () => {
     const out = run({
       layers: [{ shape: "polygon" }, { shape: "circle" }, { shape: "oval" }, { shape: "star" }, { shape: "roundrect" }, { shape: "ring" }],

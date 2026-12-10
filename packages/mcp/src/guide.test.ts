@@ -20,7 +20,7 @@ describe("buildFormulaGuide", () => {
   it("names every shape and property, and says each shape uses only some properties", () => {
     for (const s of describeShapes()) expect(guide, s.name).toContain(s.name);
     for (const p of describeProperties()) expect(guide, p.name).toContain(p.name);
-    expect(guide).toMatch(/Shapes: polygon, circle, oval, star, roundrect, ring\./);
+    expect(guide).toMatch(/Shapes: polygon, circle, oval, star, roundrect, ring, custom\./);
     expect(guide).toMatch(/each shape uses only some/);
   });
 

@@ -43,7 +43,7 @@ describe("formula reference", () => {
     expect(byName("circle")?.properties).toEqual([]);
     expect(byName("star")).toMatchObject({ usesSides: true, properties: ["sides", "innerRatio"] });
     expect(byName("roundrect")?.properties).toEqual(["aspect", "corner"]);
-    expect(describeShapes().map((s) => s.name)).toEqual(["polygon", "circle", "oval", "star", "roundrect", "ring"]);
+    expect(describeShapes().map((s) => s.name)).toEqual(["polygon", "circle", "oval", "star", "roundrect", "ring", "custom"]);
   });
 
   it("formulaReference bundles all five lists", () => {

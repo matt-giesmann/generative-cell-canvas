@@ -39,6 +39,13 @@ export const SHAPES: readonly Readonly<ShapeDef>[] = Object.freeze([
       "`strokeAlign` strokes both circles: the outer one moves by the offset and the hole's by the opposite (exact); an inward stroke cannot be wider than the ring.",
     ["innerRatio"],
   ),
+  shape(
+    "custom",
+    "A polygon you drew: the layer's `polygon` key names one of the scene's polygons (fixed points, y down, authored in -1..1 around the cell centre). " +
+      "It is scaled so its farthest point from the centre lies on the circumscribed radius (size / 2) and turned by `rotation`; the polygon's fill rule (nonzero or evenodd) decides which overlaps are filled. " +
+      "`strokeAlign` offsets every edge along its normal and joins neighbours with a miter, like the star: exact on simple outlines, but a concave polygon or a large offset can make the offset outline cross itself.",
+    [],
+  ),
 ]);
 
 export function listShapes(): readonly Readonly<ShapeDef>[] {
