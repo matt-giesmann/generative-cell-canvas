@@ -160,6 +160,13 @@ describe("layer editor", () => {
     expect(screen.queryByLabelText("sides")).toBeNull();
   });
 
+  it("the Shape select can shrink below its longest option (a 40-character polygon name must not widen a narrow pane)", () => {
+    render(<App />);
+    const cls = (screen.getByLabelText("Shape") as HTMLSelectElement).className.split(" ");
+    expect(cls).toContain("min-w-0");
+    expect(cls).toContain("max-w-full");
+  });
+
   it("lists every built-in shape from the registry; custom is offered as Custom: <name> options instead", () => {
     render(<App />);
     const options = Array.from((screen.getByLabelText("Shape") as HTMLSelectElement).options).map((o) => o.value);

@@ -100,7 +100,7 @@ export function LayerEditor({ state, dispatch, error }: Props) {
         <label htmlFor={shapeId}>Shape</label>
         <select
           id={shapeId}
-          className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1"
+          className="min-w-0 max-w-full rounded border border-neutral-700 bg-neutral-900 px-2 py-1"
           value={shapeValue}
           aria-describedby={noPolygons ? `${shapeId}-hint` : undefined}
           onChange={(e) => {
