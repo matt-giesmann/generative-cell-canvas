@@ -86,6 +86,15 @@ describe("PolygonCanvas", () => {
     expect(seen.at(-1)).toEqual([[0, -1], [1, 0], [1, 1]]);
   });
 
+  it("removes a point on a double-click that reaches the svg (the pointer capture retargets it)", () => {
+    const { svg, seen } = setup([[0, -1], [1, 0], [1, 1], [-1, 1]]);
+    fireEvent.doubleClick(svg, px(1, 0));
+    expect(seen.at(-1)).toEqual([[0, -1], [1, 1], [-1, 1]]);
+    seen.length = 0;
+    fireEvent.doubleClick(svg, px(-0.5, -0.5)); // empty space: nothing
+    expect(seen).toHaveLength(0);
+  });
+
   it("moves focus to a neighbouring point after a removal", () => {
     const { handle } = setup([[0, -1], [1, 0], [1, 1], [-1, 1]]);
     handle(4).focus();

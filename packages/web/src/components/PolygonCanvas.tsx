@@ -5,6 +5,7 @@ import { clientToPoint, nearestEdgeInsert, snap, VIEW_EXTENT, type Pt } from "..
 const MIN_POINTS = 3;
 const NUDGE = 0.02;
 const NUDGE_BIG = 0.1;
+const HIT_RADIUS = 0.14;
 
 const fmt = (v: number) => String(Math.round(v * 1000) / 1000);
 const clamp = (v: number, lim: number) => Math.max(-lim, Math.min(lim, v));
@@ -91,6 +92,20 @@ export function PolygonCanvas({ name, points, fillRule, onChange }: Props) {
     drag.current = null;
     void e;
   };
+  // A pressed pointer is captured by the svg, so the browser reports the click on the svg and not on the handle;
+  // find the point under the pointer by position when the target is not a handle.
+  const onDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    let i = pointIndexOf(e.target);
+    if (i === null && svgRef.current) {
+      const p = clientToPoint(e.clientX, e.clientY, svgRef.current.getBoundingClientRect());
+      let best = HIT_RADIUS;
+      latest.current.forEach((q, k) => {
+        const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (d <= best) { best = d; i = k; }
+      });
+    }
+    if (i !== null) remove(i);
+  };
   const onKeyDown = (e: React.KeyboardEvent<SVGElement>, i: number) => {
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove(i); return; }
     const step = e.shiftKey ? NUDGE_BIG : NUDGE;
@@ -117,7 +132,7 @@ export function PolygonCanvas({ name, points, fillRule, onChange }: Props) {
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        onDoubleClick={(e) => { const i = pointIndexOf(e.target); if (i !== null) remove(i); }}
+        onDoubleClick={onDoubleClick}
       >
         <g aria-hidden="true" pointerEvents="none">
           {LINES.map((v) => {
@@ -136,7 +151,7 @@ export function PolygonCanvas({ name, points, fillRule, onChange }: Props) {
         </g>
         {points.map(([x, y], i) => (
           <g key={i}>
-            <circle cx={x} cy={y} r={0.14} fill="transparent" data-point={i} className="cursor-grab" />
+            <circle cx={x} cy={y} r={HIT_RADIUS} fill="transparent" data-point={i} className="cursor-grab" />
             <circle
               cx={x} cy={y} r={0.07}
               data-point={i}
