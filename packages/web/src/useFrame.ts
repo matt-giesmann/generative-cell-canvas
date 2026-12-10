@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SIZE, parseDim, type FrameInput } from "./evaluate";
 import { computeCanvasResult, type CanvasResult } from "./canvasJob";
+import { chooseEngine, createWorkerEngine, type WorkerEngine, type WorkerLike } from "./workerEngine";
 import { spotlightIndexes, type EditorState } from "./state/editorState";
 
 /** Trailing wait before a large grid is recomputed after an edit. */
@@ -83,22 +84,19 @@ function cellCount({ input }: ViewInput): number {
   return cols && rows ? cols.value * rows.value : 0;
 }
 
+/** What the hooks that evaluate return. */
+interface FrameState { result: CanvasResult; pending: boolean }
+
 /**
- * Evaluate the editor state for the CANVAS: the picture is drawn through the spotlight (`CanvasResult.viewLayers`), unlike
- * the input from `useFrameInput`, which exports and the agent use and which never carries it.
- * With `delayMs` 0 (the default) every change is computed during render, as before.
- * With a delay, edits to a grid above IMMEDIATE_CELLS wait until `delayMs` after the last change; meanwhile
- * `result` stays the result for the last computed input (the previous frame, or the previous error) and
- * `pending` is true. While edits keep arriving, a result is still computed at least every `maxWaitMs`.
- * `targetWidth` is the picture width to compute at; a change recomputes at once (the caller debounces it).
+ * The sync engine: everything is computed on this thread. With `active` false (the worker engine is in charge) it
+ * computes nothing, but keeps `shown` current so that taking over (after a worker failure) starts from the current input.
+ * With `delayMs` 0 every change is computed during render; with a delay, edits to a grid above IMMEDIATE_CELLS wait
+ * until `delayMs` after the last change (at least every `maxWaitMs` while edits keep arriving), and meanwhile `result`
+ * stays the result for the last computed input and `pending` is true.
  */
-export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_WAIT_MS, targetWidth: number = SIZE): { result: CanvasResult; pending: boolean } {
-  const image = useImageInput(useFrameInput(state));
-  const visible = useSpotlightFilter(state);
-  // The spotlight is part of what is shown, so it goes through the same debounce as the rest.
-  const input = useMemo<ViewInput>(() => ({ input: image, visible }), [image, visible]);
+function useSyncFrame(input: ViewInput, targetWidth: number, delayMs: number, maxWaitMs: number, active: boolean): { result: CanvasResult | null; pending: boolean } {
   const cells = useMemo(() => cellCount(input), [input]);
-  const immediate = delayMs <= 0 || cells <= IMMEDIATE_CELLS;
+  const immediate = delayMs <= 0 || cells <= IMMEDIATE_CELLS || !active;
 
   // `shown` is the last input that was computed. Immediate inputs are copied during render (React's
   // documented adjust-state-during-render pattern), so a later wait never falls back to an older input.
@@ -124,8 +122,76 @@ export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_W
     return () => clearTimeout(id);
   }, [input, immediate, shown, delayMs, maxWaitMs]);
 
-  const result = useMemo(() => computeCanvasResult(effective.input, targetWidth, effective.visible), [effective, targetWidth]);
+  const result = useMemo(() => (active ? computeCanvasResult(effective.input, targetWidth, effective.visible) : null), [active, effective, targetWidth]);
   return { result, pending: effective !== input };
+}
+
+/**
+ * The worker engine: every change is sent to the worker at once (no debounce); the newest request wins. The first
+ * picture is computed here, so there is a result from the first render. `result` stays the last answer, and
+ * `pending` is true until the answer for the current input arrives. A failing worker is reported through `onFailure`.
+ */
+function useWorkerFrame(input: ViewInput, targetWidth: number, factory: { makeWorker: () => WorkerLike } | null, onFailure: () => void): { result: CanvasResult | null; pending: boolean } {
+  const active = factory !== null;
+  /** One identity per (input, width): what an answer is matched against. */
+  const job = useMemo(() => ({ input, targetWidth }), [input, targetWidth]);
+  const [settled, setSettled] = useState<{ job: object; result: CanvasResult } | null>(() =>
+    active ? { job, result: computeCanvasResult(input.input, targetWidth, input.visible) } : null
+  );
+  const engine = useRef<WorkerEngine<object> | null>(null);
+  const failure = useRef(onFailure);
+  failure.current = onFailure;
+
+  useEffect(() => {
+    if (!factory) return;
+    const created = createWorkerEngine<object>({
+      makeWorker: factory.makeWorker,
+      onResult: (token, result) => setSettled({ job: token, result }),
+      onFailure: () => failure.current(),
+    });
+    engine.current = created;
+    return () => {
+      created.dispose();
+      engine.current = null;
+    };
+  }, [factory]);
+
+  useEffect(() => {
+    if (!active || settled?.job === job) return;
+    engine.current?.submit({ input: job.input.input, targetWidth: job.targetWidth, visible: job.input.visible }, job);
+    // `settled` is deliberately not a dependency: an answer must not resubmit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job, active]);
+
+  return { result: settled?.result ?? null, pending: active && settled?.job !== job };
+}
+
+/**
+ * Evaluate the editor state for the CANVAS: the picture is drawn through the spotlight (`CanvasResult.viewLayers`),
+ * unlike the input from `useFrameInput`, which exports and the agent use and which never carries it.
+ * `targetWidth` is the picture width to compute at; a change recomputes at once (the caller debounces it).
+ * `engine` chooses where it is computed: by default a Web Worker when the browser has one (see `chooseEngine`) and
+ * this thread otherwise; null forces this thread. The two engines are described at `useSyncFrame` and `useWorkerFrame`.
+ * If the worker fails, evaluation continues on this thread for the rest of the session.
+ */
+export function useFrameState(
+  state: EditorState,
+  delayMs = 0,
+  maxWaitMs = MAX_WAIT_MS,
+  targetWidth: number = SIZE,
+  engine?: { makeWorker: () => WorkerLike } | null
+): FrameState {
+  const image = useImageInput(useFrameInput(state));
+  const visible = useSpotlightFilter(state);
+  // The spotlight is part of what is shown, so it goes through the same debounce as the rest.
+  const input = useMemo<ViewInput>(() => ({ input: image, visible }), [image, visible]);
+
+  const [chosen] = useState(() => (engine === undefined ? chooseEngine() : engine));
+  const [failed, setFailed] = useState(false);
+  const factory = failed ? null : chosen;
+  const sync = useSyncFrame(input, targetWidth, delayMs, maxWaitMs, factory === null);
+  const worker = useWorkerFrame(input, targetWidth, factory, () => setFailed(true));
+  return (factory ? worker : sync) as FrameState;
 }
 
 /** The synchronous path: every change is computed during render. */
