@@ -93,7 +93,7 @@ describe("resolveGeometry: polygon", () => {
   });
 
   it("rejects an unknown shape", () => {
-    expect(() => resolveGeometry("star", vals(), cell, 100, 100)).toThrow(/unknown shape/i);
+    expect(() => resolveGeometry("heart", vals(), cell, 100, 100)).toThrow(/unknown shape/i);
   });
 });
 
