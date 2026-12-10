@@ -25,6 +25,16 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 - [ ] **Undo of a deleted saved preset no longer clears after a JSON import** (Export JSON moved out of
   PresetsPanel into the Export tab, so the import no longer tells PresetsPanel to drop its undo).
 
+## Small follow-ups (from the canvas web worker)
+
+- [ ] **The first picture is still computed on the main thread.** A big autosaved scene freezes the page once at load
+  (about 330 ms moderate, about 950 ms heavy at 100 x 100). Start without a picture (or a placeholder) and let the
+  worker compute it; the App and tests currently assume a result from the first render.
+- [ ] **The worker chunk is 804 kB** (it bundles the core evaluator and renderer). Check whether it can be trimmed or
+  split.
+- [ ] **Export and agent screenshots still compute on the main thread** (a short freeze on huge grids). An async path
+  through the worker would remove it; cancelling a running evaluation is also not done.
+
 ## After MVP 1
 
 - [ ] **Slider rename: rewrite uses.** `renameVariable` exists in core; use it for sliders too, and check a slider rename

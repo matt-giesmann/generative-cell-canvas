@@ -129,6 +129,9 @@ status bar under the picture shows formula errors on every tab.
 - **Preview** sets how the picture is drawn: **Fit** (default) stretches the 600 px render to the pane, **Sharp**
   redraws at the pane's width (times the screen's pixel ratio) a moment after you stop resizing, **Fixed** keeps it
   600 px wide. The choice is remembered in your browser.
+- **Rendering runs in a web worker** where the browser supports it (a `Worker` and a 2D `OffscreenCanvas`), so a large
+  grid with a costly formula no longer freezes the page while it recomputes. Elsewhere, or if the worker fails, the
+  picture is computed on the main thread as before. Export PNG/SVG always compute on the main thread.
 - The **agent badge** appears here while an agent is connected.
 
 **Agent flag.** The agent link (panel, badge, and the `#bridge=...` link handling) is on in `pnpm dev` and off in
