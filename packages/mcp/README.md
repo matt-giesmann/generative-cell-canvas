@@ -58,7 +58,7 @@ Flow: call `live_connect_link`, show the link to the user; they open it (or past
 
 ### live_apply_edits
 
-Fifteen operations, each an object with an `op` field: `setGrid` (kind, cols, rows; each 1 to 100), `setSeed` (32-bit whole number), `setBackground` (hue, saturation, lightness; any subset), `addLayer` (shape, formulas, optional `at`, optional `name`), `removeLayer`, `moveLayer` (`layer`, `to`), `setShape`, `setLayerName` (`layer`, `name`; at most 40 characters, `""` clears it), `setFormula` (`layer`, `property`, `formula`), `addSlider` (name, value, min, max, step), `setSlider` (value, newName, range; any subset), `removeSlider`, `addEquation` (`name`, `formula`), `setEquation` (`name`, then `newName` and/or `formula`) and `removeEquation`. Equations are named formulas shared by all layers (see below) and are addressed by name like sliders. The exact fields and bounds are in the tool's input schema; layer numbers are 0-based.
+Eighteen operations, each an object with an `op` field: `setGrid` (kind, cols, rows; each 1 to 100), `setSeed` (32-bit whole number), `setBackground` (hue, saturation, lightness; any subset), `addLayer` (shape, formulas, optional `at`, optional `name`), `removeLayer`, `moveLayer` (`layer`, `to`), `setShape` (`layer`, `shape`; for `custom` also `polygon`, the name of one of the scene's polygons), `setLayerName` (`layer`, `name`; at most 40 characters, `""` clears it), `setFormula` (`layer`, `property`, `formula`), `addSlider` (name, value, min, max, step), `setSlider` (value, newName, range; any subset), `removeSlider`, `addEquation` (`name`, `formula`), `setEquation` (`name`, then `newName` and/or `formula`), `removeEquation`, `addPolygon` (`name`, `points`, optional `fillRule`), `setPolygon` (`name`, then `newName`, `points` and/or `fillRule`) and `removePolygon`. Equations are named formulas shared by all layers and polygons are named point lists that layers with the shape `custom` draw (both below); both are addressed by name like sliders. The exact fields and bounds are in the tool's input schema; layer numbers are 0-based.
 
 ```json
 { "baseRevision": 3, "edits": [
@@ -79,10 +79,19 @@ An example with an equation: define `n` once, use it in two properties, then ren
 
 Equation names follow the slider rules and must differ from every slider and equation (at most 32 equations, 2,000 characters per formula); a bad name, a duplicate or the limit is refused with the operation's number. Removing an equation that is still used is allowed: the formulas that use it then report an unknown variable (applied, not refused, like any formula error).
 
+A polygon is a list of 3 to 256 `[x, y]` points around the cell centre (y points down; about -1 to 1 fills the cell, each coordinate must be within +-4), with an optional `fillRule` (`nonzero`, the default, or `evenodd`, which leaves holes in self-intersecting shapes). At most 16 polygons; names are trimmed, 1 to 40 characters and unique. A layer draws one with `setShape` and `shape: "custom"` plus `polygon: "<name>"` (required for `custom`, refused for any other shape; `addLayer` cannot create a custom layer, add it and then `setShape`). `setPolygon` with `newName` rewrites the layers that use the polygon (exactly like renaming in the app). `removePolygon` is refused while a layer still draws the polygon, so change those layers' shape first in the same batch. An unknown polygon name is refused and the message lists the polygons, or says the scene has none.
+
+```json
+{ "edits": [
+  { "op": "addPolygon", "name": "Arrow", "points": [[0, -1], [0.8, 0.2], [0.3, 0.2], [0.3, 1], [-0.3, 1], [-0.3, 0.2], [-0.8, 0.2]] },
+  { "op": "setShape", "layer": 0, "shape": "custom", "polygon": "Arrow" },
+  { "op": "setPolygon", "name": "Arrow", "newName": "Up arrow", "fillRule": "evenodd" } ] }
+```
+
 Rules:
 
 - **Atomic.** The whole batch is checked on a copy; if any operation fails, nothing is applied and the reply says which one: "Nothing was applied. Operation 3 of 3 (removeLayer): layer 7 does not exist; the scene has 3 layers (0 to 2)". A final check makes sure the resulting scene is a valid preset.
-- **Stricter than the UI.** The UI clamps out-of-range numbers; the agent is refused instead (a grid side of 101, a seed over 2,147,483,647, a slider value outside its range, a duplicate slider or equation name, a formula over 2,000 characters, more than 32 layers, an unknown shape or property). Only an OMITTED slider value is moved into a new range, with a warning in the reply.
+- **Stricter than the UI.** The UI clamps out-of-range numbers; the agent is refused instead (a grid side of 101, a seed over 2,147,483,647, a slider value outside its range, a duplicate slider, equation or polygon name, a polygon with fewer than 3 points or a coordinate outside +-4, a formula over 2,000 characters, more than 32 layers, an unknown shape or property). Only an OMITTED slider value is moved into a new range, with a warning in the reply.
 - **A formula error is applied, not refused.** The edits are kept, the reply is not an `isError`, and it carries a loud paragraph ("The scene now has a formula error: layer index 2 (layer 3 in the app), property size: ... The canvas still shows the last good picture; fix the formula with another edit."). `live_screenshot` then refuses until it is fixed. Formula text is never echoed back.
 - **Rate limit.** At most 10 changes per second across `live_apply_edits` and `live_set_preset`; the 11th within a second gets `rate_limited` with how long to wait. Every attempt that gets past the pause check counts, so a burst of 15 single edits applies 10 and refuses 5; send one batch instead.
 - **`baseRevision`.** The revision rises with every change, including the user's typing. With `baseRevision` the batch is refused ("Not applied: ... it is revision 4 now") if the scene moved on; without it the batch applies to whatever is there. Read it from `live_get_state` or from the last reply.

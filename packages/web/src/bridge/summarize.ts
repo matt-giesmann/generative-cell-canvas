@@ -10,7 +10,7 @@ function target(e: Edit): string {
     case "setFormula":
       return `layer ${e.layer + 1} ${short(e.property)}`;
     case "setShape":
-      return `layer ${e.layer + 1} shape`;
+      return e.shape === "custom" && e.polygon !== undefined ? `set layer ${e.layer + 1} to polygon ${short(e.polygon)}` : `layer ${e.layer + 1} shape`;
     case "setLayerName":
       return e.name.trim() === "" ? `cleared the name of layer ${e.layer + 1}` : `renamed layer ${e.layer + 1} to ${short(e.name.trim())}`;
     case "addLayer":
@@ -33,6 +33,14 @@ function target(e: Edit): string {
         : `changed equation ${short(e.name)}`;
     case "removeEquation":
       return `removed equation ${short(e.name)}`;
+    case "addPolygon":
+      return `added polygon ${short(e.name)}`;
+    case "setPolygon":
+      return e.newName !== undefined && e.newName.trim() !== e.name && e.points === undefined && e.fillRule === undefined
+        ? `renamed polygon ${short(e.name)} to ${short(e.newName.trim())}`
+        : `edited polygon ${short(e.name)}`;
+    case "removePolygon":
+      return `removed polygon ${short(e.name)}`;
     case "setGrid":
       return "grid";
     case "setSeed":

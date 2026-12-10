@@ -405,6 +405,158 @@ describe("equations", () => {
   });
 });
 
+const TRI: [number, number][] = [[0, -1], [0.9, 0.7], [-0.9, 0.7]];
+const SQ: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+
+/** scene() plus polygons Star (TRI) and Box (SQ, evenodd); layer 0 draws Star. */
+function withPoly(): EditorState {
+  const r = ok(scene(), [
+    { op: "addPolygon", name: "Star", points: TRI },
+    { op: "addPolygon", name: "Box", points: SQ, fillRule: "evenodd" },
+    { op: "setShape", layer: 0, shape: "custom", polygon: "Star" },
+  ]);
+  return r.state;
+}
+
+describe("polygon operations", () => {
+  it("addPolygon adds a polygon with the trimmed name, the points and the default fill rule; the scene stays a valid preset", () => {
+    const r = ok(scene(), [{ op: "addPolygon", name: "  Star ", points: TRI }]);
+    expect(r.state.polygons).toEqual([{ id: scene().nextId, name: "Star", points: TRI, fillRule: "nonzero" }]);
+    expect(ok(scene(), [{ op: "addPolygon", name: "B", points: SQ, fillRule: "evenodd" }]).state.polygons[0].fillRule).toBe("evenodd");
+    expect(toPreset(r.state).ok).toBe(true);
+    expect(r.warnings).toEqual([]);
+  });
+  it("addPolygon copies the points (the input is not shared)", () => {
+    const points: [number, number][] = [[0, 0], [1, 0], [0, 1]];
+    const r = ok(scene(), [{ op: "addPolygon", name: "P", points }]);
+    points[0][0] = 3;
+    expect(r.state.polygons[0].points[0]).toEqual([0, 0]);
+  });
+  it("addPolygon refuses a duplicate, an empty or too long name, each with the op index", () => {
+    const s = withPoly();
+    expect(fails(s, [{ op: "setSeed", seed: 1 }, { op: "addPolygon", name: "Star", points: TRI }])).toEqual([{ index: 1, message: "Another polygon is already named 'Star'" }]);
+    expect(fails(s, [{ op: "addPolygon", name: " Star ", points: TRI }])[0].message).toBe("Another polygon is already named 'Star'");
+    expect(fails(scene(), [{ op: "addPolygon", name: "   ", points: TRI }])[0].message).toBe("The name cannot be empty");
+    expect(fails(scene(), [{ op: "addPolygon", name: "x".repeat(PRESET_LIMITS.polygonNameLength + 1), points: TRI }])[0].message).toBe(
+      `The name is too long (the limit is ${PRESET_LIMITS.polygonNameLength} characters)`,
+    );
+  });
+  it("addPolygon refuses a 17th polygon", () => {
+    let full = scene();
+    for (let i = 0; i < PRESET_LIMITS.polygons; i++) full = ok(full, [{ op: "addPolygon", name: `P${i}`, points: TRI }]).state;
+    expect(full.polygons).toHaveLength(PRESET_LIMITS.polygons);
+    expect(fails(full, [{ op: "addPolygon", name: "more", points: TRI }])[0].message).toBe(
+      `the scene already has the most polygons allowed (at most ${PRESET_LIMITS.polygons} polygons)`,
+    );
+  });
+  it("addPolygon and setPolygon refuse bad points with the point number (the schema checks the shape, this checks the range and count)", () => {
+    const bad = (points: [number, number][]) => fails(scene(), [{ op: "addPolygon", name: "P", points }])[0].message;
+    expect(bad([[0, 0], [5, 0], [0, 1]])).toBe(`point 2 is outside the allowed range: [5, 0] (each coordinate must be within -${PRESET_LIMITS.polygonCoordinate} to ${PRESET_LIMITS.polygonCoordinate})`);
+    expect(bad([[0, 0], [1, 0], [0, -4.5]])).toContain("point 3 is outside the allowed range");
+    expect(bad([[0, 0], [1, 0], [Number.NaN, 1]])).toContain("point 3 is not a pair of finite numbers");
+    expect(bad([[0, 0], [1, 0]])).toBe(`a polygon needs 3 to ${PRESET_LIMITS.polygonPoints} points, not 2`);
+    expect(bad(Array.from({ length: PRESET_LIMITS.polygonPoints + 1 }, () => [0, 0] as [number, number]))).toContain("not 257");
+    expect(fails(withPoly(), [{ op: "setPolygon", name: "Star", points: [[0, 0], [9, 9], [1, 1]] }])[0].message).toContain("point 2 is outside");
+    // the limit itself is fine
+    expect(ok(scene(), [{ op: "addPolygon", name: "P", points: [[4, -4], [-4, 4], [0, 0]] }]).state.polygons).toHaveLength(1);
+  });
+  it("setPolygon changes the points, the fill rule, or both", () => {
+    const s = withPoly();
+    expect(ok(s, [{ op: "setPolygon", name: "Star", points: SQ }]).state).toEqual(step(s, { type: "setPolygonPoints", id: s.polygons[0].id, points: SQ }));
+    expect(ok(s, [{ op: "setPolygon", name: "Star", fillRule: "evenodd" }]).state).toEqual(step(s, { type: "updatePolygon", id: s.polygons[0].id, patch: { fillRule: "evenodd" } }));
+    const both = ok(s, [{ op: "setPolygon", name: "Box", points: TRI, fillRule: "nonzero" }]).state.polygons[1];
+    expect(both).toMatchObject({ name: "Box", points: TRI, fillRule: "nonzero" });
+  });
+  it("setPolygon with newName equals the web rename: layers that use the polygon follow", () => {
+    const s = ok(withPoly(), [{ op: "setShape", layer: 2, shape: "custom", polygon: "Star" }]).state;
+    const r = ok(s, [{ op: "setPolygon", name: "Star", newName: " Big star " }]);
+    expect(r.state).toEqual(step(s, { type: "renamePolygon", id: s.polygons[0].id, name: " Big star " }));
+    expect(r.state.layers.map((l) => l.polygon)).toEqual(["Big star", undefined, "Big star"]);
+    expect(toPreset(r.state).ok).toBe(true);
+  });
+  it("setPolygon renames and edits in one operation, and a later operation uses the new name", () => {
+    const r = ok(withPoly(), [{ op: "setPolygon", name: "Star", newName: "Tri", points: SQ }, { op: "setShape", layer: 1, shape: "custom", polygon: "Tri" }]);
+    expect(r.state.polygons[0]).toMatchObject({ name: "Tri", points: SQ });
+    expect(r.state.layers[1]).toMatchObject({ shape: "custom", polygon: "Tri" });
+  });
+  it("setPolygon refuses an unknown name (listing the polygons, or saying there are none), a duplicate or empty new name", () => {
+    const s = withPoly();
+    expect(fails(s, [{ op: "setPolygon", name: "zz", fillRule: "evenodd" }])[0].message).toBe("no polygon named 'zz'; the polygons are: Star, Box");
+    expect(fails(scene(), [{ op: "setPolygon", name: "zz", fillRule: "evenodd" }])[0].message).toBe("no polygon named 'zz'; the scene has no polygons");
+    expect(fails(s, [{ op: "setPolygon", name: "Star", newName: "Box" }])[0].message).toBe("Another polygon is already named 'Box'");
+    expect(fails(s, [{ op: "setPolygon", name: "Star", newName: " " }])[0].message).toBe("The name cannot be empty");
+  });
+  it("setPolygon to identical values changes nothing", () => {
+    const s = withPoly();
+    for (const edit of [
+      { op: "setPolygon", name: "Star", points: TRI },
+      { op: "setPolygon", name: "Star", fillRule: "nonzero" },
+      { op: "setPolygon", name: "Star", newName: "Star" },
+      { op: "setPolygon", name: "Star", newName: " Star " },
+    ] as Edit[]) {
+      const r = ok(s, [edit]);
+      expect(r.state).toBe(s);
+      expect(r.warnings).toEqual(["The edits changed nothing: the scene already had these values."]);
+    }
+  });
+  it("removePolygon removes an unused polygon", () => {
+    const s = withPoly();
+    const r = ok(s, [{ op: "removePolygon", name: "Box" }]);
+    expect(r.state).toEqual(step(s, { type: "removePolygon", id: s.polygons[1].id }));
+    expect(r.state.polygons.map((p) => p.name)).toEqual(["Star"]);
+  });
+  it("removePolygon refuses an unknown name, and a polygon a layer still draws (naming the layers, 0-based)", () => {
+    const s = ok(withPoly(), [{ op: "setShape", layer: 2, shape: "custom", polygon: "Star" }]).state;
+    expect(fails(s, [{ op: "removePolygon", name: "zz" }])[0].message).toBe("no polygon named 'zz'; the polygons are: Star, Box");
+    expect(fails(scene(), [{ op: "removePolygon", name: "zz" }])[0].message).toBe("no polygon named 'zz'; the scene has no polygons");
+    expect(fails(s, [{ op: "setSeed", seed: 1 }, { op: "removePolygon", name: "Star" }])).toEqual([
+      { index: 1, message: "polygon 'Star' is used by layers 0 and 2; change their shape first" },
+    ]);
+    expect(fails(withPoly(), [{ op: "removePolygon", name: "Star" }])[0].message).toBe("polygon 'Star' is used by layer 0; change its shape first");
+  });
+  it("removePolygon works once the layers that used it were moved to another shape in the same batch", () => {
+    const r = ok(withPoly(), [{ op: "setShape", layer: 0, shape: "circle" }, { op: "removePolygon", name: "Star" }]);
+    expect(r.state.polygons.map((p) => p.name)).toEqual(["Box"]);
+    expect(toPreset(r.state).ok).toBe(true);
+  });
+  it("setShape custom with a polygon equals the web action setLayerPolygon", () => {
+    const s = withPoly();
+    const r = ok(s, [{ op: "setShape", layer: 1, shape: "custom", polygon: "Box" }]);
+    expect(r.state).toEqual(step(s, { type: "setLayerPolygon", index: 1, polygon: "Box" }));
+    expect(toPreset(r.state).ok).toBe(true);
+  });
+  it("setShape custom to the polygon the layer already draws changes nothing", () => {
+    const s = withPoly();
+    const r = ok(s, [{ op: "setShape", layer: 0, shape: "custom", polygon: "Star" }]);
+    expect(r.state).toBe(s);
+    expect(r.warnings).toEqual(["The edits changed nothing: the scene already had these values."]);
+  });
+  it("setShape refuses custom without a polygon, an unknown polygon, and a polygon with another shape", () => {
+    const s = withPoly();
+    expect(fails(s, [{ op: "setShape", layer: 1, shape: "custom" }])[0].message).toBe("shape custom needs a polygon: give the polygon name (the polygons are: Star, Box)");
+    expect(fails(scene(), [{ op: "setShape", layer: 1, shape: "custom" }])[0].message).toBe("shape custom needs a polygon: add one with addPolygon first (the scene has no polygons)");
+    expect(fails(s, [{ op: "setShape", layer: 1, shape: "custom", polygon: "zz" }])[0].message).toBe("no polygon named 'zz'; the polygons are: Star, Box");
+    expect(fails(scene(), [{ op: "setShape", layer: 1, shape: "custom", polygon: "zz" }])[0].message).toBe("no polygon named 'zz'; the scene has no polygons");
+    expect(fails(s, [{ op: "setShape", layer: 1, shape: "circle", polygon: "Star" }])[0].message).toBe("polygon only applies to the shape custom, not circle");
+    expect(fails(s, [{ op: "setShape", layer: 9, shape: "custom", polygon: "Star" }])[0].message).toContain("layer 9 does not exist");
+  });
+  it("addLayer with the shape custom is refused with a pointer to setShape (it has no polygon field)", () => {
+    expect(fails(withPoly(), [{ op: "addLayer", shape: "custom" }])[0].message).toBe("a custom layer needs a polygon: add the layer with another shape, then use setShape with shape custom and a polygon");
+  });
+  it("a polygon added and used in one batch works; a later failure applies nothing (atomic)", () => {
+    const edits: Edit[] = [{ op: "addPolygon", name: "P", points: TRI }, { op: "addLayer" }, { op: "setShape", layer: 3, shape: "custom", polygon: "P" }];
+    const r = ok(scene(), edits);
+    expect(r.state.layers[3]).toMatchObject({ shape: "custom", polygon: "P" });
+    expect(run(scene(), [...edits, { op: "removePolygon", name: "P" }])).toEqual({
+      ok: false,
+      errors: [{ index: 3, message: "polygon 'P' is used by layer 3; change its shape first" }],
+    });
+  });
+  it("the frame of a scene edited by these operations draws", () => {
+    expect(computeFrame(withPoly()).ok).toBe(true);
+  });
+});
+
 describe("grid, seed, background", () => {
   it("setGrid sets kind, cols and rows as text", () => {
     const r = ok(scene(), [{ op: "setGrid", kind: "hex-pointy", cols: 7, rows: 9 }]);

@@ -12,7 +12,8 @@ import { BRIDGE_LIMITS as L } from "./limits";
 
 export const EDIT_OPS = [
   "setFormula", "setShape", "setLayerName", "addLayer", "removeLayer", "moveLayer",
-  "addSlider", "setSlider", "removeSlider", "addEquation", "setEquation", "removeEquation", "setGrid", "setSeed", "setBackground",
+  "addSlider", "setSlider", "removeSlider", "addEquation", "setEquation", "removeEquation",
+  "addPolygon", "setPolygon", "removePolygon", "setGrid", "setSeed", "setBackground",
 ] as const;
 export type EditOp = (typeof EDIT_OPS)[number];
 
@@ -21,6 +22,12 @@ const layerIndex = z.number().int().min(0);
 const name = z.string().min(1).max(NAME_MAX);
 const text = z.string().max(PRESET_LIMITS.formulaLength, `is too long (the limit is ${PRESET_LIMITS.formulaLength} characters)`);
 const layerName = z.string().max(PRESET_LIMITS.layerNameLength, `is too long (the limit is ${PRESET_LIMITS.layerNameLength} characters)`);
+const polygonName = z.string().max(PRESET_LIMITS.polygonNameLength, `is too long (the limit is ${PRESET_LIMITS.polygonNameLength} characters)`);
+const points = z
+  .array(z.tuple([z.number(), z.number()]))
+  .min(3, "needs at least 3 points")
+  .max(PRESET_LIMITS.polygonPoints, `has too many points (the limit is ${PRESET_LIMITS.polygonPoints})`);
+const fillRule = z.enum(["nonzero", "evenodd"]);
 const side = z.number().int().min(1, "must be at least 1").max(L.maxGridSide, `must be at most ${L.maxGridSide}`);
 const formulaMap = z
   .record(z.string().min(1).max(NAME_MAX), text)
@@ -35,7 +42,12 @@ export const setFormulaSchema = z.strictObject({
   property: name.describe("Layer property name, for example size or rotation"),
   formula: text.describe('Formula text; "" clears the property to its default'),
 });
-export const setShapeSchema = z.strictObject({ op: z.literal("setShape"), layer: layerIndex, shape: name });
+export const setShapeSchema = z.strictObject({
+  op: z.literal("setShape"),
+  layer: layerIndex,
+  shape: name,
+  polygon: name.optional().describe("Polygon to draw: required with shape custom, not allowed otherwise"),
+});
 export const setLayerNameSchema = z.strictObject({
   op: z.literal("setLayerName"),
   layer: layerIndex,
@@ -79,6 +91,22 @@ export const setEquationSchema = z
   .strictObject({ op: z.literal("setEquation"), name, newName: name.optional().describe("Rename; uses in formulas are rewritten"), formula: text.optional() })
   .refine(needsOne(["newName", "formula"]), `${NOTHING} newName, formula`);
 export const removeEquationSchema = z.strictObject({ op: z.literal("removeEquation"), name });
+export const addPolygonSchema = z.strictObject({
+  op: z.literal("addPolygon"),
+  name: polygonName.describe("Polygon name, 1 to 40 characters; layers use it with shape custom"),
+  points: points.describe("[x, y] pairs around the cell centre, y down; about -1 to 1 fills the cell"),
+  fillRule: fillRule.optional().describe("nonzero (default) or evenodd"),
+});
+export const setPolygonSchema = z
+  .strictObject({
+    op: z.literal("setPolygon"),
+    name,
+    newName: polygonName.optional().describe("Rename; layers that use it follow"),
+    points: points.optional(),
+    fillRule: fillRule.optional(),
+  })
+  .refine(needsOne(["newName", "points", "fillRule"]), `${NOTHING} newName, points, fillRule`);
+export const removePolygonSchema = z.strictObject({ op: z.literal("removePolygon"), name });
 export const setGridSchema = z
   .strictObject({
     op: z.literal("setGrid"),
@@ -104,7 +132,7 @@ export const editSchema = z.discriminatedUnion(
   "op",
   [
     setFormulaSchema, setShapeSchema, setLayerNameSchema, addLayerSchema, removeLayerSchema, moveLayerSchema, addSliderSchema,
-    setSliderSchema, removeSliderSchema, addEquationSchema, setEquationSchema, removeEquationSchema, setGridSchema, setSeedSchema, setBackgroundSchema,
+    setSliderSchema, removeSliderSchema, addEquationSchema, setEquationSchema, removeEquationSchema, addPolygonSchema, setPolygonSchema, removePolygonSchema, setGridSchema, setSeedSchema, setBackgroundSchema,
   ],
   { error: (issue) => `unknown or missing "op" (${JSON.stringify(issue.input === undefined ? null : (issue.input as { op?: unknown })?.op ?? null)}); the valid ops are ${EDIT_OPS.join(", ")}` },
 );

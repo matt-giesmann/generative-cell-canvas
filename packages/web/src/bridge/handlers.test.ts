@@ -463,6 +463,28 @@ describe("apply_edits", () => {
     expect(f.message).toContain("no equation named 'zz'");
   });
 
+  it("applies the polygon operations, get_state shows the polygons and the layer, the frame draws, and an error names the op index", async () => {
+    const h = harness();
+    const r = (await h.handler("apply_edits", {
+      edits: [
+        { op: "addPolygon", name: "Tri", points: [[0, -1], [0.9, 0.7], [-0.9, 0.7]] },
+        { op: "setShape", layer: 0, shape: "custom", polygon: "Tri" },
+        { op: "setPolygon", name: "Tri", newName: "Star", fillRule: "evenodd" },
+      ],
+    })) as { applied: number; frame: { ok: boolean } };
+    expect(r.applied).toBe(3);
+    expect(r.frame.ok).toBe(true);
+    expect(h.state.layers[0]).toMatchObject({ shape: "custom", polygon: "Star" });
+    const st = (await h.handler("get_state", {})) as { preset: { polygons?: { name: string; fillRule?: string }[]; layers: { shape: string; polygon?: string }[] } };
+    expect(st.preset.polygons).toMatchObject([{ name: "Star", fillRule: "evenodd" }]);
+    expect(st.preset.layers[0]).toMatchObject({ shape: "custom", polygon: "Star" });
+    const f = await failure(h.handler("apply_edits", { edits: [{ op: "setSeed", seed: 3 }, { op: "removePolygon", name: "Star" }] }));
+    expect(f.code).toBe("invalid_edit");
+    expect(f.message).toContain("Operation 2 of 2 (removePolygon)");
+    expect(f.message).toContain("polygon 'Star' is used by layer 0");
+    expect(h.state.polygons).toHaveLength(1);
+  });
+
   it("refuses a too long layer name with a normal edit error", async () => {
     const f = await failure(harness().handler("apply_edits", { edits: [{ op: "setLayerName", layer: 0, name: "x".repeat(41) }] }));
     expect(f.code).toBe("invalid_edit");

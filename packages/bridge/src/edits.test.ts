@@ -17,6 +17,9 @@ const valid: Record<string, unknown> = {
   addEquation: { op: "addEquation", name: "n", formula: "noise(u * 4, v * 4)" },
   setEquation: { op: "setEquation", name: "n", newName: "wave", formula: "sin(x)" },
   removeEquation: { op: "removeEquation", name: "n" },
+  addPolygon: { op: "addPolygon", name: "Star", points: [[0, -1], [0.9, 0.7], [-0.9, 0.7]], fillRule: "evenodd" },
+  setPolygon: { op: "setPolygon", name: "Star", newName: "Star 2", points: [[0, -1], [1, 1], [-1, 1], [0, 0]], fillRule: "nonzero" },
+  removePolygon: { op: "removePolygon", name: "Star" },
   setGrid: { op: "setGrid", kind: "hex-flat", cols: 10, rows: 12 },
   setSeed: { op: "setSeed", seed: 7 },
   setBackground: { op: "setBackground", hue: 200, saturation: 0.5, lightness: 0.2 },
@@ -29,7 +32,7 @@ const messageOf = (value: unknown): string => {
 };
 
 describe("edit operations", () => {
-  it("lists exactly the fifteen operations", () => {
+  it("lists exactly the eighteen operations", () => {
     expect([...EDIT_OPS]).toEqual(Object.keys(valid));
   });
 
@@ -51,6 +54,7 @@ describe("edit operations", () => {
     ["removeLayer", "layer"], ["moveLayer", "layer"], ["moveLayer", "to"],
     ["addSlider", "name"], ["setSlider", "name"], ["removeSlider", "name"], ["setSeed", "seed"],
     ["addEquation", "name"], ["addEquation", "formula"], ["setEquation", "name"], ["removeEquation", "name"],
+    ["addPolygon", "name"], ["addPolygon", "points"], ["setPolygon", "name"], ["removePolygon", "name"],
   ])("%s without %s fails", (op, field) => {
     const { [field]: _omitted, ...rest } = valid[op] as Record<string, unknown>;
     void _omitted;
@@ -84,6 +88,37 @@ describe("edit operations", () => {
     expect(editSchema.safeParse({ op: "addEquation", name: "n", formula: "x".repeat(PRESET_LIMITS.formulaLength) }).success).toBe(true);
     expect(messageOf({ op: "addEquation", name: "n", formula: "x".repeat(PRESET_LIMITS.formulaLength + 1) })).toContain(`the limit is ${PRESET_LIMITS.formulaLength} characters`);
     expect(editSchema.safeParse({ op: "setEquation", name: "n", formula: "x".repeat(PRESET_LIMITS.formulaLength + 1) }).success).toBe(false);
+  });
+
+  it("setPolygon needs at least one of newName, points and fillRule; the others accept their minimal forms", () => {
+    expect(editSchema.safeParse({ op: "setPolygon", name: "p" }).success).toBe(false);
+    expect(messageOf({ op: "setPolygon", name: "p" })).toContain("newName, points, fillRule");
+    expect(editSchema.safeParse({ op: "setPolygon", name: "p", fillRule: "evenodd" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "setPolygon", name: "p", newName: "q" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "addPolygon", name: "p", points: [[0, 0], [1, 0], [0, 1]] }).success).toBe(true);
+  });
+
+  it("polygon points: 3 to the limit, each a pair of finite numbers; names at most the limit; fillRule one of the two rules", () => {
+    const pts = (n: number) => Array.from({ length: n }, (_, i) => [i / 1000, 0]);
+    const add = (points: unknown) => editSchema.safeParse({ op: "addPolygon", name: "p", points });
+    expect(add(pts(3)).success).toBe(true);
+    expect(add(pts(PRESET_LIMITS.polygonPoints)).success).toBe(true);
+    expect(add(pts(2)).success).toBe(false);
+    expect(add(pts(PRESET_LIMITS.polygonPoints + 1)).success).toBe(false);
+    expect(add([[0, 0], [1, 0], [0, 1, 2]]).success).toBe(false);
+    expect(add([[0, 0], [1, 0], ["a", 1]]).success).toBe(false);
+    expect(add([[0, 0], [1, 0], [null, 1]]).success).toBe(false);
+    expect(editSchema.safeParse({ op: "setPolygon", name: "p", points: pts(2) }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addPolygon", name: "p", points: pts(3), fillRule: "both" }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addPolygon", name: "x".repeat(PRESET_LIMITS.polygonNameLength), points: pts(3) }).success).toBe(true);
+    expect(messageOf({ op: "addPolygon", name: "x".repeat(PRESET_LIMITS.polygonNameLength + 1), points: pts(3) })).toContain(`the limit is ${PRESET_LIMITS.polygonNameLength} characters`);
+    expect(editSchema.safeParse({ op: "setPolygon", name: "p", newName: "x".repeat(PRESET_LIMITS.polygonNameLength + 1) }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "removePolygon", name: "" }).success).toBe(false);
+  });
+
+  it("setShape takes an optional polygon name", () => {
+    expect(editSchema.safeParse({ op: "setShape", layer: 0, shape: "custom", polygon: "Star" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "setShape", layer: 0, shape: "custom", polygon: 5 }).success).toBe(false);
   });
 
   it("setLayerName accepts an empty name (clears) and one of exactly the limit, and rejects a longer one", () => {

@@ -22,6 +22,18 @@ describe("summarizeEdits", () => {
     ).toBe("4 edits: add slider k, slider k, remove slider j, grid");
   });
 
+  it("names the polygon operations and a layer set to a polygon", () => {
+    const tri: [number, number][] = [[0, 0], [1, 0], [0, 1]];
+    expect(summarizeEdits([{ op: "addPolygon", name: "Star", points: tri }])).toBe("1 edit: added polygon Star");
+    expect(summarizeEdits([{ op: "setPolygon", name: "Star", points: tri }])).toBe("1 edit: edited polygon Star");
+    expect(summarizeEdits([{ op: "setPolygon", name: "Star", fillRule: "evenodd" }])).toBe("1 edit: edited polygon Star");
+    expect(summarizeEdits([{ op: "setPolygon", name: "a", newName: " b " }])).toBe("1 edit: renamed polygon a to b");
+    expect(summarizeEdits([{ op: "setPolygon", name: "a", newName: "b", points: tri }])).toBe("1 edit: edited polygon a");
+    expect(summarizeEdits([{ op: "removePolygon", name: "Star" }])).toBe("1 edit: removed polygon Star");
+    expect(summarizeEdits([{ op: "setShape", layer: 1, shape: "custom", polygon: "Star" }])).toBe("1 edit: set layer 2 to polygon Star");
+    expect(summarizeEdits([{ op: "setShape", layer: 1, shape: "circle" }])).toBe("1 edit: layer 2 shape");
+  });
+
   it("names the equation operations", () => {
     expect(summarizeEdits([{ op: "addEquation", name: "n", formula: "1" }])).toBe("1 edit: added equation n");
     expect(summarizeEdits([{ op: "setEquation", name: "n", formula: "2" }])).toBe("1 edit: changed equation n");

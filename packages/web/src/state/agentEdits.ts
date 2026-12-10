@@ -1,6 +1,6 @@
-import { listProperties, listShapes, PRESET_LIMITS } from "@gcc/core";
+import { listProperties, listShapes, PRESET_LIMITS, type FillRule } from "@gcc/core";
 import { BRIDGE_LIMITS, type Edit } from "@gcc/bridge";
-import { validateEquationName, type EditorState, type EquationState, type LayerState, type PolygonState, type SliderState, type StepAction } from "./editorState";
+import { validateEquationName, validatePolygonName, type EditorState, type EquationState, type LayerState, type PolygonState, type SliderState, type StepAction } from "./editorState";
 import { toPreset } from "./toPreset";
 
 /**
@@ -76,6 +76,30 @@ function checkEquationName(s: EditorState, id: number, name: string): void {
   if (why !== null) refuse(why);
 }
 
+function findPolygon(s: EditorState, name: string): PolygonState {
+  const found = s.polygons.find((x) => x.name === name);
+  if (!found) refuse(`no polygon named '${name}'; ${s.polygons.length ? `the polygons are: ${s.polygons.map((x) => x.name).join(", ")}` : "the scene has no polygons"}`);
+  return found as PolygonState;
+}
+/** The reasons come from the web's own rule (`validatePolygonName`), so the agent and the panel never disagree. */
+function checkPolygonName(s: EditorState, id: number, name: string): void {
+  const why = validatePolygonName(s, id, name);
+  if (why !== null) refuse(why);
+}
+/** The schema checks that these are pairs of numbers and how many; this repeats the count and checks the range, naming the point (1-based, as a person counts). */
+function checkPoints(points: readonly (readonly number[])[]): [number, number][] {
+  const max = PRESET_LIMITS.polygonPoints;
+  if (points.length < 3 || points.length > max) refuse(`a polygon needs 3 to ${max} points, not ${points.length}`);
+  const lim = PRESET_LIMITS.polygonCoordinate;
+  points.forEach((q, i) => {
+    if (q.length !== 2 || !q.every((c) => typeof c === "number" && Number.isFinite(c))) refuse(`point ${i + 1} is not a pair of finite numbers`);
+    if (q.some((c) => Math.abs(c) > lim)) refuse(`point ${i + 1} is outside the allowed range: [${q.join(", ")}] (each coordinate must be within -${lim} to ${lim})`);
+  });
+  return points.map(([x, y]): [number, number] => [x, y]);
+}
+const polygonList = (s: EditorState) => (s.polygons.length ? `the polygons are: ${s.polygons.map((x) => x.name).join(", ")}` : "the scene has no polygons");
+const layerList = (indices: number[]) => (indices.length === 1 ? `layer ${indices[0]}` : `layers ${indices.slice(0, -1).join(", ")} and ${indices[indices.length - 1]}`);
+
 const sameLayers = (a: LayerState[], b: LayerState[]) =>
   a.length === b.length &&
   a.every((l, i) => {
@@ -111,6 +135,14 @@ function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): E
     case "setShape":
       checkLayer(s, edit.layer);
       checkShape(edit.shape);
+      if (edit.shape === "custom") {
+        if (edit.polygon === undefined) {
+          return refuse(`shape custom needs a polygon: ${s.polygons.length ? `give the polygon name (${polygonList(s)})` : "add one with addPolygon first (the scene has no polygons)"}`);
+        }
+        findPolygon(s, edit.polygon);
+        return step(s, { type: "setLayerPolygon", index: edit.layer, polygon: edit.polygon });
+      }
+      if (edit.polygon !== undefined) refuse(`polygon only applies to the shape custom, not ${edit.shape}`);
       return step(s, { type: "setShape", index: edit.layer, shape: edit.shape });
     case "setLayerName":
       checkLayer(s, edit.layer);
@@ -123,6 +155,7 @@ function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): E
       if (at > s.layers.length) refuse(`cannot insert at ${at}; the scene has ${count(s.layers.length, "layer")} (use 0 to ${s.layers.length})`);
       const shape = edit.shape ?? "polygon";
       checkShape(shape);
+      if (shape === "custom") refuse("a custom layer needs a polygon: add the layer with another shape, then use setShape with shape custom and a polygon");
       const formulas: Record<string, string> = {};
       for (const [property, text] of Object.entries(edit.formulas ?? {})) {
         checkProperty(property);
@@ -210,6 +243,36 @@ function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): E
     }
     case "removeEquation":
       return step(s, { type: "removeEquation", id: findEquation(s, edit.name).id });
+    case "addPolygon": {
+      if (s.polygons.length >= PRESET_LIMITS.polygons) {
+        refuse(`the scene already has the most polygons allowed (at most ${PRESET_LIMITS.polygons} polygons)`);
+      }
+      // The name is checked as the panel would check a rename of a new polygon; its placeholder name starts with a space, which a trimmed name never does.
+      checkPolygonName({ ...s, polygons: [...s.polygons, { id: s.nextId, name: " new", points: [], fillRule: "nonzero" }] }, s.nextId, edit.name);
+      const points = checkPoints(edit.points);
+      let next = step(s, { type: "addPolygon" });
+      next = step(next, { type: "updatePolygon", id: s.nextId, patch: { name: edit.name.trim(), ...(edit.fillRule !== undefined ? { fillRule: edit.fillRule as FillRule } : {}) } });
+      return step(next, { type: "setPolygonPoints", id: s.nextId, points });
+    }
+    case "setPolygon": {
+      const old = findPolygon(s, edit.name);
+      const points = edit.points !== undefined ? checkPoints(edit.points) : undefined;
+      let next = s;
+      if (edit.newName !== undefined) {
+        checkPolygonName(s, old.id, edit.newName);
+        // The web's rename: it rewrites the layers that draw the polygon.
+        next = step(next, { type: "renamePolygon", id: old.id, name: edit.newName });
+      }
+      if (points !== undefined) next = step(next, { type: "setPolygonPoints", id: old.id, points });
+      if (edit.fillRule !== undefined) next = step(next, { type: "updatePolygon", id: old.id, patch: { fillRule: edit.fillRule as FillRule } });
+      return next;
+    }
+    case "removePolygon": {
+      const old = findPolygon(s, edit.name);
+      const users = s.layers.flatMap((l, i) => (l.shape === "custom" && l.polygon === old.name ? [i] : []));
+      if (users.length > 0) refuse(`polygon '${old.name}' is used by ${layerList(users)}; change ${users.length === 1 ? "its" : "their"} shape first`);
+      return step(s, { type: "removePolygon", id: old.id });
+    }
     case "setGrid": {
       let next = s;
       if (edit.kind !== undefined) next = step(next, { type: "setGridKind", kind: edit.kind });
@@ -246,6 +309,7 @@ export function applyEdits(state: EditorState, edits: readonly Edit[], step: Ste
   let working = state;
   let lastSliderOp = -1;
   let lastEquationOp = -1;
+  let lastPolygonOp = -1;
   for (let i = 0; i < edits.length; i++) {
     try {
       working = applyOne(working, edits[i], step, warnings);
@@ -255,11 +319,12 @@ export function applyEdits(state: EditorState, edits: readonly Edit[], step: Ste
     }
     if (edits[i].op.endsWith("Slider")) lastSliderOp = i;
     if (edits[i].op.endsWith("Equation")) lastEquationOp = i;
+    if (edits[i].op.endsWith("Polygon")) lastPolygonOp = i;
   }
   // The net: whatever the pre-checks missed, the result must be a scene core accepts.
   const preset = toPreset(working);
   if (!preset.ok) {
-    return { ok: false, errors: preset.errors.map((message) => ({ index: /equation/i.test(message) ? lastEquationOp : /slider/i.test(message) ? lastSliderOp : -1, message })) };
+    return { ok: false, errors: preset.errors.map((message) => ({ index: /equation/i.test(message) ? lastEquationOp : /slider/i.test(message) ? lastSliderOp : /polygon/i.test(message) ? lastPolygonOp : -1, message })) };
   }
   if (sameContent(state, working)) {
     return { ok: true, state, warnings: [...warnings, "The edits changed nothing: the scene already had these values."], applied: edits.length };
