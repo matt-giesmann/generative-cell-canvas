@@ -34,16 +34,41 @@ Date: 2026-12-09. Status: approved in conversation. Phase A (parametric shapes) 
   properties a shape does not use are kept in the layer (so switching shape back loses nothing) but hidden.
 - Agent/CLI/MCP: shape names and descriptions come from the registry; tests that pin shape lists are updated.
 
-## Phase B: custom polygons (outline; detailed plan later)
+## Phase B: custom polygons (detailed)
 
-- Preset-level `polygons: [{ name, points: [[x, y], ...], fillRule?: "nonzero" | "evenodd" }]` (at most 16 polygons,
-  3 to 256 points, finite coordinates; origin at the cell centre, authored in a -1..1 square; scaled so the farthest
-  point lies on the circumscribed radius). A layer uses it with `shape: "custom"` and `polygon: "<name>"`.
-- Polygons panel in Gen config after Equations: point canvas editor (click add, drag move, Delete/double-click remove,
-  snap-to-grid toggle), numeric table, paste an SVG `points` string, templates (triangle, star, hexagon), center and
-  normalize buttons. Renaming a polygon updates the layers that use it (reducer action, like equations).
-- Core: schema, `planShape` custom kind, Canvas and SVG output, svgRisk; web state, Log diff; agent ops `addPolygon`,
-  `setPolygon`, `removePolygon` and `setShape` to `custom` (+ `polygon`); docs.
+Decisions made while planning (user approved scope 2026-12-09: fixed points drawn in a point editor):
+
+- **Data.** Preset-level `polygons: [{ name, points: [[x, y], ...], fillRule?: "nonzero" | "evenodd" }]`, at most
+  `PRESET_LIMITS.polygons` = 16, each with 3 to `PRESET_LIMITS.polygonPoints` = 256 points; coordinates finite numbers in
+  [-4, 4] (authored in the -1..1 square, origin at the cell centre, y down like the canvas). Names: trimmed, 1 to 40
+  characters, unique (case-sensitive), any text (not identifiers: they are labels like layer names). `fillRule` defaults
+  to `nonzero` and is omitted when default. Optional list, so old presets load and `PRESET_VERSION` stays 1.
+- **Use.** A layer draws one with `shape: "custom"` and `polygon: "<name>"` (new optional layer key, required when the
+  shape is `custom`, ignored otherwise). A missing or unknown polygon name is a scene error naming the layer
+  ("layer 2: unknown polygon 'Foo'").
+- **Geometry.** The polygon is scaled uniformly so its farthest point from the origin lies on the circumscribed radius
+  R = size * unit / 2 (the same `size` meaning as every shape), then rotated by `rotation`. Authored coordinates are
+  used as given otherwise (no re-centering; the Polygons panel has Center and Normalize buttons). `sides`, `aspect`,
+  `innerRatio`, `corner` do not apply to `custom`.
+- **Stroke.** The same edge-normal offsetting with miter limit as the star (`offsetPolygon`), so strokeAlign 0, 0.5, 1 work;
+  for concave polygons and large offsets the offset outline can self-intersect (documented, like the star's tips).
+- **SVG/Canvas.** Canvas `fill(rule)`, SVG `<polygon fill-rule>`; `svgRisk` counts the real point count.
+- **Panel.** A Polygons panel in Gen config after Equations: a list/select of polygons with Add, Remove, Rename;
+  fill rule select; a point canvas editor (SVG element, ~240 px square, grid and axes, snap-to-grid toggle (0.1);
+  click on empty space adds a point after the nearest edge, drag moves, Delete key or double-click removes the point
+  (not below 3), arrow keys nudge the focused point); a numeric table of the same points (x, y fields); a text box to
+  paste an SVG `points` string ("x,y x,y ..." or "x y x y"; scaled to fit -1..1 if the extent is larger) with an
+  Apply button and an inline error; template buttons (Triangle, Square, Star, Hexagon); Center and Normalize buttons.
+  Every edit is a reducer action (one revision per committed gesture: dragging dispatches while moving but the Log tab
+  coalesces it like typing).
+- **Layer editor.** The Shape select lists the built-in shapes then one option per polygon ("Custom: Name"); picking one
+  sets `shape: "custom"` and `polygon: name`. Renaming a polygon rewrites the layers that use it in one action
+  (like equations); deleting a used polygon leaves those layers with the unknown-polygon error.
+- **Agent.** Ops `addPolygon { name, points, fillRule? }`, `setPolygon { name, newName?, points?, fillRule? }`
+  (newName rewrites layer references), `removePolygon { name }`, and `setShape` with an optional `polygon`
+  (required when shape is custom). 18 ops in all. The MCP tools/list size budget is exhausted, so the first task of
+  the agent part restructures the tool descriptions to free space before adding anything.
+- **Log tab.** `Polygon Star: points changed (5 -> 6)`, `Polygon Star added/removed/renamed`, `Layer 2 · polygon: A -> B`.
 
 ## Out of scope
 
