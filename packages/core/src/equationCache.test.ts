@@ -16,7 +16,7 @@ vi.mock("./formula/compile", async (importOriginal) => {
         calls.set(text, (calls.get(text) ?? 0) + 1);
         return fn(scope);
       }) as typeof fn;
-      wrapped.variables = fn.variables;
+      Object.defineProperty(wrapped, "variables", { value: fn.variables });
       return wrapped;
     },
   };

@@ -27,9 +27,6 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 ## After MVP 1
 
-- [ ] **Share equation evaluation across layers.** Today each layer pass re-evaluates the equations per cell, so the cost
-  equals pasting the expression into each layer; properties within a layer share it. Evaluate once per cell for all
-  layers (for example one equation pass per frame) and measure it at 100 x 100.
 - [ ] **Slider rename: rewrite uses.** `renameVariable` exists in core; use it for sliders too, and check a slider rename
   against equation names with the right error index.
 - [ ] **Equations with arguments (user-defined functions).**

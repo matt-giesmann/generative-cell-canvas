@@ -91,7 +91,7 @@ status bar under the picture shows formula errors on every tab.
 - **Equations**: name a formula once and use the name in any layer formula or in other equations (up to 32). Add one in
   the Equations panel (after Sliders), type its formula, for example `wave` = `noise(u * 4, v * 4)`, then write
   `0.3 + 0.5 * wave` in a layer's `size` and `wave * 360` in its `fillHue`. The equation is computed once per cell
-  and layer pass, and each row shows where it is used (`Used in: layer 1 size, layer 1 fillHue`) or `Unused`. Names
+  for the whole scene (every layer reads the same values), and each row shows where it is used (`Used in: layer 1 size, layer 1 fillHue`) or `Unused`. Names
   follow the slider rules and must be unique across sliders and equations. Edit the name and press Enter (or leave
   the field) to rename: every use in layer formulas and other equations is rewritten in one step; Escape cancels, and
   an invalid or duplicate name shows a message and changes nothing. A circular reference is an error on the row and in

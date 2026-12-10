@@ -16,3 +16,14 @@ Problem: every layer pass re-evaluates every equation per cell, though equations
 - Records identical with and without the cache, including dependent equations and non-finite results.
 - Existing error and warning tests pass unchanged; fingerprints unchanged.
 - Measurement at 100 x 100 with 1, 3, 6 layers sharing an fbm equation, before and after.
+
+## As built
+
+- `EquationCache` (exported from core) is created once per `evaluateScene` call and passed to each drawn layer's `evaluateGrid`. The first drawn layer evaluates the equations and stores one Float64Array per equation (dependency order); the cache counts as filled only after the full pass. Later layers read it. Hidden, undrawn and spotlight-filtered layers (validateOnly) never touch it. A cell-count or equation-name mismatch falls back to normal evaluation. Compile still runs per layer, so error layer index and equation attribution are unchanged.
+- Measurement (100 x 100 grid, equation `fbm(x*0.3, y*0.3, 8)` used by every layer; median of 7 evaluateScene calls, then median of 5 runs):
+
+| Layers | Before | After |
+| --- | --- | --- |
+| 1 | 17.5 ms | 17.1 ms |
+| 3 | 47.8 ms | 26.2 ms |
+| 6 | 92.1 ms | 40.1 ms |
