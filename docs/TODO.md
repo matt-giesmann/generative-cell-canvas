@@ -40,7 +40,6 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 - [ ] **Slider rename: rewrite uses.** `renameVariable` exists in core; use it for sliders too, and check a slider rename
   against equation names with the right error index.
 - [ ] **Equations with arguments (user-defined functions).**
-- [ ] **Per-layer equations.**
 
 - [x] **Reorganise the options pane into tabs.** DONE (Setup / Gen config / Export; see the design doc "As built"). Proposed tabs: Setup (grid, background, seed, sliders, presets),
   Gen config (layers and formulas), Export (export/import). Needs a brainstorm: which panels go where, whether the
