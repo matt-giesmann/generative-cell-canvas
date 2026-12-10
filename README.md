@@ -78,6 +78,15 @@ status bar under the picture shows formula errors on every tab.
   Variables: `x`, `y` (column and row), `u`, `v` (0 to 1 across and down), `r` (distance from the centre), `theta`
   (angle), plus `q`, `s` on hex grids. Functions include `sin`, `cos`, `abs`, `floor`, `mod`, `noise(a, b)`,
   `mix(a, b, k)`, `clamp` and `smoothstep`. `pnpm gcc list functions` (after building the CLI) prints the full list.
+  Random fields, all returning 0 to 1 and identical in the browser, the CLI and SVG export:
+  `rand(a, b [, seed])` (uniform white noise per integer point), `gauss(a, b [, seed])` (bell-curve random),
+  `perlin(a, b [, seed])` (smooth gradient noise), `fbm(a, b, octaves [, seed])` (fractal perlin),
+  `ridged(a, b, octaves [, seed])` (sharp crests) and `worley(a, b [, seed])` (cellular, distance to the nearest
+  feature point). Octaves are 1 to 8. The optional last argument is a seed for that one call, mixed with the preset
+  seed, so two fields in one formula can differ. To change the distribution everywhere in one line, put it in an
+  equation (see Equations): `field = fbm(u * 6, v * 6, 4)`, use `field` in your layer formulas, and later swap the
+  equation to `worley(u * 6, v * 6)` or `rand(x, y)`. Gradient fields are flat at whole numbers, so scale `x`, `y`
+  by a fraction or use `u`, `v`; `rand` and `gauss` want plain `x`, `y`.
 - **Sliders**: add named sliders (name, value, min, max, step) and use the name in any formula.
 - **Equations**: name a formula once and use the name in any layer formula or in other equations (up to 32). Add one in
   the Equations panel (after Sliders), type its formula, for example `wave` = `noise(u * 4, v * 4)`, then write
