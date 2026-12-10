@@ -10,7 +10,7 @@ export { createHexGrid } from "./grid/hex";
 export type { HexOrientation } from "./grid/hex";
 export type { Cell, Grid, GridKind } from "./grid/types";
 export { evaluateGrid, PipelineError, PROPERTY_DEFAULTS, checkEquationName } from "./pipeline";
-export type { CellRecord, PipelineOptions, EquationSpec } from "./pipeline";
+export type { CellRecord, PipelineOptions, EquationSpec, EquationCache } from "./pipeline";
 export type { Ctx2D } from "./render/canvas";
 export { evaluateScene, DEFAULT_BACKGROUND } from "./scene";
 export type { Background, LayerSpec, SceneSpec, PolygonSpec, FillRule, SceneOptions, EvaluatedLayer, EvaluatedScene } from "./scene";

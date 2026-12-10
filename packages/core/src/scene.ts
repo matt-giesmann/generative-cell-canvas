@@ -1,6 +1,6 @@
 import { FormulaError } from "./formula/compile";
 import type { Grid } from "./grid/types";
-import { checkEquations, checkSliders, evaluateGrid, PipelineError, type CellRecord, type EquationSpec } from "./pipeline";
+import { checkEquations, checkSliders, evaluateGrid, PipelineError, type CellRecord, type EquationCache, type EquationSpec } from "./pipeline";
 import { getShape } from "./registry/shapes";
 
 /** Scene background color. Saturation and lightness are 0-1. */
@@ -162,6 +162,7 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
   let firstDrawn = -1;
   for (let i = 0; i < scene.layers.length && firstDrawn < 0; i++) if (isDrawn(i)) firstDrawn = i;
 
+  const equationCache: EquationCache = {};
   const layers: EvaluatedLayer[] = [];
   for (let i = 0; i < scene.layers.length; i++) {
     const layer = scene.layers[i];
@@ -172,6 +173,7 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
         seed: opts.seed,
         sliders: opts.sliders,
         equations: scene.equations,
+        equationCache,
         onEquationNonFinite: i === firstDrawn ? opts.onEquationNonFinite : undefined,
         onNonFinite: opts.onNonFinite ? (p, c, t) => opts.onNonFinite!(i, p, c, t) : undefined,
         omit: unusedShapeProperties(layer.shape),

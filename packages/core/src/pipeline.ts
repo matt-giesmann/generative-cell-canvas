@@ -137,6 +137,18 @@ function compileEquations(
   return ordered;
 }
 
+/**
+ * Per-cell equation values shared between evaluateGrid calls over the same grid, sliders, seed and equations
+ * (evaluateScene makes one per call). Start with `{}`. Filled by the first full pass; later passes read it instead of
+ * running the equation formulas. A pass whose cell count or equation names differ ignores it.
+ */
+export interface EquationCache {
+  cells?: number;
+  names?: string[];
+  /** One array per equation in dependency order, indexed by cell. Present only once a full pass has filled it. */
+  values?: Float64Array[];
+}
+
 export interface PipelineOptions {
   /** Property name to formula text. Missing, null or blank means use the default. */
   formulas: Record<string, string>;
@@ -149,6 +161,8 @@ export interface PipelineOptions {
    * reads. Names follow the slider rules and must differ from every slider name and each other.
    */
   equations?: EquationSpec[];
+  /** Share equation values across calls: see EquationCache. Never touched when `validateOnly` is set. */
+  equationCache?: EquationCache;
   /** Like `onNonFinite` for an equation (it stays non-finite in scope, so each property that reads it falls back). */
   onEquationNonFinite?: (name: string, count: number, total: number) => void;
   /**
@@ -250,6 +264,19 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
 
   const cells = grid.cells();
   const records: CellRecord[] = new Array(cells.length);
+
+  const cache = opts.equationCache;
+  const names = orderedEquations.map((eq) => eq.name);
+  const reuse =
+    cache !== undefined &&
+    cache.values !== undefined &&
+    cache.cells === cells.length &&
+    cache.names !== undefined &&
+    cache.names.length === names.length &&
+    names.every((n, e) => n === cache.names![e]);
+  const cached = reuse ? cache!.values! : undefined;
+  // Fill only from an empty cache: a mismatched one is left as it is.
+  const fresh = cache !== undefined && cache.values === undefined ? names.map(() => new Float64Array(cells.length)) : undefined;
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
     const u = cell.cx / grid.width;
@@ -264,10 +291,15 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
     const dy = cell.cy - halfH;
     scope.r = Math.hypot(dx, dy) / rScale;
     scope.theta = Math.atan2(dy, dx);
-    for (let e = 0; e < orderedEquations.length; e++) {
-      const result = orderedEquations[e].fn(scope);
-      scope[orderedEquations[e].name] = result;
-      if (!Number.isFinite(result)) equationFallbacks[e]++;
+    if (cached) {
+      for (let e = 0; e < orderedEquations.length; e++) scope[orderedEquations[e].name] = cached[e][i];
+    } else {
+      for (let e = 0; e < orderedEquations.length; e++) {
+        const result = orderedEquations[e].fn(scope);
+        scope[orderedEquations[e].name] = result;
+        if (!Number.isFinite(result)) equationFallbacks[e]++;
+        if (fresh) fresh[e][i] = result;
+      }
     }
     const values: Record<string, number> = {};
     for (let p = 0; p < props.length; p++) {
@@ -283,7 +315,12 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
     records[i] = { cell, values };
   }
 
-  if (opts.onEquationNonFinite) {
+  if (fresh) {
+    cache!.cells = cells.length;
+    cache!.names = names;
+    cache!.values = fresh;
+  }
+  if (opts.onEquationNonFinite && !cached) {
     orderedEquations.forEach((eq, e) => {
       if (equationFallbacks[e] > 0) opts.onEquationNonFinite!(eq.name, equationFallbacks[e], cells.length);
     });
