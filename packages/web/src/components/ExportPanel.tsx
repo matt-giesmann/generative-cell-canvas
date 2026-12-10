@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  describeExportRisk, describeSvgRisk, estimateSvgBytes, EXPORT_WIDTH_PRESETS, exportSize, MAX_EXPORT_WIDTH,
+  describeExportRisk, describeSvgRisk, EXPORT_WIDTH_PRESETS, exportSize, MAX_EXPORT_WIDTH,
   MIN_EXPORT_WIDTH, parseExportWidth, type ExportRisk,
 } from "@gcc/core";
-import { computeFrame, type FrameInput, type FrameResult } from "../evaluate";
+import type { CanvasResult } from "../canvasJob";
+import type { FrameInput } from "../evaluate";
 import { ExportError } from "../export/errors";
 import { frameForExport } from "../export/frameForExport";
 import { renderPng } from "../export/png";
@@ -22,9 +23,8 @@ type Message = { tone: "info" | "error"; text: string };
 interface Props {
   /** The editor state that decides the image (see `useFrameInput`). */
   input: FrameInput;
-  /** The result shown on screen, and whether it is stale (a debounced edit is waiting). */
-  result: FrameResult;
-  pending: boolean;
+  /** The result shown on screen (possibly stale while a debounced edit waits): it supplies the size estimates only. */
+  result: CanvasResult;
   /** The preset name typed in the Presets panel: the file name and the SVG title. */
   name: string;
   /** Where the settings are kept. Defaults to the browser's localStorage; null disables saving. */
@@ -35,7 +35,7 @@ function riskClass(risk: ExportRisk): string {
   return risk.level === "blocked" ? "text-red-400" : "text-amber-300";
 }
 
-export function ExportPanel({ input, result, pending, name, storage }: Props) {
+export function ExportPanel({ input, result, name, storage }: Props) {
   const [store] = useState(() => (storage === undefined ? browserStorage() : storage));
   const [initial] = useState(() => loadExportSettings(store));
   const startsOnPreset = EXPORT_WIDTH_PRESETS.includes(initial.width);
@@ -62,11 +62,11 @@ export function ExportPanel({ input, result, pending, name, storage }: Props) {
   }, [width, transparent, store]);
 
   // The size estimates describe what an export would make, never the spotlighted view on the canvas.
-  const full = useMemo(() => (result.ok && result.frame.viewLayers !== undefined ? computeFrame(input) : result), [result, input]);
-  const frame = full.ok ? full.frame : null;
-  const pngRisk = frame && width !== null ? describeExportRisk(exportSize(frame.grid, width)) : null;
-  const svgBytes = useMemo(() => (frame ? estimateSvgBytes(frame.scene) : null), [frame]);
-  const svgRisk = frame && svgBytes !== null ? describeSvgRisk(frame.grid, svgBytes) : null;
+  // (`svgBytes` is for the unfiltered scene; it is null when that scene does not evaluate, like an error.)
+  const sized = result.ok && result.svgBytes !== null ? result : null;
+  const pngRisk = sized && width !== null ? describeExportRisk(exportSize(sized.grid, width)) : null;
+  const svgBytes = sized ? sized.svgBytes : null;
+  const svgRisk = sized && svgBytes !== null ? describeSvgRisk(sized.grid, svgBytes) : null;
 
   // An "Exported ..." message describes the scene and name it was made from; drop it when either changes.
   useEffect(() => {
@@ -83,12 +83,12 @@ export function ExportPanel({ input, result, pending, name, storage }: Props) {
     if (busyRef.current || width === null) return;
     busyRef.current = true;
     // Everything the export uses is captured now, so edits made while it runs do not change it.
-    const snapshot = { input, result, pending, width, transparent, name: name.trim(), fileName: fileName.trim() };
+    const snapshot = { input, width, transparent, name: name.trim(), fileName: fileName.trim() };
     setBusy(kind);
     setMessage({ tone: "info", text: `Creating the ${kind.toUpperCase()}...` });
     try {
       await scheduler.nextPaint(); // let the busy state paint before the heavy synchronous work
-      const current = frameForExport(snapshot.input, snapshot.result, snapshot.pending);
+      const current = frameForExport(snapshot.input);
       if (!current.ok) throw new ExportError(`Cannot export: ${current.error}`);
       if (kind === "png") {
         const png = await renderPng(current.frame, { widthPx: snapshot.width, transparent: snapshot.transparent });
@@ -153,7 +153,7 @@ export function ExportPanel({ input, result, pending, name, storage }: Props) {
         <button type="button" className={btn} disabled={disabledSvg} onClick={() => void run("svg")}>Export SVG</button>
       </div>
       <div aria-live="polite" className="flex min-h-5 flex-col gap-1 text-neutral-300">
-        {frame ? (
+        {sized ? (
           <>
             {pngRisk && <p>{`PNG: ${pngRisk.summary}`}</p>}
             {pngRisk?.message && <p className={riskClass(pngRisk)}>{pngRisk.message}</p>}

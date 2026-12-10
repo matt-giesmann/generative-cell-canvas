@@ -10,6 +10,7 @@ import { toPreset } from "./toPreset";
 
 const three = (): EditorState => reducer(initialState(), { type: "addLayer" }); // 3 layers
 const ids = (s: EditorState) => s.layers.map((l) => l.id);
+const viewOf = (r: ReturnType<typeof useFrameState>["result"]) => (r.ok ? r.viewLayers : null);
 const drawn = (r: ReturnType<typeof computeFrame>) => (r.ok ? r.frame.scene.layers.map((l) => l.drawn) : null);
 
 describe("setLayerHidden", () => {
@@ -155,7 +156,7 @@ describe("spotlight and the frame", () => {
   it("useFrameState (the canvas path) applies the spotlight; useFrameInput does not carry it", () => {
     const a = hiddenAndSpot();
     const canvas = renderHook(() => useFrameState(a, 0));
-    expect(drawn(canvas.result.current.result)).toEqual([false, true, false]);
+    expect(viewOf(canvas.result.current.result)).toEqual([1]);
     const input = renderHook(() => useFrameInput(a)).result.current;
     expect(Object.keys(input)).not.toContain("spotlight");
     expect(drawn(computeFrame(input))).toEqual([true, false, true]);
@@ -163,19 +164,16 @@ describe("spotlight and the frame", () => {
   it("useFrameState follows a spotlight change at once and drops it when cleared", () => {
     const a = three();
     const { result, rerender } = renderHook(({ s }) => useFrameState(s, 0), { initialProps: { s: a } });
-    expect(drawn(result.current.result)).toEqual([true, true, true]);
+    expect(viewOf(result.current.result)).toBeUndefined();
     rerender({ s: reducer(a, { type: "toggleSpotlight", index: 2 }) });
-    expect(drawn(result.current.result)).toEqual([false, false, true]);
+    expect(viewOf(result.current.result)).toEqual([2]);
     rerender({ s: a });
-    expect(drawn(result.current.result)).toEqual([true, true, true]);
+    expect(viewOf(result.current.result)).toBeUndefined();
   });
-  it("frameForExport never hands out the spotlighted frame: it evaluates the full input instead", () => {
+  it("frameForExport never carries the spotlight: it evaluates the full input", () => {
     const a = hiddenAndSpot();
-    const filtered = computeFrame(a, 600, spotlightIndexes(a));
-    const out = frameForExport(a, filtered, false);
-    expect(out).not.toBe(filtered);
+    const out = frameForExport(renderHook(() => useFrameInput(a)).result.current);
     expect(drawn(out)).toEqual([true, false, true]);
-    const unfiltered = computeFrame(a);
-    expect(frameForExport(a, unfiltered, false)).toBe(unfiltered);
+    expect(out.ok && out.frame.viewLayers).toBeUndefined();
   });
 });

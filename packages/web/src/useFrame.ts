@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { computeFrame, SIZE, parseDim, type FrameInput, type FrameResult } from "./evaluate";
+import { SIZE, parseDim, type FrameInput } from "./evaluate";
+import { computeCanvasResult, type CanvasResult } from "./canvasJob";
 import { spotlightIndexes, type EditorState } from "./state/editorState";
 
 /** Trailing wait before a large grid is recomputed after an edit. */
@@ -83,7 +84,7 @@ function cellCount({ input }: ViewInput): number {
 }
 
 /**
- * Evaluate the editor state for the CANVAS: the frame is drawn through the spotlight (`Frame.viewLayers`), unlike
+ * Evaluate the editor state for the CANVAS: the picture is drawn through the spotlight (`CanvasResult.viewLayers`), unlike
  * the input from `useFrameInput`, which exports and the agent use and which never carries it.
  * With `delayMs` 0 (the default) every change is computed during render, as before.
  * With a delay, edits to a grid above IMMEDIATE_CELLS wait until `delayMs` after the last change; meanwhile
@@ -91,7 +92,7 @@ function cellCount({ input }: ViewInput): number {
  * `pending` is true. While edits keep arriving, a result is still computed at least every `maxWaitMs`.
  * `targetWidth` is the picture width to compute at; a change recomputes at once (the caller debounces it).
  */
-export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_WAIT_MS, targetWidth: number = SIZE): { result: FrameResult; pending: boolean } {
+export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_WAIT_MS, targetWidth: number = SIZE): { result: CanvasResult; pending: boolean } {
   const image = useImageInput(useFrameInput(state));
   const visible = useSpotlightFilter(state);
   // The spotlight is part of what is shown, so it goes through the same debounce as the rest.
@@ -123,11 +124,11 @@ export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_W
     return () => clearTimeout(id);
   }, [input, immediate, shown, delayMs, maxWaitMs]);
 
-  const result = useMemo(() => computeFrame(effective.input, targetWidth, effective.visible), [effective, targetWidth]);
+  const result = useMemo(() => computeCanvasResult(effective.input, targetWidth, effective.visible), [effective, targetWidth]);
   return { result, pending: effective !== input };
 }
 
 /** The synchronous path: every change is computed during render. */
-export function useFrame(state: EditorState): FrameResult {
+export function useFrame(state: EditorState): CanvasResult {
   return useFrameState(state, 0).result;
 }

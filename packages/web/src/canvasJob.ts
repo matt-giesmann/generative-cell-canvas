@@ -11,7 +11,7 @@ export interface CanvasJob {
   visible?: readonly number[];
 }
 
-/** The 2D context `renderScene` draws into. */
+/** The drawing surface `renderScene` needs. */
 export type Ctx2D = Parameters<typeof renderScene>[0];
 
 /** What a job draws on: an `OffscreenCanvas` in the worker, a fake in tests. */
@@ -48,7 +48,10 @@ export interface CanvasInfo {
 }
 
 /** What the main thread keeps of an evaluation: no scene, only what the UI reads, and how to paint it. */
-export type CanvasResult = (CanvasInfo & { ok: true; draw(ctx: Ctx2D): void }) | CanvasFailure;
+export type CanvasResult = (CanvasInfo & { ok: true; draw(ctx: CanvasRenderingContext2D): void }) | CanvasFailure;
+
+/** The good case of `CanvasResult`. */
+export type GoodCanvasResult = Extract<CanvasResult, { ok: true }>;
 
 /** A worker's answer: the picture as a bitmap instead of `draw`. */
 export type JobOutput = { id: number } & ((CanvasInfo & { ok: true; bitmap: ImageBitmap }) | CanvasFailure);
@@ -94,4 +97,12 @@ export function runCanvasJob(job: CanvasJob, makeCanvas: (width: number, height:
   if (!ctx) return { id: job.id, ok: false, error: "The browser could not create a 2d drawing context." };
   renderScene(ctx, frame.grid, frame.scene, frame.width, frame.height);
   return { id: job.id, ok: true, ...info, bitmap: surface.transferToImageBitmap() };
+}
+
+/** The synchronous engine: evaluate on this thread; `draw` paints the evaluated scene. */
+export function computeCanvasResult(input: FrameInput, targetWidth: number, visible?: readonly number[]): CanvasResult {
+  const r = evaluateForCanvas(input, targetWidth, visible);
+  if (!r.ok) return r;
+  const { frame, info } = r;
+  return { ok: true, ...info, draw: (ctx) => renderScene(ctx, frame.grid, frame.scene, frame.width, frame.height) };
 }

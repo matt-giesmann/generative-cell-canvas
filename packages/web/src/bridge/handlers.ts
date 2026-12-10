@@ -15,7 +15,7 @@ export type AgentRequest = DistributiveOmit<Extract<Action, { type: "applyAgentP
 
 export interface BridgeApi {
   /** The committed editor state and what is derived from it, as of now. */
-  snapshot(): { state: EditorState; input: FrameInput; result: FrameResult; pending: boolean; name: string };
+  snapshot(): { state: EditorState; input: FrameInput; pending: boolean; name: string };
   paused(): boolean;
   /** Dispatches an agent action and resolves with the reducer's outcome for it. */
   runAgent(action: AgentRequest): Promise<AgentOutcome>;
@@ -73,10 +73,10 @@ export function createHandlers(api: BridgeApi): (method: string, params: unknown
     recent.push(now);
   };
 
-  /** The frame for the CURRENT input: reused when nothing is pending, evaluated now otherwise. */
+  /** The frame for the CURRENT input, evaluated now (the last one is kept while the input is unchanged). */
   const currentFrame = () => {
     const snap = api.snapshot();
-    return { snap, frame: frameForExport(snap.input, snap.result, snap.pending) };
+    return { snap, frame: frameForExport(snap.input) };
   };
 
   const getState = (): StateResult => {
@@ -127,7 +127,7 @@ export function createHandlers(api: BridgeApi): (method: string, params: unknown
     const outcome = await api.runAgent(action);
     if (!outcome.ok) throw new BridgeFailure(outcome.code, describeError(outcome), { currentRevision: outcome.currentRevision });
     const snap = api.snapshot();
-    const frame = frameForExport(snap.input, snap.result, true);
+    const frame = frameForExport(snap.input);
     return { revision: snap.state.revision, applied: outcome.applied, warnings: outcome.warnings, frame: frameInfo(snap.input, frame) };
   };
 

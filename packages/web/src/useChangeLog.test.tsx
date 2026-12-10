@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useChangeLog } from "./useChangeLog";
 import { initialState, reducer, type Action, type EditorState } from "./state/editorState";
-import type { FrameResult } from "./evaluate";
+import type { CanvasResult as FrameResult } from "./canvasJob";
 
 beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
 afterEach(() => vi.useRealTimers());

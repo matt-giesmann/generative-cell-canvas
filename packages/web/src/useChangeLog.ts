@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FrameResult } from "./evaluate";
+import type { CanvasResult } from "./canvasJob";
 import { diffContent, type Change } from "./state/diffContent";
 import type { ChangeSource, Content, EditorState } from "./state/editorState";
 
@@ -26,13 +26,13 @@ const pick = (s: EditorState): Content => ({
   gridKind: s.gridKind, colsText: s.colsText, rowsText: s.rowsText, seed: s.seed,
   background: s.background, layers: s.layers, sliders: s.sliders, equations: s.equations, polygons: s.polygons,
 });
-const errorOf = (r: FrameResult) => (r.ok ? undefined : r.error);
+const errorOf = (r: CanvasResult) => (r.ok ? undefined : r.error);
 
 /**
  * Records what changed in the scene. A user edit becomes one entry after `settleMs` without a further content change;
  * any other source flushes a pending user entry (as its own entry) and is recorded at once. Entries are oldest first.
  */
-export function useChangeLog(state: EditorState, result: FrameResult, opts: ChangeLogOptions = {}) {
+export function useChangeLog(state: EditorState, result: CanvasResult, opts: ChangeLogOptions = {}) {
   const { settleMs = LOG_SETTLE_MS, max = LOG_MAX_ENTRIES, now = Date.now } = opts;
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const baseline = useRef<Content>(pick(state));
@@ -46,7 +46,7 @@ export function useChangeLog(state: EditorState, result: FrameResult, opts: Chan
   const cfg = useRef({ max, now });
   cfg.current = { max, now };
 
-  const record = useCallback((content: Content, source: ChangeSource, r: FrameResult) => {
+  const record = useCallback((content: Content, source: ChangeSource, r: CanvasResult) => {
     const changes = diffContent(baseline.current, content);
     baseline.current = content;
     if (changes.length === 0) return;

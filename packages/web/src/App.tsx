@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { parseLink, type ParsedLink } from "@gcc/bridge";
 import { reducer, initialState, spotlightIndexes } from "./state/editorState";
-import type { Frame } from "./evaluate";
+import type { GoodCanvasResult } from "./canvasJob";
 import { useFrameInput, useFrameState } from "./useFrame";
 import { useAutosave } from "./useAutosave";
 import { browserStorage, createPresetStore, type PresetStore, type StorageLike } from "./storage/presetStore";
@@ -71,15 +71,15 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
   const previewWidth = usePreviewWidth(paneRef, preview === "sharp");
   const { result, pending } = useFrameState(state, frameDelayMs, undefined, previewWidth);
   const input = useFrameInput(state);
-  const [frame, setFrame] = useState<Frame | null>(null);
+  const [frame, setFrame] = useState<GoodCanvasResult | null>(null);
   useEffect(() => {
-    if (result.ok) setFrame(result.frame);
+    if (result.ok) setFrame(result);
   }, [result]);
 
   const changeLog = useChangeLog(state, result, { settleMs: logSettleMs });
 
   const [tab, setTab] = useState("gen");
-  const bridge = useAgentBridge({ state, dispatch, result, pending, name, createSocket: bridgeSocket });
+  const bridge = useAgentBridge({ state, dispatch, pending, name, createSocket: bridgeSocket });
   // A link in the address bar is only remembered, never used: the user presses Connect.
   // `n` changes when a new link arrives, which remounts the panel with that link (a bad link comes back as an error it shows).
   const [arrived, setArrived] = useState(() => ({ n: 0, link: agentEnabled ? readHashLink() : null }));
@@ -115,7 +115,7 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
         <main ref={paneRef} className="flex flex-col gap-2" aria-busy={pending}>
           <RenderBar preview={preview} onPreviewChange={choosePreview} badge={agentEnabled ? <AgentBadge bridge={bridge} /> : undefined} spotlight={spotlight} />
           <RenderBoundary resetKey={frame}><CanvasView frame={frame} mode={preview} /></RenderBoundary>
-          <StatusBar error={result.ok ? null : result.error} warnings={result.ok ? result.frame.warnings : []} pending={pending} />
+          <StatusBar error={result.ok ? null : result.error} warnings={result.ok ? result.warnings : []} pending={pending} />
         </main>
       }
       right={
@@ -155,7 +155,7 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
                 label: "Export",
                 content: (
                   <>
-                    <ExportPanel input={input} result={result} pending={pending} name={name} storage={settingsStore} />
+                    <ExportPanel input={input} result={result} name={name} storage={settingsStore} />
                     <ExportImport state={state} dispatch={dispatch} name={name} onImported={(preset) => setName(preset.name ?? "")} />
                   </>
                 ),

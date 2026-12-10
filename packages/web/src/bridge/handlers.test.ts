@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { BRIDGE_LIMITS, RESULTS } from "@gcc/bridge";
 import { SHIPPED_PRESETS } from "@gcc/core";
-import { computeFrame, MAX_DIM } from "../evaluate";
+import { MAX_DIM } from "../evaluate";
 import { initialState, reducer, type Action, type EditorState } from "../state/editorState";
 import { canvasBehavior, contextOf } from "../test/fakeCanvas";
 import { BridgeFailure } from "./client";
@@ -9,7 +9,7 @@ import { createHandlers, type BridgeApi } from "./handlers";
 
 type AgentRequest = Parameters<BridgeApi["runAgent"]>[0];
 
-function harness(start: EditorState = initialState(), opts: { pending?: boolean; stale?: EditorState } = {}) {
+function harness(start: EditorState = initialState(), opts: { pending?: boolean } = {}) {
   let state = start;
   let name = "";
   let paused = false;
@@ -22,13 +22,7 @@ function harness(start: EditorState = initialState(), opts: { pending?: boolean;
         gridKind: state.gridKind, colsText: state.colsText, rowsText: state.rowsText, seed: state.seed,
         background: state.background, layers: state.layers, sliders: state.sliders, equations: state.equations, polygons: state.polygons,
       };
-      // `stale` lets a test hand in a shown result that belongs to older input (a large grid mid-debounce)
-      const shownInput = opts.stale ?? state;
-      const result = computeFrame({
-        gridKind: shownInput.gridKind, colsText: shownInput.colsText, rowsText: shownInput.rowsText, seed: shownInput.seed,
-        background: shownInput.background, layers: shownInput.layers, sliders: shownInput.sliders, equations: shownInput.equations, polygons: shownInput.polygons,
-      });
-      return { state, input, result, pending: opts.pending ?? false, name };
+      return { state, input, pending: opts.pending ?? false, name };
     },
     paused: () => paused,
     runAgent: vi.fn(async (req: AgentRequest) => {
@@ -113,7 +107,7 @@ describe("get_state", () => {
   it("with a large-grid recompute pending, evaluates the CURRENT input (not the stale result) and says pending", async () => {
     const shown = initialState();
     const edited = reducer(reducer(withFormula(shown, "1"), { type: "setCols", text: "30" }), { type: "setRows", text: "30" });
-    const h = harness(edited, { pending: true, stale: shown });
+    const h = harness(edited, { pending: true });
     const r = (await h.handler("get_state", {})) as { frame: { cols: number }; pending: boolean };
     expect(r.pending).toBe(true);
     expect(r.frame.cols).toBe(30);
@@ -121,7 +115,7 @@ describe("get_state", () => {
 
   it("with a pending edit that is an error, reports the error, not the last good frame", async () => {
     const shown = initialState();
-    const h = harness(withFormula(shown, "nope("), { pending: true, stale: shown });
+    const h = harness(withFormula(shown, "nope("), { pending: true });
     const r = (await h.handler("get_state", {})) as { frame: { ok: boolean } };
     expect(r.frame.ok).toBe(false);
   });
@@ -178,7 +172,7 @@ describe("screenshot", () => {
 
   it("evaluates the current input when a recompute is pending", async () => {
     const shown = initialState();
-    const h = harness(withFormula(shown, "nope("), { pending: true, stale: shown });
+    const h = harness(withFormula(shown, "nope("), { pending: true });
     expect((await failure(h.handler("screenshot", {}))).code).toBe("formula_error");
   });
 
@@ -297,7 +291,7 @@ describe("set_preset", () => {
   });
 
   it("replies from the committed state: evaluates the CURRENT input even if the shown result is stale", async () => {
-    const h = harness(initialState(), { pending: true, stale: initialState() });
+    const h = harness(initialState(), { pending: true });
     const preset = { ...plainPreset(0), grid: { kind: "square", cols: 7, rows: 9 } };
     const r = (await h.handler("set_preset", { preset })) as { frame: { cols: number; rows: number } };
     expect([r.frame.cols, r.frame.rows]).toEqual([7, 9]);
@@ -415,7 +409,7 @@ describe("apply_edits", () => {
   });
 
   it("replies from the committed state: evaluates the CURRENT input even if the shown result is stale", async () => {
-    const h = harness(initialState(), { pending: true, stale: initialState() });
+    const h = harness(initialState(), { pending: true });
     const r = (await h.handler("apply_edits", { edits: [{ op: "setGrid", cols: 7, rows: 9 }] })) as { frame: { cols: number; rows: number } };
     expect([r.frame.cols, r.frame.rows]).toEqual([7, 9]);
   });
@@ -522,16 +516,15 @@ describe("unknown methods", () => {
 });
 
 describe("spotlight is invisible to the agent", () => {
-  it("get_state and screenshot ignore a spotlighted (filtered) shown result", async () => {
+  it("get_state and screenshot are the same with a spotlight set in the editor state", async () => {
     const base = harness();
     const spotlit = reducer(base.state, { type: "toggleSpotlight", index: 0 });
-    const filtered = computeFrame(spotlit, 600, [0]);
-    expect(filtered.ok && filtered.frame.viewLayers).toEqual([0]);
-    const run = async (state: EditorState, shown: ReturnType<typeof computeFrame>) => {
+    expect(spotlit.spotlight).not.toEqual(base.state.spotlight);
+    const run = async (state: EditorState) => {
       const canvases: HTMLCanvasElement[] = [];
       const api: BridgeApi = {
         ...base.api,
-        snapshot: () => ({ ...base.api.snapshot(), state, result: shown }),
+        snapshot: () => ({ ...base.api.snapshot(), state }),
         createCanvas: () => { const c = document.createElement("canvas"); canvases.push(c); return c; },
       };
       const handler = createHandlers(api);
@@ -539,8 +532,8 @@ describe("spotlight is invisible to the agent", () => {
       await handler("screenshot", { width: 64 });
       return { st, arcs: contextOf(canvases[0]).arc.mock.calls.length + contextOf(canvases[0]).lineTo.mock.calls.length };
     };
-    const plain = await run(base.state, computeFrame(base.state));
-    const withSpot = await run(spotlit, filtered);
+    const plain = await run(base.state);
+    const withSpot = await run(spotlit);
     expect(withSpot.arcs).toBe(plain.arcs);
     expect(withSpot.arcs).toBeGreaterThan(0);
     expect(withSpot.st).toEqual(plain.st);

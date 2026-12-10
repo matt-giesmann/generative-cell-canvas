@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { CanvasView } from "./CanvasView";
-import { computeFrame } from "../evaluate";
+import { computeCanvasResult } from "../canvasJob";
 import { initialState } from "../state/editorState";
 
-const r = computeFrame(initialState());
-if (!r.ok) throw new Error("fixture must be ok");
-const frame = r.frame;
+const frame = computeCanvasResult(initialState(), 600);
+if (!frame.ok) throw new Error("fixture must be ok");
 const classes = () => screen.getByLabelText("Generated image").classList;
 
 describe("CanvasView preview mode", () => {

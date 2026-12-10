@@ -1,18 +1,16 @@
 import { computeFrame, type FrameInput, type FrameResult } from "../evaluate";
 
+let last: { input: FrameInput; compute: (input: FrameInput) => FrameResult; result: FrameResult } | null = null;
+
 /**
- * The frame to export: always the one for the CURRENT editor input.
- * - Not pending: the shown result is for the current input, so it is reused (no second evaluation; the scene
- *   was already evaluated for the screen). A shown error is returned as it is.
- * - A canvas frame drawn through the spotlight (`viewLayers`) is for the screen only: the full input is evaluated instead.
- * - Pending (a large grid is mid-debounce): the shown result is stale, so the current input is evaluated now.
- *   If that is an error, the caller refuses the export; the last good image is never exported.
+ * The full frame to export (or send to the agent): always computed from the CURRENT editor input, on this thread,
+ * never from what is on screen (the canvas may be stale, or drawn through the spotlight, or computed in a worker
+ * and kept only as a picture). If the input does not evaluate the caller refuses; the last good image is never exported.
+ * One result is kept, keyed by the identity of `input`, so repeated calls on an unchanged input do not recompute.
  */
-export function frameForExport(
-  input: FrameInput,
-  shown: FrameResult,
-  pending: boolean,
-  compute: (input: FrameInput) => FrameResult = computeFrame
-): FrameResult {
-  return pending || (shown.ok && shown.frame.viewLayers !== undefined) ? compute(input) : shown;
+export function frameForExport(input: FrameInput, compute: (input: FrameInput) => FrameResult = computeFrame): FrameResult {
+  if (last && last.input === input && last.compute === compute) return last.result;
+  const result = compute(input);
+  last = { input, compute, result };
+  return result;
 }

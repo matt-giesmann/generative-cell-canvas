@@ -2,6 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { IMMEDIATE_CELLS, MAX_WAIT_MS, useFrameState } from "./useFrame";
 import { initialState, reducer, type EditorState } from "./state/editorState";
+import { makeFakeContext } from "./test/fakeCanvas";
+
+/** What the result paints, as the fake context records it: the first fill is the background, "hsl(<hue> ...)". */
+const painted = (r: { ok: boolean; draw?: (ctx: CanvasRenderingContext2D) => void }) => {
+  const ctx = makeFakeContext();
+  if (r.ok) r.draw?.(ctx as unknown as CanvasRenderingContext2D);
+  return ctx;
+};
 
 const DELAY = 120;
 
@@ -105,7 +113,7 @@ describe("useFrameState", () => {
     rerender({ state: reducer(reducer(a, { type: "setCols", text: "10" }), { type: "setRows", text: "10" }) });
     expect(result.current.pending).toBe(false);
     const r = result.current.result;
-    expect(r.ok && r.frame.grid.cols).toBe(10);
+    expect(r.ok && r.grid.cols).toBe(10);
   });
 
   it("does not fall back to an older input after a run of small edits", () => {
@@ -117,8 +125,8 @@ describe("useFrameState", () => {
     rerender({ state: c });
     expect(result.current.pending).toBe(true);
     const r = result.current.result;
-    expect(r.ok && r.frame.grid.cols).toBe(30); // the last computed grid, not the first one
-    expect(r.ok && r.frame.grid.rows).toBe(20);
+    expect(r.ok && r.grid.cols).toBe(30); // the last computed grid, not the first one
+    expect(r.ok && r.grid.rows).toBe(20);
   });
 
   it("does not start a wait when only the selected layer changes", () => {
@@ -133,7 +141,7 @@ describe("useFrameState", () => {
     const { result, rerender } = mount(a);
     const hueOf = () => {
       const r = result.current.result;
-      return r.ok ? r.frame.scene.background.hue : NaN;
+      return r.ok ? Number(/^hsl\((\d+)/.exec(painted(r).fillStyles[0])?.[1]) : NaN;
     };
     const computed = new Set<unknown>([result.current.result]);
     const hues: number[] = [];
@@ -182,9 +190,9 @@ describe("useFrameState", () => {
   it("computes at the target width and recomputes at once when it changes", () => {
     const a = initialState();
     const { result, rerender } = renderHook(({ w }) => useFrameState(a, DELAY, MAX_WAIT_MS, w), { initialProps: { w: 600 } });
-    expect(result.current.result.ok && result.current.result.frame.width).toBe(600);
+    expect(result.current.result.ok && result.current.result.width).toBe(600);
     rerender({ w: 1000 });
-    expect(result.current.result.ok && result.current.result.frame.width).toBe(1000);
+    expect(result.current.result.ok && result.current.result.width).toBe(1000);
     expect(result.current.pending).toBe(false);
   });
 });
@@ -199,6 +207,7 @@ describe("useFrameState: hidden layers", () => {
     rerender({ state: reducer(a, { type: "setLayerHidden", index: 0, hidden: true }) });
     expect(result.current.result).not.toBe(first);
     const r = result.current.result;
-    expect(r.ok && r.frame.scene.layers.map((l) => l.drawn)).toEqual([false, true]);
+    // layer 0 is hidden: its cells are not drawn, so there are fewer fills than before
+    expect(painted(r).fill.mock.calls.length).toBeLessThan(painted(first).fill.mock.calls.length);
   });
 });

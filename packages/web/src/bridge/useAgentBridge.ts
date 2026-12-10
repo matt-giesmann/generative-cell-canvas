@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
-import type { FrameResult } from "../evaluate";
 import type { Action, AgentOutcome, EditorState } from "../state/editorState";
 import { useFrameInput } from "../useFrame";
 import { BridgeFailure, createBridgeClient, type BridgeClient, type ClientState, type SocketLike } from "./client";
@@ -13,7 +12,6 @@ const APP_VERSION = "0.0.0";
 export interface AgentBridgeOptions {
   state: EditorState;
   dispatch: Dispatch<Action>;
-  result: FrameResult;
   pending: boolean;
   /** The Presets panel's name field. */
   name: string;
@@ -34,13 +32,13 @@ export interface AgentBridge {
   undo(): void;
 }
 
-export function useAgentBridge({ state, dispatch, result, pending, name, createSocket }: AgentBridgeOptions): AgentBridge {
+export function useAgentBridge({ state, dispatch, pending, name, createSocket }: AgentBridgeOptions): AgentBridge {
   const input = useFrameInput(state);
   const [status, setStatus] = useState<ClientState>({ phase: "idle" });
   const [paused, setPausedState] = useState(false);
   const [lastActivity, setLastActivity] = useState<AgentBridge["lastActivity"]>(null);
 
-  const live = useRef({ state, input, result, pending, name });
+  const live = useRef({ state, input, pending, name });
   const pausedRef = useRef(false);
   const dispatchRef = useRef(dispatch);
   const clientRef = useRef<BridgeClient | null>(null);
@@ -49,7 +47,7 @@ export function useAgentBridge({ state, dispatch, result, pending, name, createS
 
   // Refs hold the latest committed values for the handlers; layout effects run before the passive effect that resolves waiters.
   useLayoutEffect(() => {
-    live.current = { state, input, result, pending, name };
+    live.current = { state, input, pending, name };
     dispatchRef.current = dispatch;
   });
 

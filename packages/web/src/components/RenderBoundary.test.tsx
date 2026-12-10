@@ -2,15 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { CanvasView } from "./CanvasView";
 import { RenderBoundary } from "./RenderBoundary";
-import { computeFrame } from "../evaluate";
+import { computeCanvasResult } from "../canvasJob";
 import { initialState, reducer } from "../state/editorState";
 
 afterEach(() => vi.restoreAllMocks());
 
 const frameFor = (seed: number) => {
-  const r = computeFrame(reducer(initialState(), { type: "setSeed", seed }));
+  const r = computeCanvasResult(reducer(initialState(), { type: "setSeed", seed }), 600);
   if (!r.ok) throw new Error("fixture must be ok");
-  return r.frame;
+  return r;
 };
 
 describe("RenderBoundary", () => {

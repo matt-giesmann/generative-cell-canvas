@@ -12,12 +12,12 @@ const preset = (i = 1) => JSON.parse(JSON.stringify(SHIPPED_PRESETS[i])) as Reco
 
 function useHarness(dispatchSpy: (a: Action) => void) {
   const [state, dispatch] = useReducer(reducer, undefined, () => initialState());
-  const { result, pending } = useFrameState(state, 0);
+  const { pending } = useFrameState(state, 0);
   const spied = (a: Action) => {
     dispatchSpy(a);
     dispatch(a);
   };
-  const bridge = useAgentBridge({ state, dispatch: spied, result, pending, name: "", createSocket: FakeSocket.create });
+  const bridge = useAgentBridge({ state, dispatch: spied, pending, name: "", createSocket: FakeSocket.create });
   return { state, bridge, user: dispatch };
 }
 
