@@ -27,6 +27,8 @@ export interface FrameOptions {
   seed?: number;
   /** See `DEFAULT_MAX_CELL_LAYERS`. A whole number, at least 1. */
   maxCellLayers?: number;
+  /** A view filter for `evaluateScene` (zero-based layer indexes): exactly these layers draw, even hidden ones. Absent: every layer that is not `hidden` draws. */
+  visibleLayers?: ReadonlySet<number> | readonly number[];
 }
 
 /** The evaluated image: what both renderers draw. `warnings` are things that are not errors (non-finite values). */
@@ -92,13 +94,14 @@ export function buildFrame(preset: Preset, options: FrameOptions = {}): FrameRes
       grid,
       {
         background: { ...preset.background },
-        layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), formulas: { ...l.formulas } })),
+        layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.hidden === true ? { hidden: true } : {}), formulas: { ...l.formulas } })),
         equations: (preset.equations ?? []).map((e) => ({ name: e.name, formula: e.formula })),
         polygons: (preset.polygons ?? []).map((p) => ({ name: p.name, points: p.points.map(([x, y]): [number, number] => [x, y]), ...(p.fillRule ? { fillRule: p.fillRule } : {}) })),
       },
       {
         seed: options.seed ?? preset.seed,
         sliders,
+        ...(options.visibleLayers !== undefined ? { visibleLayers: options.visibleLayers } : {}),
         onEquationNonFinite: (name, count, total) =>
           warnings.push(`equation ${name}: ${count} of ${total} cells were not finite numbers`),
         onNonFinite: (layer, property, count, total) =>

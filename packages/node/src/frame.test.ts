@@ -152,3 +152,23 @@ describe("buildFrame polygons", () => {
     if (!r.ok) expect(r.errors.join(" ")).toMatch(/Layer 2: unknown polygon 'U'/);
   });
 });
+
+describe("buildFrame: hidden layers", () => {
+  const preset = makePreset({
+    layers: [{ shape: "circle", formulas: {} }, { shape: "circle", hidden: true, formulas: {} }, { shape: "circle", formulas: {} }],
+  });
+  it("passes hidden through: the layer stays in place but is not drawn", () => {
+    const r = buildFrame(preset);
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    expect(r.frame.scene.layers.map((l) => l.drawn)).toEqual([true, false, true]);
+  });
+  it("accepts a view filter", () => {
+    const r = buildFrame(preset, { visibleLayers: [1] });
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    expect(r.frame.scene.layers.map((l) => l.drawn)).toEqual([false, true, false]);
+  });
+  it("still reports a formula error in a hidden layer", () => {
+    const r = buildFrame(makePreset({ layers: [{ shape: "circle", hidden: true, formulas: { size: "1 +" } }] }));
+    expect(r.ok).toBe(false);
+  });
+});

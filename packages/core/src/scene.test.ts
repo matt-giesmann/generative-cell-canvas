@@ -200,3 +200,70 @@ describe("evaluateScene", () => {
     expect(out.layers[1].records.map((r) => r.values.size)).toEqual([3, 2, 2, 1]);
   });
 });
+
+describe("evaluateScene: hidden layers and the view filter", () => {
+  const three = (extra: object = {}) => ({
+    layers: [
+      { shape: "polygon", formulas: { size: "0.5" } },
+      { shape: "circle", hidden: true, formulas: { size: "0.25" } },
+      { shape: "oval", formulas: { size: "0.75" } },
+    ],
+    ...extra,
+  });
+
+  it("keeps every layer in index order; a hidden layer is not drawn and has no records", () => {
+    const out = run(three());
+    expect(out.layers.map((l) => l.shape)).toEqual(["polygon", "circle", "oval"]);
+    expect(out.layers.map((l) => l.drawn)).toEqual([true, false, true]);
+    expect(out.layers[1].records).toEqual([]);
+    expect(out.layers[2].records).toHaveLength(4);
+  });
+
+  it("marks every evaluated layer drawn: true when nothing is hidden", () => {
+    expect(run({ layers: [{ shape: "circle" }] }).layers[0].drawn).toBe(true);
+  });
+
+  it("still validates a hidden layer's formulas, with its layerIndex", () => {
+    const bad = { layers: [{ shape: "circle" }, { shape: "circle", hidden: true, formulas: { size: "1 +" } }] };
+    let err: unknown;
+    try { run(bad); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(FormulaError);
+    expect((err as FormulaError).layerIndex).toBe(1);
+    expect((err as FormulaError).property).toBe("size");
+    expect(() => run({ layers: [{ shape: "circle", hidden: true, formulas: { nope: "1" } }] })).toThrow(PipelineError);
+  });
+
+  it("reports no non-finite warnings for a hidden layer and evaluates no cells for it", () => {
+    const seen: number[] = [];
+    run({ layers: [{ shape: "circle", hidden: true, formulas: { size: "1 / 0" } }] }, { onNonFinite: (i: number) => seen.push(i) });
+    expect(seen).toEqual([]);
+    run({ layers: [{ shape: "circle", formulas: { size: "1 / 0" } }] }, { onNonFinite: (i: number) => seen.push(i) });
+    expect(seen).toEqual([0]);
+  });
+
+  it("reports equation warnings from the first drawn layer when layer 0 is hidden", () => {
+    const seen: string[] = [];
+    run(
+      { equations: [{ name: "eq", formula: "1 / 0" }], layers: [{ shape: "circle", hidden: true }, { shape: "circle" }, { shape: "circle" }] },
+      { onEquationNonFinite: (n: string) => seen.push(n) },
+    );
+    expect(seen).toEqual(["eq"]);
+  });
+
+  it("visibleLayers replaces the hidden rule: exactly the listed layers draw, even hidden ones", () => {
+    const out = run(three(), { visibleLayers: new Set([1]) });
+    expect(out.layers.map((l) => l.drawn)).toEqual([false, true, false]);
+    expect(out.layers[1].records).toHaveLength(4);
+    expect(run(three(), { visibleLayers: [0, 1] }).layers.map((l) => l.drawn)).toEqual([true, true, false]);
+    expect(run(three(), { visibleLayers: [] }).layers.map((l) => l.drawn)).toEqual([false, false, false]);
+  });
+
+  it("validates layers that the view filter leaves out", () => {
+    const bad = { layers: [{ shape: "circle" }, { shape: "circle", formulas: { size: "1 +" } }] };
+    expect(() => run(bad, { visibleLayers: [0] })).toThrow(FormulaError);
+  });
+
+  it("ignores filter indexes that name no layer", () => {
+    expect(run(three(), { visibleLayers: [7, -1] }).layers.map((l) => l.drawn)).toEqual([false, false, false]);
+  });
+});

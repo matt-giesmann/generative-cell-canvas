@@ -387,3 +387,18 @@ describe("renderSceneToSvg: custom polygons", () => {
     expect(empty).not.toContain("NaN");
   });
 });
+
+describe("renderSceneToSvg: undrawn layers", () => {
+  const spec = { layers: [{ shape: "circle" }, { shape: "polygon", hidden: true }, { shape: "oval" }] } as SceneSpec;
+  it("writes no group for a hidden layer and keeps data-layer numbers aligned with layer positions", () => {
+    const out = svg(one, spec, { width: 10 });
+    expect(out).toContain('data-layer="1"');
+    expect(out).not.toContain('data-layer="2"');
+    expect(out).toContain('data-layer="3"');
+  });
+  it("writes a hidden layer the view filter lists", () => {
+    const out = renderSceneToSvg(one, evaluateScene(one, spec, { seed: 1, visibleLayers: [1] }), { width: 10 });
+    expect(out).toContain('data-layer="2"');
+    expect(out).not.toContain('data-layer="1"');
+  });
+});

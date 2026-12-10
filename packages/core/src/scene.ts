@@ -27,6 +27,8 @@ export interface LayerSpec {
   shape: string;
   /** Name of one of the scene's `polygons`; required when `shape` is "custom", ignored otherwise. */
   polygon?: string;
+  /** Hidden layers are still validated but evaluate no cells and draw nothing (unless `SceneOptions.visibleLayers` lists them). */
+  hidden?: boolean;
   formulas?: Record<string, string>;
 }
 
@@ -42,8 +44,14 @@ export interface SceneSpec {
 
 export interface SceneOptions {
   seed: number;
+  /**
+   * A view filter: the zero-based layer indexes to draw. When given, exactly those layers draw, even hidden ones;
+   * every other layer is undrawn. When absent, every layer that is not `hidden` draws. Undrawn layers are still
+   * compiled and validated (errors keep their layerIndex), evaluate no cells and draw nothing.
+   */
+  visibleLayers?: ReadonlySet<number> | readonly number[];
   sliders?: Record<string, number>;
-  /** Called once per equation that produced non-finite values, from the first layer's pass only (every layer sees the same values). */
+  /** Called once per equation that produced non-finite values, from the first drawn layer's pass only (every layer sees the same values). */
   onEquationNonFinite?: (name: string, count: number, total: number) => void;
   /** Like the pipeline's onNonFinite, plus the zero-based layer index. */
   onNonFinite?: (layerIndex: number, property: string, count: number, total: number) => void;
@@ -53,6 +61,8 @@ export interface EvaluatedLayer {
   shape: string;
   /** The polygon a "custom" layer draws (resolved from the scene's polygons); absent for other shapes. */
   polygon?: PolygonSpec;
+  /** False for a hidden or filtered-out layer: `records` is then empty and renderers draw nothing. The layer keeps its index. */
+  drawn: boolean;
   records: CellRecord[];
 }
 
@@ -146,20 +156,28 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
     }
   }
 
+  const filter = opts.visibleLayers === undefined ? undefined : new Set(opts.visibleLayers);
+  const isDrawn = (i: number): boolean => (filter ? filter.has(i) : scene.layers[i].hidden !== true);
+  // Equations are the same in every layer: report their non-finite values once, from the first layer that evaluates cells.
+  let firstDrawn = -1;
+  for (let i = 0; i < scene.layers.length && firstDrawn < 0; i++) if (isDrawn(i)) firstDrawn = i;
+
   const layers: EvaluatedLayer[] = [];
   for (let i = 0; i < scene.layers.length; i++) {
     const layer = scene.layers[i];
+    const drawn = isDrawn(i);
     try {
       const records = evaluateGrid(grid, {
         formulas: layer.formulas ?? {},
         seed: opts.seed,
         sliders: opts.sliders,
         equations: scene.equations,
-        onEquationNonFinite: i === 0 ? opts.onEquationNonFinite : undefined,
+        onEquationNonFinite: i === firstDrawn ? opts.onEquationNonFinite : undefined,
         onNonFinite: opts.onNonFinite ? (p, c, t) => opts.onNonFinite!(i, p, c, t) : undefined,
         omit: unusedShapeProperties(layer.shape),
+        validateOnly: !drawn,
       });
-      layers.push({ shape: layer.shape, ...(layer.shape === "custom" ? { polygon: polygons.get(layer.polygon as string) } : {}), records });
+      layers.push({ shape: layer.shape, drawn, ...(layer.shape === "custom" ? { polygon: polygons.get(layer.polygon as string) } : {}), records });
     } catch (err) {
       // Problems in a slider or an equation belong to no layer.
       if (err instanceof FormulaError) {

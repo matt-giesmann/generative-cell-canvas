@@ -29,7 +29,7 @@ export function evaluateDirect(preset: Preset, seed: number = preset.seed): { gr
     grid,
     {
       background: { ...preset.background },
-      layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), formulas: { ...l.formulas } })),
+      layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.hidden === true ? { hidden: true } : {}), formulas: { ...l.formulas } })),
       polygons: preset.polygons,
     },
     { seed, sliders: Object.fromEntries(preset.sliders.map((s) => [s.name, s.value])) }

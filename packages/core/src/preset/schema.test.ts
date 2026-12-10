@@ -338,3 +338,28 @@ describe("migratePreset", () => {
     expect(r).toEqual({ ok: false, errors: ["Cannot upgrade a version 1 preset: no migration to version 2"] });
   });
 });
+
+describe("layer hidden", () => {
+  const base = (layer: object) => ({
+    version: 1, grid: { kind: "square", cols: 2, rows: 2 }, seed: 1,
+    background: { hue: 0, saturation: 0, lightness: 0.1 }, sliders: [], layers: [layer],
+  });
+  it("is optional and accepted as a boolean", () => {
+    const r = parsePreset(base({ shape: "circle", hidden: true, formulas: {} }));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.preset.layers[0].hidden).toBe(true);
+    expect(parsePreset(base({ shape: "circle", formulas: {} })).ok).toBe(true);
+  });
+  it("rejects a non-boolean", () => {
+    expect(parsePreset(base({ shape: "circle", hidden: "yes", formulas: {} })).ok).toBe(false);
+  });
+  it("serializes only true, between name and formulas", () => {
+    const r = parsePreset(base({ shape: "circle", name: "A", hidden: true, formulas: {} }));
+    if (!r.ok) throw new Error("parse");
+    const layer = JSON.parse(serializePreset(r.preset)).layers[0];
+    expect(Object.keys(layer)).toEqual(["shape", "name", "hidden", "formulas"]);
+    const f = parsePreset(base({ shape: "circle", hidden: false, formulas: {} }));
+    if (!f.ok) throw new Error("parse");
+    expect("hidden" in JSON.parse(serializePreset(f.preset)).layers[0]).toBe(false);
+  });
+});

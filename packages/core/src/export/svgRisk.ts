@@ -44,8 +44,9 @@ const RING_STROKE = 280;
  * (widths up to the web's 8192); wider exports of heavy scenes can exceed it.
  */
 export function estimateSvgBytes(scene: EvaluatedScene): number {
-  let total = FIXED + scene.layers.length * GROUP;
+  let total = FIXED + scene.layers.filter((l) => l.drawn).length * GROUP;
   for (const layer of scene.layers) {
+    if (!layer.drawn) continue;
     // Fixed bytes of the fill and stroke elements of this shape, and how many vertices a star or polygon prints.
     let fillBytes = CIRCLE_FILL;
     let strokeBytes = CIRCLE_STROKE;

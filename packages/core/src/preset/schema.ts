@@ -19,6 +19,8 @@ export interface PresetLayer {
   name?: string;
   /** For shape "custom": the name of one of the preset's polygons. Not allowed for other shapes. */
   polygon?: string;
+  /** True to skip the layer when drawing (it is still validated). Saved only when true. */
+  hidden?: boolean;
   /** Property name to formula text. Missing or blank means the property default. */
   formulas: Record<string, string>;
 }
@@ -121,6 +123,7 @@ const layerSchema = z.strictObject({
     .min(1, "must not be empty")
     .max(PRESET_LIMITS.polygonNameLength, `is too long (the limit is ${PRESET_LIMITS.polygonNameLength} characters)`)
     .optional(),
+  hidden: z.boolean("must be true or false").optional(),
   formulas: formulasSchema,
 });
 
@@ -311,7 +314,7 @@ export function serializePreset(preset: Preset): string {
       saturation: preset.background.saturation,
       lightness: preset.background.lightness,
     },
-    layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...l.formulas } })),
+    layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), ...(l.hidden === true ? { hidden: true } : {}), formulas: { ...l.formulas } })),
     sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
     ...(preset.equations && preset.equations.length > 0
       ? { equations: preset.equations.map((e) => ({ name: e.name, formula: e.formula })) }

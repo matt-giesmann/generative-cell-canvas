@@ -139,3 +139,14 @@ describe("estimateSvgBytes for custom polygons", () => {
     expect(estimateSvgBytes(sceneOf(256))).toBeGreaterThan(estimateSvgBytes(sceneOf(3)) * 10);
   });
 });
+
+describe("estimateSvgBytes: undrawn layers", () => {
+  it("counts neither the cells nor the group of a hidden layer", () => {
+    const g = createSquareGrid(3, 3);
+    const est = (spec: object, opts: object = {}) => estimateSvgBytes(evaluateScene(g, spec as never, { seed: 1, ...opts }));
+    const shown = est({ layers: [{ shape: "circle" }] });
+    expect(est({ layers: [{ shape: "circle" }, { shape: "circle", hidden: true }] })).toBe(shown);
+    expect(est({ layers: [{ shape: "circle", hidden: true }] })).toBeLessThan(shown);
+    expect(est({ layers: [{ shape: "circle", hidden: true }] }, { visibleLayers: [0] })).toBe(shown);
+  });
+});

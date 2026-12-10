@@ -169,3 +169,19 @@ describe("renderScene", () => {
     }
   });
 });
+
+describe("renderScene: undrawn layers", () => {
+  it("draws nothing for a hidden layer and honours the view filter", () => {
+    const g = createSquareGrid(1, 1);
+    const spec = { layers: [{ shape: "circle" }, { shape: "circle", hidden: true }] } as SceneSpec;
+    const arcs = (opts: object = {}) => {
+      const ctx = new FakeCtx();
+      renderScene(ctx, g, evaluateScene(g, spec, { seed: 1, ...opts }), 10, 10);
+      return ctx.ops.filter((o) => o.op === "arc").length;
+    };
+    expect(arcs()).toBe(1);
+    expect(arcs({ visibleLayers: [1] })).toBe(1);
+    expect(arcs({ visibleLayers: [0, 1] })).toBe(2);
+    expect(arcs({ visibleLayers: [] })).toBe(0);
+  });
+});

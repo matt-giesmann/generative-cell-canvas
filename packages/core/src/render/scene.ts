@@ -138,6 +138,7 @@ export function renderScene(
   }
 
   for (const layer of scene.layers) {
+    if (!layer.drawn) continue;
     for (const { cell, values } of layer.records) {
       const plan = planShape(layer.shape, values, cell, sx, sy, layer.polygon);
       if (!plan) continue;

@@ -162,6 +162,8 @@ export interface PipelineOptions {
    * one is still an error. Used for the shape-specific properties a layer's shape does not use.
    */
   omit?: readonly string[];
+  /** Compile and validate everything but evaluate no cells: returns no records and reports nothing non-finite. */
+  validateOnly?: boolean;
 }
 
 export interface CellRecord {
@@ -220,6 +222,8 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
       throw err;
     }
   }
+
+  if (opts.validateOnly) return [];
 
   const omit = new Set(opts.omit ?? []);
   const props = Object.entries(PROPERTY_DEFAULTS)

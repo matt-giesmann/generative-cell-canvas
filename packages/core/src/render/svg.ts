@@ -145,6 +145,7 @@ export function renderSceneToSvg(grid: Grid, scene: EvaluatedScene, opts: SvgOpt
   }
 
   scene.layers.forEach((layer, index) => {
+    if (!layer.drawn) return; // data-layer stays the layer's position, so the numbers of the others do not shift
     push(`<g data-layer="${index + 1}" data-shape="${xmlEscape(layer.shape)}" stroke-linejoin="miter" stroke-miterlimit="10">`);
     for (const { cell, values } of layer.records) {
       const plan = planShape(layer.shape, values, cell, sx, sy, layer.polygon);
