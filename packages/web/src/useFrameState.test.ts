@@ -188,3 +188,17 @@ describe("useFrameState", () => {
     expect(result.current.pending).toBe(false);
   });
 });
+
+describe("useFrameState: hidden layers", () => {
+  it("recomputes when a layer is hidden, but not when only a layer name changes", () => {
+    const a = initialState();
+    const { result, rerender } = mount(a, 0);
+    const first = result.current.result;
+    rerender({ state: reducer(a, { type: "setLayerName", index: 0, name: "x" }) });
+    expect(result.current.result).toBe(first);
+    rerender({ state: reducer(a, { type: "setLayerHidden", index: 0, hidden: true }) });
+    expect(result.current.result).not.toBe(first);
+    const r = result.current.result;
+    expect(r.ok && r.frame.scene.layers.map((l) => l.drawn)).toEqual([false, true]);
+  });
+});

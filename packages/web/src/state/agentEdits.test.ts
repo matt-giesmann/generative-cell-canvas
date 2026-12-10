@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PRESET_LIMITS } from "@gcc/core";
 import type { Edit } from "@gcc/bridge";
 import { applyEdits, type ApplyEditsResult } from "./agentEdits";
-import { initialState, step, type EditorState } from "./editorState";
+import { initialState, step, type EditorState, type StepAction } from "./editorState";
 import { toPreset } from "./toPreset";
 import { computeFrame } from "../evaluate";
 
@@ -664,5 +664,15 @@ describe("batches", () => {
     const r = ok(scene(), edits);
     expect(r.applied).toBe(100);
     expect(r.state.seed).toBe(99);
+  });
+});
+
+describe("applyEdits: hidden counts as content", () => {
+  it("a result that differs only in hidden is a change, not a no-op", () => {
+    const s = initialState();
+    const hide = (st: EditorState, a: StepAction): EditorState => ({ ...st, layers: st.layers.map((l, i) => (i === 0 ? { ...l, hidden: true } : l)) });
+    const r = applyEdits(s, [{ op: "setSeed", seed: 1 }], hide as never);
+    expect(r.ok && r.state).not.toBe(s);
+    expect(r.ok && r.warnings).toEqual([]);
   });
 });

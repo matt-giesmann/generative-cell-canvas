@@ -222,3 +222,12 @@ describe("computeFrame formula details", () => {
     if (!r.ok) expect(r.formula).toBeUndefined();
   });
 });
+
+describe("computeFrame: view filter", () => {
+  it("passes a filter on to the scene and records it on the frame; errors in layers it leaves out are still reported", () => {
+    const s = withFormula(reducer(base(), { type: "addLayer" }), 2, "size", "1 +");
+    const r = computeFrame(s, 600, [0]);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.layerIndex).toBe(2);
+  });
+});

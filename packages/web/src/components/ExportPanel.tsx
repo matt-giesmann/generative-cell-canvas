@@ -3,7 +3,7 @@ import {
   describeExportRisk, describeSvgRisk, estimateSvgBytes, EXPORT_WIDTH_PRESETS, exportSize, MAX_EXPORT_WIDTH,
   MIN_EXPORT_WIDTH, parseExportWidth, type ExportRisk,
 } from "@gcc/core";
-import type { FrameInput, FrameResult } from "../evaluate";
+import { computeFrame, type FrameInput, type FrameResult } from "../evaluate";
 import { ExportError } from "../export/errors";
 import { frameForExport } from "../export/frameForExport";
 import { renderPng } from "../export/png";
@@ -61,7 +61,9 @@ export function ExportPanel({ input, result, pending, name, storage }: Props) {
     saveExportSettings(store, { width, transparent });
   }, [width, transparent, store]);
 
-  const frame = result.ok ? result.frame : null;
+  // The size estimates describe what an export would make, never the spotlighted view on the canvas.
+  const full = useMemo(() => (result.ok && result.frame.viewLayers !== undefined ? computeFrame(input) : result), [result, input]);
+  const frame = full.ok ? full.frame : null;
   const pngRisk = frame && width !== null ? describeExportRisk(exportSize(frame.grid, width)) : null;
   const svgBytes = useMemo(() => (frame ? estimateSvgBytes(frame.scene) : null), [frame]);
   const svgRisk = frame && svgBytes !== null ? describeSvgRisk(frame.grid, svgBytes) : null;

@@ -13,6 +13,8 @@ export interface LayerState {
   formulas: Record<string, string>;
   /** Name of the polygon a `custom` layer draws. Kept when the shape changes away, so switching back restores it. */
   polygon?: string;
+  /** True to skip the layer when drawing (saved with the scene). Absent when shown: only `true` is ever stored. */
+  hidden?: boolean;
 }
 
 export interface SliderState {
@@ -55,6 +57,11 @@ export interface EditorState {
   sliders: SliderState[];
   equations: EquationState[];
   polygons: PolygonState[];
+  /**
+   * Ids of the layers spotlighted on the canvas (view only, NOT content: no revision, not saved, not in the Log,
+   * not seen by exports or the agent). While any is set, the canvas draws only those layers, hidden or not.
+   */
+  spotlight: number[];
   nextId: number;
   /** Bumped by every loadScene/loadPreset, so views holding a local draft of the scene can start over. */
   loadCount: number;
@@ -91,7 +98,7 @@ export interface SceneLoad {
   cols?: number;
   rows?: number;
   background: Background;
-  layers: { shape: string; polygon?: string; name?: string; formulas?: Record<string, string> }[];
+  layers: { shape: string; polygon?: string; name?: string; hidden?: boolean; formulas?: Record<string, string> }[];
   /** The scene's equations; absent means none (equations belong to the scene, unlike sliders). */
   equations?: { name: string; formula: string }[];
   /** The scene's polygons; absent means none (they belong to the scene like equations). */
@@ -105,7 +112,7 @@ export interface PresetLoad {
   rowsText: string;
   seed: number;
   background: Background;
-  layers: { shape: string; polygon?: string; name?: string; formulas: Record<string, string> }[];
+  layers: { shape: string; polygon?: string; name?: string; hidden?: boolean; formulas: Record<string, string> }[];
   sliders: Omit<SliderState, "id">[];
   equations: Omit<EquationState, "id">[];
   polygons: Omit<PolygonState, "id">[];
@@ -120,7 +127,7 @@ export function presetToLoad(preset: Preset): PresetLoad {
     rowsText: String(Math.min(MAX_DIM, Math.max(MIN_DIM, preset.grid.rows))),
     seed: preset.seed,
     background: { ...preset.background },
-    layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...l.formulas } })),
+    layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), ...(l.hidden === true ? { hidden: true } : {}), formulas: { ...l.formulas } })),
     sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
     equations: (preset.equations ?? []).map((e) => ({ name: e.name, formula: e.formula })),
     polygons: (preset.polygons ?? []).map((p) => ({ name: p.name, points: p.points.map(([x, y]): [number, number] => [x, y]), fillRule: p.fillRule ?? "nonzero" })),
@@ -139,6 +146,9 @@ export type Action =
   | { type: "selectLayer"; index: number }
   | { type: "setShape"; index: number; shape: string }
   | { type: "setLayerName"; index: number; name: string }
+  | { type: "setLayerHidden"; index: number; hidden: boolean }
+  | { type: "toggleSpotlight"; index: number }
+  | { type: "clearSpotlight" }
   | { type: "setFormula"; index: number; property: string; text: string }
   | { type: "addSlider" }
   | { type: "updateSlider"; id: number; patch: Partial<Omit<SliderState, "id">> }
@@ -162,7 +172,7 @@ export type Action =
 const clampIndex = (i: number, n: number) => (n === 0 ? 0 : Math.min(Math.max(i, 0), n - 1));
 
 function layersFrom(scene: SceneLoad, firstId: number): LayerState[] {
-  return scene.layers.map((l, i) => ({ id: firstId + i, shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), formulas: { ...(l.formulas ?? {}) } }));
+  return scene.layers.map((l, i) => ({ id: firstId + i, shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), ...(l.hidden === true ? { hidden: true } : {}), formulas: { ...(l.formulas ?? {}) } }));
 }
 
 /** A fresh state: the given preset (default: the first shipped one) loaded into an empty editor. */
@@ -179,6 +189,7 @@ export function initialState(preset: Preset = SHIPPED_PRESETS[0]): EditorState {
       sliders: [],
       equations: [],
       polygons: [],
+      spotlight: [],
       nextId: 1,
       loadCount: 0,
       revision: 0,
@@ -267,6 +278,7 @@ function reduceOne(state: EditorState, action: Action): EditorState {
         ...state,
         ...state.agentUndo.before,
         selected: clampIndex(state.selected, state.agentUndo.before.layers.length),
+        spotlight: keepExisting(state.spotlight, state.agentUndo.before.layers),
         // no loadCount bump (see applyAgentPreset): the Scene panel keeps its draft and shows that the scene changed
         agentUndo: null,
       };
@@ -300,7 +312,7 @@ export function step(state: EditorState, action: StepAction): EditorState {
       if (!state.layers[action.index]) return state;
       const layers = state.layers.filter((_, i) => i !== action.index);
       const shifted = action.index < state.selected ? state.selected - 1 : state.selected;
-      return { ...state, layers, selected: clampIndex(shifted, layers.length) };
+      return { ...state, layers, selected: clampIndex(shifted, layers.length), spotlight: keepExisting(state.spotlight, layers) };
     }
     case "moveLayer": {
       const from = action.index;
@@ -320,6 +332,19 @@ export function step(state: EditorState, action: StepAction): EditorState {
       if (!current || (current.name ?? "") === action.name) return state;
       return updateLayer(state, action.index, (l) => ({ ...l, name: action.name }));
     }
+    case "setLayerHidden": {
+      const current = state.layers[action.index];
+      if (!current || (current.hidden === true) === action.hidden) return state;
+      return updateLayer(state, action.index, ({ hidden: _was, ...rest }) => (action.hidden ? { ...rest, hidden: true } : rest));
+    }
+    case "toggleSpotlight": {
+      const layer = state.layers[action.index];
+      if (!layer) return state;
+      const on = state.spotlight.includes(layer.id);
+      return { ...state, spotlight: on ? state.spotlight.filter((id) => id !== layer.id) : [...state.spotlight, layer.id] };
+    }
+    case "clearSpotlight":
+      return state.spotlight.length === 0 ? state : { ...state, spotlight: [] };
     case "setFormula":
       return updateLayer(state, action.index, (l) => ({ ...l, formulas: { ...l.formulas, [action.property]: action.text } }));
     case "addSlider": {
@@ -432,13 +457,14 @@ export function step(state: EditorState, action: StepAction): EditorState {
         selected: 0,
         equations,
         polygons,
+        spotlight: [],
         nextId: state.nextId + layers.length + equations.length + polygons.length,
         loadCount: state.loadCount + 1,
       };
     }
     case "loadPreset": {
       const p = presetToLoad(action.preset);
-      const layers: LayerState[] = p.layers.map((l, i) => ({ id: state.nextId + i, shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), formulas: l.formulas }));
+      const layers: LayerState[] = p.layers.map((l, i) => ({ id: state.nextId + i, shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), ...(l.hidden === true ? { hidden: true } : {}), formulas: l.formulas }));
       const sliders: SliderState[] = p.sliders.map((s, i) => ({ id: state.nextId + layers.length + i, ...s }));
       const equations: EquationState[] = p.equations.map((e, i) => ({ id: state.nextId + layers.length + sliders.length + i, ...e }));
       const polygons: PolygonState[] = p.polygons.map((q, i) => ({ id: state.nextId + layers.length + sliders.length + equations.length + i, ...q }));
@@ -454,6 +480,7 @@ export function step(state: EditorState, action: StepAction): EditorState {
         sliders,
         equations,
         polygons,
+        spotlight: [],
         nextId: state.nextId + layers.length + sliders.length + equations.length + polygons.length,
         loadCount: state.loadCount + 1,
       };
@@ -472,6 +499,25 @@ function applySliderPatch(s: SliderState, patch: Partial<Omit<SliderState, "id">
   if (Number.isFinite(next.value)) next.value = Math.min(next.max, Math.max(next.min, next.value));
   else next.value = s.value;
   return next;
+}
+
+/** The spotlighted ids that still name a layer (a spotlight never holds a layer that is gone). */
+function keepExisting(spotlight: number[], layers: LayerState[]): number[] {
+  const kept = spotlight.filter((id) => layers.some((l) => l.id === id));
+  return kept.length === spotlight.length ? spotlight : kept;
+}
+
+/**
+ * The layer indexes the canvas should draw while a spotlight is active (ascending, from the spotlighted ids to the
+ * layers' current positions), or undefined when no layer is spotlighted (draw every layer that is not hidden).
+ */
+export function spotlightIndexes(state: Pick<EditorState, "layers" | "spotlight">): number[] | undefined {
+  if (state.spotlight.length === 0) return undefined;
+  const out: number[] = [];
+  state.layers.forEach((l, i) => {
+    if (state.spotlight.includes(l.id)) out.push(i);
+  });
+  return out.length > 0 ? out : undefined;
 }
 
 function updateLayer(state: EditorState, index: number, change: (l: LayerState) => LayerState): EditorState {
@@ -541,6 +587,7 @@ export function toSceneSpec(state: Pick<EditorState, "background" | "layers"> & 
       shape: l.shape,
       ...(l.shape === "custom" && l.polygon !== undefined ? { polygon: l.polygon } : {}),
       ...(l.name !== undefined && l.name.trim() !== "" ? { name: l.name.trim() } : {}),
+      ...(l.hidden === true ? { hidden: true } : {}),
       formulas: Object.fromEntries(Object.entries(l.formulas).filter(([, text]) => text.trim() !== "")),
     })),
     ...(equations.length > 0 ? { equations } : {}),
@@ -584,13 +631,14 @@ export function parseSceneJson(text: string): ParseResult {
 
   const layers: SceneLoad["layers"] = [];
   for (let i = 0; i < obj.layers.length; i++) {
-    const layer = obj.layers[i] as { shape?: unknown; polygon?: unknown; name?: unknown; formulas?: unknown } | null;
+    const layer = obj.layers[i] as { shape?: unknown; polygon?: unknown; name?: unknown; hidden?: unknown; formulas?: unknown } | null;
     if (layer === null || typeof layer !== "object" || Array.isArray(layer)) {
       return { ok: false, error: `Layer ${i + 1} must be an object` };
     }
     if (typeof layer.shape !== "string") return { ok: false, error: `Layer ${i + 1}: shape must be text` };
     if (layer.name !== undefined && typeof layer.name !== "string") return { ok: false, error: `Layer ${i + 1}: name must be text` };
     if (layer.polygon !== undefined && typeof layer.polygon !== "string") return { ok: false, error: `Layer ${i + 1}: polygon must be text` };
+    if (layer.hidden !== undefined && typeof layer.hidden !== "boolean") return { ok: false, error: `Layer ${i + 1}: hidden must be true or false` };
     // No prototype, so a "__proto__" key is a real entry that core can reject, not a silently ignored assignment.
     const formulas: Record<string, string> = Object.create(null);
     if (layer.formulas !== undefined) {
@@ -602,7 +650,7 @@ export function parseSceneJson(text: string): ParseResult {
         formulas[name] = value;
       }
     }
-    layers.push({ shape: layer.shape, ...(layer.polygon !== undefined ? { polygon: layer.polygon } : {}), ...(layer.name !== undefined ? { name: layer.name } : {}), formulas });
+    layers.push({ shape: layer.shape, ...(layer.polygon !== undefined ? { polygon: layer.polygon } : {}), ...(layer.name !== undefined ? { name: layer.name } : {}), ...(layer.hidden === true ? { hidden: true } : {}), formulas });
   }
 
   let equations: { name: string; formula: string }[] | undefined;

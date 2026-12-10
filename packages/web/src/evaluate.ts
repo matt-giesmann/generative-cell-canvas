@@ -22,6 +22,11 @@ export interface Frame {
   width: number;
   height: number;
   warnings: string[];
+  /**
+   * Set only on a canvas frame drawn through a view filter (the spotlight): the layer indexes it draws. Such a frame
+   * is for the screen only and must never be exported or sent to the agent (see `frameForExport`).
+   */
+  viewLayers?: readonly number[];
 }
 
 /** Where a formula failed; `equation` is set when it is an equation's formula rather than a layer property's. */
@@ -79,7 +84,7 @@ export function describeError(err: unknown): { error: string; layerIndex?: numbe
 }
 
 /** Evaluate the whole editor state. Never throws: errors come back as `{ ok: false }`. */
-export function computeFrame(state: FrameInput, targetWidth: number = SIZE): FrameResult {
+export function computeFrame(state: FrameInput, targetWidth: number = SIZE, visibleLayers?: readonly number[]): FrameResult {
   const cols = parseDim(state.colsText);
   const rows = parseDim(state.rowsText);
   if (!cols || !rows) {
@@ -98,13 +103,14 @@ export function computeFrame(state: FrameInput, targetWidth: number = SIZE): Fra
     const scene = evaluateScene(grid, toSceneSpec(state), {
       seed: state.seed,
       sliders: toSliderValues(state.sliders),
+      ...(visibleLayers !== undefined ? { visibleLayers } : {}),
       onEquationNonFinite: (name, count, total) => warnings.push(`equation ${name}: ${count} of ${total} cells were not finite numbers`),
       onNonFinite: (layer, property, count, total) =>
         warnings.push(`layer ${layer + 1} ${property}: ${count} of ${total} cells were not finite numbers; the default is used there`),
     });
     const size = canvasSize(grid, targetWidth);
     if (size.capped) warnings.push(`canvas height limited to ${MAX_CANVAS_HEIGHT} px; width reduced to ${size.width} px`);
-    return { ok: true, frame: { grid, scene, width: size.width, height: size.height, warnings } };
+    return { ok: true, frame: { grid, scene, width: size.width, height: size.height, warnings, ...(visibleLayers !== undefined ? { viewLayers: visibleLayers } : {}) } };
   } catch (err) {
     return { ok: false, ...describeError(err) };
   }

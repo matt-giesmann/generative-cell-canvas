@@ -28,6 +28,7 @@ export function toPreset(state: FrameInput, name?: string): ParsePresetResult {
       shape: l.shape,
       ...(l.shape === "custom" && l.polygon !== undefined ? { polygon: l.polygon } : {}),
       ...(l.name !== undefined && l.name.trim() !== "" ? { name: l.name.trim() } : {}),
+      ...(l.hidden === true ? { hidden: true } : {}),
       formulas: Object.fromEntries(Object.entries(l.formulas).filter(([, text]) => text.trim() !== "")),
     })),
     sliders: [...byName.values()].map(({ name: n, value, min, max, step }) => ({ name: n, value, min, max, step })),

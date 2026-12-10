@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { computeFrame, SIZE, parseDim, type FrameInput, type FrameResult } from "./evaluate";
-import type { EditorState } from "./state/editorState";
+import { spotlightIndexes, type EditorState } from "./state/editorState";
 
 /** Trailing wait before a large grid is recomputed after an edit. */
 export const FRAME_DELAY_MS = 120;
@@ -45,7 +45,7 @@ function sameImage(a: FrameInput, b: FrameInput): boolean {
     a.layers.length === b.layers.length &&
     a.layers.every((l, i) => {
       const m = b.layers[i];
-      return l === m || (l.id === m.id && l.shape === m.shape && l.polygon === m.polygon && shallowEqual(l.formulas, m.formulas));
+      return l === m || (l.id === m.id && l.shape === m.shape && l.polygon === m.polygon && l.hidden === m.hidden && shallowEqual(l.formulas, m.formulas));
     })
   );
 }
@@ -61,22 +61,41 @@ function useImageInput(input: FrameInput): FrameInput {
   return sameImage(stable, input) ? stable : input;
 }
 
+/** The spotlight as layer indexes (undefined when none), with the identity of the previous array while the indexes are the same. */
+function useSpotlightFilter(state: EditorState): number[] | undefined {
+  const next = spotlightIndexes(state);
+  const prev = useRef(next);
+  if (prev.current !== next && !(prev.current && next && prev.current.length === next.length && prev.current.every((v, i) => v === next[i]))) prev.current = next;
+  return prev.current;
+}
+
+/** What the canvas draws: the image input plus the view filter. */
+interface ViewInput {
+  input: FrameInput;
+  visible: number[] | undefined;
+}
+
 /** Cells in the grid the input describes; 0 when the size text is invalid (that is a cheap error). */
-function cellCount(input: FrameInput): number {
+function cellCount({ input }: ViewInput): number {
   const cols = parseDim(input.colsText);
   const rows = parseDim(input.rowsText);
   return cols && rows ? cols.value * rows.value : 0;
 }
 
 /**
- * Evaluate the editor state. With `delayMs` 0 (the default) every change is computed during render, as before.
+ * Evaluate the editor state for the CANVAS: the frame is drawn through the spotlight (`Frame.viewLayers`), unlike
+ * the input from `useFrameInput`, which exports and the agent use and which never carries it.
+ * With `delayMs` 0 (the default) every change is computed during render, as before.
  * With a delay, edits to a grid above IMMEDIATE_CELLS wait until `delayMs` after the last change; meanwhile
  * `result` stays the result for the last computed input (the previous frame, or the previous error) and
  * `pending` is true. While edits keep arriving, a result is still computed at least every `maxWaitMs`.
  * `targetWidth` is the picture width to compute at; a change recomputes at once (the caller debounces it).
  */
 export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_WAIT_MS, targetWidth: number = SIZE): { result: FrameResult; pending: boolean } {
-  const input = useImageInput(useFrameInput(state));
+  const image = useImageInput(useFrameInput(state));
+  const visible = useSpotlightFilter(state);
+  // The spotlight is part of what is shown, so it goes through the same debounce as the rest.
+  const input = useMemo<ViewInput>(() => ({ input: image, visible }), [image, visible]);
   const cells = useMemo(() => cellCount(input), [input]);
   const immediate = delayMs <= 0 || cells <= IMMEDIATE_CELLS;
 
@@ -104,7 +123,7 @@ export function useFrameState(state: EditorState, delayMs = 0, maxWaitMs = MAX_W
     return () => clearTimeout(id);
   }, [input, immediate, shown, delayMs, maxWaitMs]);
 
-  const result = useMemo(() => computeFrame(effective, targetWidth), [effective, targetWidth]);
+  const result = useMemo(() => computeFrame(effective.input, targetWidth, effective.visible), [effective, targetWidth]);
   return { result, pending: effective !== input };
 }
 

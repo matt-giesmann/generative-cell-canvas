@@ -504,3 +504,30 @@ describe("unknown methods", () => {
     expect(f.code).toBe("unknown_method");
   });
 });
+
+describe("spotlight is invisible to the agent", () => {
+  it("get_state and screenshot ignore a spotlighted (filtered) shown result", async () => {
+    const base = harness();
+    const spotlit = reducer(base.state, { type: "toggleSpotlight", index: 0 });
+    const filtered = computeFrame(spotlit, 600, [0]);
+    expect(filtered.ok && filtered.frame.viewLayers).toEqual([0]);
+    const run = async (state: EditorState, shown: ReturnType<typeof computeFrame>) => {
+      const canvases: HTMLCanvasElement[] = [];
+      const api: BridgeApi = {
+        ...base.api,
+        snapshot: () => ({ ...base.api.snapshot(), state, result: shown }),
+        createCanvas: () => { const c = document.createElement("canvas"); canvases.push(c); return c; },
+      };
+      const handler = createHandlers(api);
+      const st = await handler("get_state", {});
+      await handler("screenshot", { width: 64 });
+      return { st, arcs: contextOf(canvases[0]).arc.mock.calls.length + contextOf(canvases[0]).lineTo.mock.calls.length };
+    };
+    const plain = await run(base.state, computeFrame(base.state));
+    const withSpot = await run(spotlit, filtered);
+    expect(withSpot.arcs).toBe(plain.arcs);
+    expect(withSpot.arcs).toBeGreaterThan(0);
+    expect(withSpot.st).toEqual(plain.st);
+    expect(JSON.stringify(withSpot.st)).not.toMatch(/spotlight/i);
+  });
+});

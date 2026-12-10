@@ -225,3 +225,20 @@ describe("useChangeLog", () => {
     expect(result.current.entries).toHaveLength(2);
   });
 });
+
+describe("useChangeLog: hidden and spotlight", () => {
+  it("records a hide as one entry and records no entry for spotlight changes", () => {
+    const { a, result, rerender } = setup();
+    const spot = reducer(a, { type: "toggleSpotlight", index: 0 });
+    rerender({ s: spot, r: OK });
+    advance(5000);
+    rerender({ s: reducer(spot, { type: "clearSpotlight" }), r: OK });
+    advance(5000);
+    expect(result.current.entries).toEqual([]);
+    const hidden = reducer(spot, { type: "setLayerHidden", index: 0, hidden: true });
+    rerender({ s: hidden, r: OK });
+    advance(1000);
+    expect(result.current.entries).toHaveLength(1);
+    expect(result.current.entries[0].changes).toEqual([{ label: "Layer 1 · hidden", before: "no", after: "yes" }]);
+  });
+});

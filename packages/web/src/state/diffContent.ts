@@ -37,6 +37,7 @@ function layerChanges(prev: LayerState[], next: LayerState[], replaced: boolean,
     if ((old.name ?? "").trim() !== (l.name ?? "").trim()) {
       out.push({ label: `Layer ${i + 1} name`, before: shown(old.name ?? ""), after: shown(l.name ?? "") });
     }
+    if ((old.hidden === true) !== (l.hidden === true)) out.push({ label: `${label} · hidden`, before: old.hidden === true ? "yes" : "no", after: l.hidden === true ? "yes" : "no" });
     if (old.shape !== l.shape) out.push({ label: `${label} · shape`, before: old.shape, after: l.shape });
     if (old.polygon !== l.polygon && (old.shape === "custom" || l.shape === "custom") && !(old.polygon !== undefined && renames.get(old.polygon) === l.polygon)) {
       out.push({ label: `${label} · polygon`, before: old.polygon ?? "(none)", after: l.polygon ?? "(none)" });
