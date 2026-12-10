@@ -43,14 +43,14 @@ Blue-noise spacing, a preset-level field dropdown, GLSL ports (still required la
 - `packages/core/src/formula/fields.ts` holds `rand`, `gauss`, `perlin`, `fbm`, `ridged`, `worley` as written above; the
   compiler takes a `[min, max]` arity range, and `FUNCTION_DOCS` lists all six with signatures. `noise` and the shipped
   fingerprints did not change.
-- Sampling note: `x` and `y` are integer columns and rows, and gradient noise is flat at integer lattice points. A field
-  such as `fbm(x*4, y*4, 4)` (the example from the decisions) is therefore almost constant (spread about 0.05, measured
-  sd of the 20 x 20 grid), and the picture mostly shows the other formulas. Scale by a fraction (`x*0.3`) or use `u`, `v`
-  (for example `fbm(u*6, v*6, 4)`) to see the structure. `rand`, `gauss` and `worley`-style per-cell use want plain `x`, `y`.
+- Sampling note (fixed after the first browser check): gradient noise is flat at integer lattice points, so `fbm(x*4, y*4, 4)`
+  was almost constant (spread about 0.05). `perlin` now shifts its input by a fixed non-integer offset (+0.37, +0.71; fbm and
+  ridged keep their per-octave non-integer offsets), so whole-number inputs vary (spread over a 20 x 20 grid is above 0.3,
+  tested). `noise`, `rand`, `gauss`, `worley` and the shipped fingerprints are unchanged.
 
 Real-browser check (Chromium via Playwright, own dev server on port 5199):
 
-- Equation `eq1` used in `size` (layer spotlighted): `fbm(x*4, y*4, 4)` runs and gives a low-contrast field as noted above;
+- Equation `eq1` used in `size` (layer spotlighted): `fbm(x*4, y*4, 4)` gave a nearly flat field before the offset fix (not re-checked in the browser after it; unit-tested);
   `fbm(x*0.3, y*0.3, 4)` gives clearly varying sizes. Swapped to `perlin`, `worley`, `rand(x, y)`, `ridged`, `gauss(x, y)`:
   each gave a different canvas (distinct pixel hashes), `gauss(x, y, 7)` differed from `gauss(x, y)` (the seed argument works).
 - Wrong arity shows a clear message on the equation and in the status bar: `'rand' takes 2 to 3 arguments, got 1`,

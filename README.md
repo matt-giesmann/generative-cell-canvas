@@ -85,8 +85,8 @@ status bar under the picture shows formula errors on every tab.
   feature point). Octaves are 1 to 8. The optional last argument is a seed for that one call, mixed with the preset
   seed, so two fields in one formula can differ. To change the distribution everywhere in one line, put it in an
   equation (see Equations): `field = fbm(u * 6, v * 6, 4)`, use `field` in your layer formulas, and later swap the
-  equation to `worley(u * 6, v * 6)` or `rand(x, y)`. Gradient fields are flat at whole numbers, so scale `x`, `y`
-  by a fraction or use `u`, `v`; `rand` and `gauss` want plain `x`, `y`.
+  equation to `worley(u * 6, v * 6)` or `rand(x, y)`. Whole-number inputs such as `fbm(x * 4, y * 4, 4)` work too: the
+  gradient functions shift their input by a fixed fraction so they do not sit on flat lattice points.
 - **Sliders**: add named sliders (name, value, min, max, step) and use the name in any formula.
 - **Equations**: name a formula once and use the name in any layer formula or in other equations (up to 32). Add one in
   the Equations panel (after Sliders), type its formula, for example `wave` = `noise(u * 4, v * 4)`, then write
