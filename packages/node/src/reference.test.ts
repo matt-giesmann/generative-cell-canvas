@@ -17,7 +17,9 @@ describe("formula reference", () => {
       description: expect.stringContaining("smooth"),
       arity: 3,
     });
-    for (const f of fns) expect(f.arity).toBe(FUNCTION_ARITY[f.name]);
+    for (const f of fns) expect(f.arity).toEqual(FUNCTION_ARITY[f.name]);
+    expect(fns.find((f) => f.name === "rand")?.arity).toEqual([2, 3]);
+    expect(fns.find((f) => f.name === "fbm")?.arity).toEqual([3, 4]);
   });
 
   it("lists variables, marking the hex-only ones", () => {

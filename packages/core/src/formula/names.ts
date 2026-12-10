@@ -39,6 +39,12 @@ export const FUNCTION_DOCS: Readonly<Record<string, { signature: string; descrip
   max: { signature: "max(a, b)", description: "the larger of a and b" },
   mod: { signature: "mod(a, b)", description: "a modulo b; for positive b the result is never negative" },
   noise: { signature: "noise(a, b)", description: "smooth seeded 2D noise at (a, b), from 0 to 1" },
+  rand: { signature: "rand(a, b, seed?)", description: "uniform random 0 to 1, constant within each whole-number cell of (a, b); seed is optional" },
+  gauss: { signature: "gauss(a, b, seed?)", description: "bell-curve random 0 to 1 centered on 0.5, constant within each whole-number cell; seed is optional" },
+  perlin: { signature: "perlin(a, b, seed?)", description: "smooth gradient noise at (a, b), 0 to 1; seed is optional" },
+  fbm: { signature: "fbm(a, b, octaves, seed?)", description: "fractal sum of perlin noise, 0 to 1; octaves 1 to 8 add finer detail; seed is optional" },
+  ridged: { signature: "ridged(a, b, octaves, seed?)", description: "ridged fractal noise with sharp crests, 0 to 1; octaves 1 to 8; seed is optional" },
+  worley: { signature: "worley(a, b, seed?)", description: "cellular noise: distance to the nearest random point, 0 to 1; seed is optional" },
   mix: { signature: "mix(a, b, k)", description: "a + (b - a) * k: blend from a to b as k goes 0 to 1" },
   clamp: { signature: "clamp(x, lo, hi)", description: "x limited to the range lo to hi" },
   smoothstep: {

@@ -1,3 +1,4 @@
+import { createFbm, createGauss, createPerlin, createRand, createRidged, createWorley } from "./fields";
 import { createNoise } from "./noise";
 
 export type FormulaFunctions = Record<string, (...args: number[]) => number>;
@@ -30,12 +31,24 @@ export function createFunctions(seed: number): FormulaFunctions {
       return t * t * (3 - 2 * t);
     },
     noise: createNoise(seed),
+    rand: createRand(seed),
+    gauss: createGauss(seed),
+    perlin: createPerlin(seed),
+    fbm: createFbm(seed),
+    ridged: createRidged(seed),
+    worley: createWorley(seed),
   };
 }
 
-/** Exact argument count of every whitelisted function (matches GLSL). The compiler enforces it. */
-export const FUNCTION_ARITY: Record<string, number> = {
+/**
+ * Argument count of every whitelisted function (matches GLSL): a number for an exact
+ * count, or [min, max] when trailing arguments are optional. The compiler enforces it.
+ */
+export type Arity = number | readonly [number, number];
+
+export const FUNCTION_ARITY: Record<string, Arity> = {
   sin: 1, cos: 1, tan: 1, abs: 1, floor: 1, ceil: 1, sqrt: 1,
   pow: 2, min: 2, max: 2, mod: 2, noise: 2,
   mix: 3, clamp: 3, smoothstep: 3,
+  rand: [2, 3], gauss: [2, 3], perlin: [2, 3], worley: [2, 3], fbm: [3, 4], ridged: [3, 4],
 };

@@ -86,6 +86,16 @@ describe("compileFormula", () => {
     expect(run("min(1, 2)")).toBe(1);
   });
 
+  it("enforces argument count ranges for optional-seed field functions", () => {
+    expect(() => run("rand(1)")).toThrow(/'rand' takes 2 to 3 arguments, got 1/);
+    expect(() => run("rand(1, 2, 3, 4)")).toThrow(/'rand' takes 2 to 3 arguments, got 4/);
+    expect(() => run("fbm(1, 2)")).toThrow(/'fbm' takes 3 to 4 arguments, got 2/);
+    expect(run("rand(1, 2)")).toBeGreaterThanOrEqual(0);
+    expect(run("rand(1, 2, 9)")).toBeGreaterThanOrEqual(0);
+    expect(run("fbm(1.3, 2.2, 4)")).toBeGreaterThanOrEqual(0);
+    expect(run("worley(1.3, 2.2, 5)")).toBeLessThanOrEqual(1);
+  });
+
   it("follows mathematical precedence and associativity", () => {
     expect(run("-x^2")).toBe(-9);
     expect(run("x^-1")).toBe(1 / 3);

@@ -3,7 +3,7 @@ import {
   listShapes, VARIABLE_DOCS,
 } from "@gcc/core";
 
-export interface FunctionInfo { name: string; signature: string; description: string; arity: number }
+export interface FunctionInfo { name: string; signature: string; description: string; arity: number | [number, number] }
 export interface VariableInfo { name: string; description: string; hexOnly: boolean }
 export interface ConstantInfo { name: string; value: number; description: string }
 export interface PropertyInfo { name: string; default: number; min?: number; max?: number; unit: string; description: string }
@@ -24,12 +24,15 @@ export interface FormulaReference {
 }
 
 export function describeFunctions(): FunctionInfo[] {
-  return Object.entries(FUNCTION_DOCS).map(([name, doc]) => ({
-    name,
-    signature: doc.signature,
-    description: doc.description,
-    arity: FUNCTION_ARITY[name],
-  }));
+  return Object.entries(FUNCTION_DOCS).map(([name, doc]) => {
+    const arity = FUNCTION_ARITY[name];
+    return {
+      name,
+      signature: doc.signature,
+      description: doc.description,
+      arity: typeof arity === "number" ? arity : ([arity[0], arity[1]] as [number, number]),
+    };
+  });
 }
 
 export function describeVariables(): VariableInfo[] {

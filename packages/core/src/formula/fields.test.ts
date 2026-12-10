@@ -29,7 +29,7 @@ describe.each(Object.keys(makers))("%s", (name) => {
   it("differs with a per-call seed and matches when it is 0 or absent", () => {
     const f = make(3);
     const withSeed = (cs?: number) => (x: number, y: number) =>
-      name === "fbm" || name === "ridged" ? f(x, y, 3, cs) : f(x, y, cs as number);
+      name === "fbm" || name === "ridged" ? f(x, y, 3, cs as number) : f(x, y, cs as number);
     expect(grid(withSeed(7))).not.toEqual(grid(withSeed(8)));
     expect(withSeed(0)(1.5, 2.5)).toBe(withSeed(undefined)(1.5, 2.5));
   });

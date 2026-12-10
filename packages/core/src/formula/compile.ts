@@ -101,8 +101,12 @@ function generate(node: Node, source: string, opts: CompileOptions, used: Set<st
       if (!Object.hasOwn(opts.functions, name)) return fail(`Unknown function '${name}'`, name);
       const args = (node.args as Node[]).map(g);
       const arity = FUNCTION_ARITY[name];
-      if (arity !== undefined && args.length !== arity) {
-        return fail(`'${name}' takes ${arity} argument${arity === 1 ? "" : "s"}, got ${args.length}`, name);
+      if (typeof arity === "number") {
+        if (args.length !== arity) {
+          return fail(`'${name}' takes ${arity} argument${arity === 1 ? "" : "s"}, got ${args.length}`, name);
+        }
+      } else if (arity !== undefined && (args.length < arity[0] || args.length > arity[1])) {
+        return fail(`'${name}' takes ${arity[0]} to ${arity[1]} arguments, got ${args.length}`, name);
       }
       return `f[${JSON.stringify(name)}](${args.join(", ")})`;
     }

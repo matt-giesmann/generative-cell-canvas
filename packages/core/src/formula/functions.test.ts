@@ -6,7 +6,7 @@ describe("createFunctions", () => {
 
   it("exposes the whitelist", () => {
     expect(Object.keys(f).sort()).toEqual(
-      ["abs", "ceil", "clamp", "cos", "floor", "max", "min", "mix", "mod", "noise", "pow", "sin", "smoothstep", "sqrt", "tan"].sort()
+      ["abs", "ceil", "clamp", "cos", "floor", "max", "min", "mix", "mod", "noise", "pow", "sin", "smoothstep", "sqrt", "tan", "rand", "gauss", "perlin", "fbm", "ridged", "worley"].sort()
     );
   });
 
@@ -88,5 +88,21 @@ describe("FUNCTION_ARITY", () => {
 
   it("matches the GLSL signatures", () => {
     expect(FUNCTION_ARITY).toMatchObject({ sin: 1, pow: 2, min: 2, max: 2, mod: 2, noise: 2, mix: 3, clamp: 3, smoothstep: 3 });
+  });
+
+  it("gives the random field functions optional-seed ranges", () => {
+    expect(FUNCTION_ARITY).toMatchObject({
+      rand: [2, 3], gauss: [2, 3], perlin: [2, 3], worley: [2, 3], fbm: [3, 4], ridged: [3, 4],
+    });
+  });
+
+  it("exposes working field functions", () => {
+    const f = createFunctions(1);
+    for (const name of ["rand", "gauss", "perlin", "worley"]) {
+      const v = f[name](1.5, 2.5);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
+    for (const name of ["fbm", "ridged"]) expect(f[name](1.5, 2.5, 3)).toBeLessThanOrEqual(1);
   });
 });

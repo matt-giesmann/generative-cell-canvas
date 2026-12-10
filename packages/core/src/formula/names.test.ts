@@ -20,7 +20,13 @@ describe("formula names and docs", () => {
       const m = /^(\w+)\(([^)]*)\)$/.exec(doc.signature);
       expect(m, `signature of ${name}`).not.toBeNull();
       expect(m![1]).toBe(name);
-      expect(m![2].split(",").length).toBe(FUNCTION_ARITY[name]);
+      const count = m![2].split(",").length;
+      const arity = FUNCTION_ARITY[name];
+      if (typeof arity === "number") expect(count).toBe(arity);
+      else {
+        expect(count).toBe(arity[1]);
+        expect(m![2]).toMatch(/seed\?$/);
+      }
       expect(doc.description.length).toBeGreaterThan(0);
     }
   });

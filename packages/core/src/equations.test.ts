@@ -145,6 +145,26 @@ describe("evaluateGrid equations", () => {
   });
 });
 
+describe("random field functions end to end", () => {
+  it("evaluates each field in a formula and through an equation", () => {
+    const big = createSquareGrid(6, 6);
+    for (const call of ["rand(x, y)", "gauss(x, y, 3)", "perlin(x * 0.4, y * 0.4)", "fbm(x * 0.4, y * 0.4, 4)", "ridged(x * 0.4, y * 0.4, 3, 7)", "worley(x * 0.4, y * 0.4)"]) {
+      const direct = evaluateGrid(big, { formulas: { size: call }, seed: 1 }).map((r) => r.values.size);
+      const viaEq = evaluateGrid(big, { formulas: { size: "f" }, equations: [{ name: "f", formula: call }], seed: 1 }).map((r) => r.values.size);
+      expect(viaEq).toEqual(direct);
+      expect(new Set(direct).size).toBeGreaterThan(1);
+    }
+  });
+
+  it("reports a wrong argument count", () => {
+    expect(() => evaluateGrid(grid, { formulas: { size: "fbm(x, y)" }, seed: 1 })).toThrow(/takes 3 to 4 arguments/);
+  });
+
+  it("reserves the field function names", () => {
+    expect(() => evaluateGrid(grid, { formulas: {}, seed: 1, sliders: { rand: 1 } })).toThrow(/reserved/i);
+  });
+});
+
 describe("evaluateScene equations", () => {
   const EQ = [
     { name: "n", formula: "noise(u * 4, v * 4)" },
