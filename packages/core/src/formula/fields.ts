@@ -39,7 +39,11 @@ const GRADS: readonly (readonly [number, number])[] = [
   [1, 0], [-1, 0], [0, 1], [0, -1], [R, R], [-R, R], [R, -R], [-R, -R],
 ];
 
-function perlinAt(x: number, y: number, s: number): number {
+// Fixed non-integer shift: gradient noise is 0 on whole numbers, so whole-number inputs (x*4, y*4) would otherwise be flat.
+const OFF_X = 0.37, OFF_Y = 0.71;
+
+function perlinAt(px: number, py: number, s: number): number {
+  const x = px + OFF_X, y = py + OFF_Y;
   const x0 = Math.floor(x), y0 = Math.floor(y);
   const fx = x - x0, fy = y - y0;
   const corner = (ix: number, iy: number, dx: number, dy: number) => {

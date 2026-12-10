@@ -114,3 +114,29 @@ describe("worley", () => {
     }
   });
 });
+
+describe("whole-number inputs", () => {
+  const spread = (f: (x: number, y: number) => number, scale: number) => {
+    const v: number[] = [];
+    for (let y = 0; y < 20; y++) for (let x = 0; x < 20; x++) v.push(f(x * scale, y * scale));
+    expect(v.every((n) => n >= 0 && n <= 1)).toBe(true);
+    return Math.max(...v) - Math.min(...v);
+  };
+  it.each([1, 4])("perlin varies on integer lattice inputs (scale %i)", (s) => {
+    const p = createPerlin(1);
+    expect(spread((x, y) => p(x, y), s)).toBeGreaterThan(0.3);
+  });
+  it.each([1, 4])("fbm and ridged vary on integer lattice inputs (scale %i)", (s) => {
+    const f = createFbm(1), r = createRidged(1);
+    expect(spread((x, y) => f(x, y, 4), s)).toBeGreaterThan(0.3);
+    expect(spread((x, y) => r(x, y, 4), s)).toBeGreaterThan(0.3);
+  });
+  it("is deterministic", () => {
+    expect(createPerlin(3)(5, 7)).toBe(createPerlin(3)(5, 7));
+  });
+  it("worley, rand and gauss already vary on integer inputs", () => {
+    expect(spread(createWorley(1), 1)).toBeGreaterThan(0.3);
+    expect(spread(createRand(1), 1)).toBeGreaterThan(0.3);
+    expect(spread(createGauss(1), 1)).toBeGreaterThan(0.3);
+  });
+});
