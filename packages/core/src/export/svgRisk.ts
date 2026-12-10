@@ -27,6 +27,13 @@ const POLYGON_STROKE = 95;
 const CIRCLE_FILL = 70;
 const CIRCLE_STROKE = 110;
 const PER_VERTEX = 18;
+// Oval (ellipse), roundrect (rect with rx, ry and perhaps a transform) and ring (a path of two circles) elements.
+const ELLIPSE_FILL = 100;
+const ELLIPSE_STROKE = 140;
+const RECT_FILL = 150;
+const RECT_STROKE = 190;
+const RING_FILL = 240;
+const RING_STROKE = 280;
 
 /**
  * Estimate the size of the SVG `renderSceneToSvg` would write, in bytes, without writing it. It walks the
@@ -39,16 +46,39 @@ const PER_VERTEX = 18;
 export function estimateSvgBytes(scene: EvaluatedScene): number {
   let total = FIXED + scene.layers.length * GROUP;
   for (const layer of scene.layers) {
-    const polygon = layer.shape === "polygon";
+    // Fixed bytes of the fill and stroke elements of this shape, and how many vertices a star or polygon prints.
+    let fillBytes = CIRCLE_FILL;
+    let strokeBytes = CIRCLE_STROKE;
+    let perCount = 0;
+    switch (layer.shape) {
+      case "polygon":
+      case "star":
+        fillBytes = POLYGON_FILL;
+        strokeBytes = POLYGON_STROKE;
+        perCount = layer.shape === "star" ? 2 : 1;
+        break;
+      case "oval":
+        fillBytes = ELLIPSE_FILL;
+        strokeBytes = ELLIPSE_STROKE;
+        break;
+      case "roundrect":
+        fillBytes = RECT_FILL;
+        strokeBytes = RECT_STROKE;
+        break;
+      case "ring":
+        fillBytes = RING_FILL;
+        strokeBytes = RING_STROKE;
+        break;
+    }
     for (const { values } of layer.records) {
       if (!(values.visible > 0.5) || !(values.size > 0)) continue;
       const fill = values.fillAlpha > 0;
       const stroke = values.strokeAlpha > 0 && values.strokeWidth > 0;
       if (!fill && !stroke) continue;
       const sides = Number.isFinite(values.sides) ? Math.min(Math.max(Math.round(values.sides), 3), 64) : 6;
-      const vertices = polygon ? sides * PER_VERTEX : 0;
-      if (fill) total += (polygon ? POLYGON_FILL : CIRCLE_FILL) + vertices;
-      if (stroke) total += (polygon ? POLYGON_STROKE : CIRCLE_STROKE) + vertices;
+      const vertices = perCount * sides * PER_VERTEX;
+      if (fill) total += fillBytes + vertices;
+      if (stroke) total += strokeBytes + vertices;
     }
   }
   return total;

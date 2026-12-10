@@ -66,6 +66,31 @@ describe("estimateSvgBytes", () => {
   });
 });
 
+describe("estimateSvgBytes for the new shapes", () => {
+  const grid = createSquareGrid(10, 10);
+  const est = (shape: string, formulas: Record<string, string> = {}) =>
+    estimateSvgBytes(evaluateScene(grid, { layers: [{ shape, formulas }] }, { seed: 1 }));
+  const actual = (shape: string, formulas: Record<string, string> = {}) =>
+    renderSceneToSvg(grid, evaluateScene(grid, { layers: [{ shape, formulas }] }, { seed: 1 }), { width: 1000 }).length;
+
+  it.each(["oval", "roundrect", "star", "ring"])("%s: grows with the cell count and is not below the real size", (shape) => {
+    for (const formulas of <Record<string, string>[]>[{}, { strokeWidth: "0.1", strokeAlign: "0" }, { strokeWidth: "0.1", strokeAlign: "0.5", rotation: "0.5" }]) {
+      expect(est(shape, formulas)).toBeGreaterThanOrEqual(actual(shape, formulas));
+    }
+    const big = estimateSvgBytes(evaluateScene(createSquareGrid(20, 20), { layers: [{ shape }] }, { seed: 1 }));
+    expect(big).toBeGreaterThan(est(shape) * 3);
+  });
+
+  it("counts more for a star with more points", () => {
+    expect(est("star", { sides: "64" })).toBeGreaterThan(est("star", { sides: "5" }) * 3);
+    expect(est("star", { sides: "64" })).toBeGreaterThanOrEqual(actual("star", { sides: "64" }));
+  });
+
+  it("counts a ring (two circles per path) as more than an oval", () => {
+    expect(est("ring")).toBeGreaterThan(est("oval"));
+  });
+});
+
 describe("describeSvgRisk", () => {
   const grid = (cols: number, rows: number) => ({ cols, rows });
 

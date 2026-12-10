@@ -6,6 +6,7 @@ import type { Grid } from "../grid/types";
 import { evaluateScene, type SceneSpec } from "../scene";
 import { FakeCtx } from "../testing/fakeCtx";
 import { hslPartsToHex } from "./color";
+import { resolveGeometry } from "./geometry";
 import { renderScene } from "./scene";
 import { renderSceneToSvg, type SvgOptions, xmlEscape } from "./svg";
 
@@ -236,5 +237,99 @@ describe("renderSceneToSvg matches the canvas renderer call for call", () => {
     renderScene(ctx, grid, evaluated, 100, 100);
     const bg = colorOf(ctx.log[0].style);
     expect(renderSceneToSvg(grid, evaluated, { width: 100 })).toContain(`<rect width="100" height="100" fill="${bg.color}"/>`);
+  });
+});
+
+// ---------- the new shapes ----------
+
+const sv = (g: Grid, sp: SceneSpec, o: SvgOptions = {}) => svg(g, sp, { ...o, transparent: true });
+
+describe("renderSceneToSvg: oval, star, roundrect and ring", () => {
+  const num = (text: string) => text.split(/[ ,]/).map(Number);
+  const attrsOf = (tag: string, out: string): Record<string, string>[] =>
+    [...out.matchAll(new RegExp(`<${tag} ([^>]*?)/>`, "g"))].map((m) => Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]])));
+  const spec = (shape: string, formulas: Record<string, string> = {}): SceneSpec => ({ layers: [{ shape, formulas: { size: "0.8", ...formulas } }] });
+
+  it("writes an oval as an ellipse with the canvas half-sides", () => {
+    const [e] = attrsOf("ellipse", sv(one, spec("oval", { aspect: "2" }), { width: 100 }));
+    expect(e).toMatchObject({ cx: "50", cy: "50", rx: "40", ry: "20", fill: "#269dd9" });
+    expect(e.transform).toBeUndefined();
+  });
+
+  it("rotates an oval and a roundrect with a transform about the cell centre", () => {
+    const [e] = attrsOf("ellipse", sv(one, spec("oval", { aspect: "2", rotation: "pi / 2" }), { width: 100 }));
+    expect(e.transform).toBe("rotate(90 50 50)");
+    const [r] = attrsOf("rect", sv(one, spec("roundrect", { rotation: "pi / 4" }), { width: 100 }));
+    expect(r.transform).toBe("rotate(45 50 50)");
+  });
+
+  it("writes a roundrect as a rect with rx and ry from the corner property, and none for corner 0", () => {
+    const [r] = attrsOf("rect", sv(one, spec("roundrect", { aspect: "2", corner: "0.5" }), { width: 100 }));
+    expect(r).toMatchObject({ x: "10", y: "30", width: "80", height: "40", rx: "10", ry: "10" });
+    const [sharp] = attrsOf("rect", sv(one, spec("roundrect", { corner: "0" }), { width: 100 }));
+    expect(sharp.rx).toBeUndefined();
+    expect(sharp).toMatchObject({ x: "10", y: "10", width: "80", height: "80" });
+  });
+
+  it("writes a star as a polygon with 2 * sides vertices, outer first, pointing right", () => {
+    const [p] = attrsOf("polygon", sv(one, spec("star", { sides: "5", innerRatio: "0.5" }), { width: 100 }));
+    const pts = num(p.points);
+    expect(pts).toHaveLength(20);
+    expect(pts.slice(0, 4)).toEqual([90, 50, 50 + 20 * Math.cos(Math.PI / 5), 50 + 20 * Math.sin(Math.PI / 5)].map((v) => Number(v.toFixed(3))));
+  });
+
+  it("writes a ring as a path with two circles and the even-odd rule", () => {
+    const [p] = attrsOf("path", sv(one, spec("ring", { innerRatio: "0.5" }), { width: 100 }));
+    expect(p["fill-rule"]).toBe("evenodd");
+    expect(p.d).toBe("M90 50A40 40 0 1 1 10 50A40 40 0 1 1 90 50ZM70 50A20 20 0 1 1 30 50A20 20 0 1 1 70 50Z");
+  });
+
+  it("is well formed XML for every shape, with and without stroke", () => {
+    for (const shape of ["polygon", "circle", "oval", "star", "roundrect", "ring"]) {
+      for (const align of ["0", "0.5", "1"]) {
+        const out = sv(createSquareGrid(2, 2), spec(shape, { strokeWidth: "0.1", strokeAlign: align, rotation: "0.3", aspect: "1.5", corner: "0.3", innerRatio: "0.4" }), { width: 200 });
+        const open = [...out.matchAll(/<([a-z]+)[^>]*?(\/?)>/g)].filter((m) => m[2] === "").map((m) => m[1]);
+        const close = [...out.matchAll(/<\/([a-z]+)>/g)].map((m) => m[1]);
+        expect(open.filter((t) => t !== "svg" && t !== "g").length).toBe(0);
+        expect(close.sort()).toEqual(["g", "svg"].sort());
+        expect(out).not.toMatch(/points=""|d=""|NaN|Infinity/);
+        expect(out.match(/<(ellipse|rect|polygon|path|circle) /g)!.length).toBeGreaterThanOrEqual(4);
+      }
+    }
+  });
+
+  it("uses a separate stroke element for inward and outward strokes and one for centred, like the other shapes", () => {
+    const count = (shape: string, align: string) =>
+      (sv(one, spec(shape, { strokeWidth: "0.1", strokeAlign: align }), { width: 100 }).match(/<(ellipse|rect|polygon|path) /g) ?? []).length;
+    for (const shape of ["oval", "roundrect", "star", "ring"]) {
+      expect(count(shape, "0.5")).toBe(1);
+      expect(count(shape, "0")).toBe(2);
+      expect(count(shape, "1")).toBe(2);
+    }
+  });
+
+  it("puts the stroke on the canvas stroke geometry (oval, roundrect, star, ring)", () => {
+    const grid = createSquareGrid(1, 1);
+    const formulas = { size: "0.6", aspect: "2", corner: "0.5", innerRatio: "0.4", strokeWidth: "0.1", strokeAlign: "1" };
+    const values = (shape: string) => scene(grid, { layers: [{ shape, formulas }] }).layers[0].records[0].values;
+    const g = (shape: string) => resolveGeometry(shape, values(shape), { cx: 0.5, cy: 0.5, width: 1, height: 1 } as never, 100, 100);
+    const out = (shape: string) => sv(grid, { layers: [{ shape, formulas }] }, { width: 100 });
+
+    const oval = g("oval");
+    const [, os] = attrsOf("ellipse", out("oval"));
+    expect([Number(os.rx), Number(os.ry), Number(os["stroke-width"])]).toEqual([oval.strokeHalfWidth, oval.strokeHalfHeight, oval.strokeWidth].map((v) => Number(v.toFixed(3))));
+
+    const rr = g("roundrect");
+    const [, rs] = attrsOf("rect", out("roundrect"));
+    expect([Number(rs.width), Number(rs.height), Number(rs.rx)]).toEqual([2 * rr.strokeHalfWidth, 2 * rr.strokeHalfHeight, rr.strokeCornerRadius].map((v) => Number(v.toFixed(3))));
+
+    const star = g("star");
+    const [, ps] = attrsOf("polygon", out("star"));
+    expect(num(ps.points)).toEqual(star.strokePoints.flatMap((p) => [50 + p.x, 50 + p.y]).map((v) => Number(v.toFixed(3))));
+
+    const ring = g("ring");
+    const [, rg] = attrsOf("path", out("ring"));
+    expect(rg.d).toContain(`A${Number(ring.strokeRadius.toFixed(3))} `);
+    expect(rg.d).toContain(`A${Number(ring.strokeHoleRadius.toFixed(3))} `);
   });
 });
