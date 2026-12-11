@@ -147,7 +147,7 @@ function PolygonDetails({ state, polygon, dispatch }: { state: EditorState; poly
             <svg role="img" aria-label="Path preview" viewBox="-1.1 -1.1 2.2 2.2" className="h-24 w-24 shrink-0 rounded border border-neutral-700 bg-neutral-900">
               <polygon points={(draftResult && draftResult.ok ? draftResult.points : points).map(([x, y]) => `${x},${y}`).join(" ")} fillRule={polygon.fillRule} className="fill-neutral-300" />
             </svg>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex min-w-[10rem] flex-1 flex-col gap-1">
               <label htmlFor={pathId}>Path data</label>
               <textarea id={pathId} rows={4} spellCheck={false} className={`font-mono ${box} ${pathError ? "border-red-500" : ""}`} placeholder="M 0 -1 L 1 1 L -1 1 Z"
                 value={pathText}
