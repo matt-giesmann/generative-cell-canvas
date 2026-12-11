@@ -7,6 +7,8 @@ import { LAYER_SELECT_ID } from "./LayerRow";
 
 /** Select values for custom polygons, kept apart from built-in shape names. */
 const CUSTOM_PREFIX = "polygon:";
+/** Shape select groups: these built-ins under Basic, the other built-ins (star, roundrect, ring) under Shapes; custom entries are the Custom group. */
+const BASIC_SHAPES = ["polygon", "circle", "oval"];
 
 const GROUPS = [
   { title: "Fill", names: ["fillHue", "fillSat", "fillLight", "fillAlpha"] },
@@ -109,15 +111,26 @@ export function LayerEditor({ state, dispatch, error }: Props) {
             else dispatch({ type: "setShape", index, shape: v });
           }}
         >
-          {listShapes().filter((s) => s.name !== "custom").map((s) => (
-            <option key={s.name} value={s.name} title={s.description}>{s.name}</option>
-          ))}
-          {state.polygons.map((p) => (
-            <option key={p.id} value={CUSTOM_PREFIX + p.name}>{`Custom: ${p.name}`}</option>
-          ))}
-          {missingPolygon && <option value={shapeValue}>{`Custom: ${layer.polygon || "(none)"} (missing)`}</option>}
+          <optgroup label="Basic">
+            {listShapes().filter((s) => BASIC_SHAPES.includes(s.name)).map((s) => (
+              <option key={s.name} value={s.name} title={s.description}>{s.name}</option>
+            ))}
+          </optgroup>
+          <optgroup label="Shapes">
+            {listShapes().filter((s) => s.name !== "custom" && !BASIC_SHAPES.includes(s.name)).map((s) => (
+              <option key={s.name} value={s.name} title={s.description}>{s.name}</option>
+            ))}
+          </optgroup>
+          {(state.polygons.length > 0 || missingPolygon) && (
+            <optgroup label="Custom">
+              {state.polygons.map((p) => (
+                <option key={p.id} value={CUSTOM_PREFIX + p.name}>{`Custom: ${p.name}`}</option>
+              ))}
+              {missingPolygon && <option value={shapeValue}>{`Custom: ${layer.polygon || "(none)"} (missing)`}</option>}
+            </optgroup>
+          )}
         </select>
-        {noPolygons && <span id={`${shapeId}-hint`} className="text-xs text-neutral-400">Add a polygon in the Polygons panel to use a custom shape</span>}
+        {noPolygons && <span id={`${shapeId}-hint`} className="text-xs text-neutral-400">Add one in the Custom shapes panel to use a custom shape</span>}
       </div>
       {groups.map((g) => (
         <div key={g.title} className="flex flex-col gap-1">

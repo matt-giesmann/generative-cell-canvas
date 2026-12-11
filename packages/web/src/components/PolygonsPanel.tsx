@@ -1,7 +1,8 @@
 import { useState, type Dispatch } from "react";
-import { PRESET_LIMITS, type FillRule } from "@gcc/core";
+import { PRESET_LIMITS, pathToPoints, type FillRule } from "@gcc/core";
 import { validatePolygonName, type Action, type EditorState, type PolygonState } from "../state/editorState";
 import { centerPoints, normalizePoints, parseSvgPoints, TEMPLATES, type Pt } from "../state/polygonTools";
+import { pointsToPath, STARTER_SHAPES, uniqueName } from "../state/starterShapes";
 import { PolygonCanvas } from "./PolygonCanvas";
 
 const box = "rounded border border-neutral-700 bg-neutral-900 px-2 py-1";
@@ -83,6 +84,33 @@ function PolygonDetails({ state, polygon, dispatch }: { state: EditorState; poly
     setPoints(r.points);
   };
   const pasteId = `polygon-${polygon.id}-paste`;
+
+  // Path mode. The text being typed stays here, because the reducer ignores a path that does not parse (so an invalid draft is never stored).
+  const isPath = polygon.path !== undefined;
+  const [pathDraft, setPathDraft] = useState<string | null>(null);
+  // The path last used before switching to Points, with the outline it flattened to: switching back with that outline untouched restores the path.
+  const [stash, setStash] = useState<{ path: string; points: Pt[] } | null>(null);
+  const pathText = pathDraft ?? polygon.path ?? "";
+  const draftResult = pathDraft === null ? null : pathToPoints(pathDraft, PRESET_LIMITS.polygonPoints);
+  const pathError = draftResult && !draftResult.ok ? draftResult.message : null;
+  const pathId = `polygon-${polygon.id}-path`;
+  const editPath = (text: string) => {
+    setPathDraft(text);
+    if (pathToPoints(text, PRESET_LIMITS.polygonPoints).ok) dispatch({ type: "setPolygonPath", id: polygon.id, path: text });
+  };
+  const toPath = () => {
+    const same = stash !== null && stash.points.length === points.length && stash.points.every(([x, y], i) => x === points[i][0] && y === points[i][1]);
+    setPathDraft(null);
+    dispatch({ type: "setPolygonPath", id: polygon.id, path: same ? stash.path : pointsToPath(points) });
+  };
+  const toPoints = () => {
+    setStash({ path: polygon.path!, points });
+    setPathDraft(null);
+    setPoints(points);
+  };
+  const modeButton = (label: "Points" | "Path", active: boolean, onClick: () => void) => (
+    <button type="button" aria-pressed={active} className={`${button} ${active ? "bg-neutral-700" : ""}`} onClick={active ? undefined : onClick}>{label}</button>
+  );
   return (
     <div role="group" aria-label={`Polygon ${polygon.name}`} className="flex flex-col gap-2 rounded border border-neutral-800 p-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -107,6 +135,32 @@ function PolygonDetails({ state, polygon, dispatch }: { state: EditorState; poly
       {nameError && <p id={nameErrorId} role="alert" className="text-red-400">{nameError}</p>}
       <p className="text-xs text-neutral-400">{uses.length > 0 ? `Used by: ${uses.join(", ")}` : "Unused"}</p>
 
+      <div className="flex items-center gap-2" role="group" aria-label="Edit as">
+        <span className="text-xs text-neutral-400">Edit as</span>
+        {modeButton("Points", !isPath, toPoints)}
+        {modeButton("Path", isPath, toPath)}
+      </div>
+
+      {isPath ? (
+        <>
+          <div className="flex flex-wrap items-start gap-2">
+            <svg role="img" aria-label="Path preview" viewBox="-1.1 -1.1 2.2 2.2" className="h-24 w-24 shrink-0 rounded border border-neutral-700 bg-neutral-900">
+              <polygon points={(draftResult && draftResult.ok ? draftResult.points : points).map(([x, y]) => `${x},${y}`).join(" ")} fillRule={polygon.fillRule} className="fill-neutral-300" />
+            </svg>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <label htmlFor={pathId}>Path data</label>
+              <textarea id={pathId} rows={4} spellCheck={false} className={`font-mono ${box} ${pathError ? "border-red-500" : ""}`} placeholder="M 0 -1 L 1 1 L -1 1 Z"
+                value={pathText}
+                aria-invalid={pathError ? "true" : undefined} aria-describedby={pathError ? `${pathId}-error` : undefined}
+                onChange={(e) => editPath(e.target.value)}
+                onBlur={() => { if (draftResult?.ok) setPathDraft(null); }} />
+            </div>
+          </div>
+          {pathError && <p id={`${pathId}-error`} role="alert" className="text-red-400">{pathError}</p>}
+          <p className="text-xs text-neutral-400">SVG path data (the d attribute): one closed outline; M L H V C S Q T A Z, absolute or relative. It is fitted to the cell and drawn as a flattened outline.</p>
+        </>
+      ) : (
+      <>
       <PolygonCanvas name={polygon.name} points={points} fillRule={polygon.fillRule} onChange={setPoints} />
 
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Shape tools">
@@ -153,6 +207,8 @@ function PolygonDetails({ state, polygon, dispatch }: { state: EditorState; poly
         {points.length >= maxPoints && <span id="polygon-point-limit" className="text-amber-300">A polygon can have at most {maxPoints} points.</span>}
         {points.length <= 3 && <span className="text-xs text-neutral-400">A polygon needs at least 3 points.</span>}
       </div>
+      </>
+      )}
     </div>
   );
 }
@@ -162,14 +218,29 @@ export function PolygonsPanel({ state, dispatch }: { state: EditorState; dispatc
   const full = state.polygons.length >= PRESET_LIMITS.polygons;
   const selected = state.polygons.find((p) => p.id === selectedId) ?? state.polygons[0];
   const selectId = "polygon-select";
+  const addStarter = (name: string) => {
+    const starter = STARTER_SHAPES.find((s) => s.name === name);
+    if (!starter || full) return;
+    const id = state.nextId;
+    setSelectedId(id);
+    dispatch({ type: "addPolygon" });
+    dispatch({ type: "renamePolygon", id, name: uniqueName(starter.name, new Set(state.polygons.map((p) => p.name))) });
+    dispatch({ type: "setPolygonPath", id, path: starter.path });
+  };
   return (
     <section className="flex flex-col gap-2 text-sm">
       <div className="flex items-center justify-between">
-        <h2 className="font-semibold">Polygons</h2>
-        <button type="button" disabled={full} aria-describedby={full ? "polygon-limit" : undefined} className={button}
-          onClick={() => { setSelectedId(state.nextId); dispatch({ type: "addPolygon" }); }}>
-          Add polygon
-        </button>
+        <h2 className="font-semibold">Custom shapes</h2>
+        <div className="flex items-center gap-2">
+          <select aria-label="Starter shapes" className={box} disabled={full} value="" onChange={(e) => addStarter(e.target.value)}>
+            <option value="">Starter shapes</option>
+            {STARTER_SHAPES.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+          </select>
+          <button type="button" disabled={full} aria-describedby={full ? "polygon-limit" : undefined} className={button}
+            onClick={() => { setSelectedId(state.nextId); dispatch({ type: "addPolygon" }); }}>
+            Add polygon
+          </button>
+        </div>
       </div>
       <p className="text-neutral-400">Draw a shape once, then pick it as "Custom: name" in a layer's Shape.</p>
       {full && <p id="polygon-limit" className="text-amber-300">A scene can have at most {PRESET_LIMITS.polygons} polygons.</p>}
