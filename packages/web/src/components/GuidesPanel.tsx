@@ -122,9 +122,9 @@ export function GuidesPanel({ state, dispatch }: { state: EditorState; dispatch:
   };
   return (
     <section className="flex flex-col gap-2 text-sm">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Guides</h2>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Starter guides" className={box} disabled={full} value="" onChange={(e) => addStarter(e.target.value)}>
             <option value="">Starter guides</option>
             {STARTER_GUIDES.map((s) => <option key={s.name} value={s.label}>{s.label}</option>)}

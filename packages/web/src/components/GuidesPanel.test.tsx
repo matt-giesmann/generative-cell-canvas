@@ -29,6 +29,13 @@ describe("guides panel", () => {
     expect(pathField().value).toBe("M0 0 L1 1");
   });
 
+  it("lets the heading row wrap so a narrow pane does not clip the Add button", () => {
+    setup();
+    const row = screen.getByRole("heading", { name: "Guides" }).parentElement!;
+    expect(row.className).toContain("flex-wrap");
+    expect(screen.getByRole("button", { name: "Add guide" }).parentElement!.className).toContain("flex-wrap");
+  });
+
   it("removes a guide", () => {
     setup();
     add();
