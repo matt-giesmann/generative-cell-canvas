@@ -74,11 +74,11 @@ const until = async (cond: () => boolean | Promise<boolean>, ms = 10_000) => {
 };
 
 describe("live link, built server, fake tab", () => {
-  it("1. live_connect_link: a parseable link on the web URL, an open loopback port, twelve tools, no secret in stderr", async () => {
+  it("1. live_connect_link: a parseable link on the web URL, an open loopback port, thirteen tools, no secret in stderr", async () => {
     const { c, link, port, token } = await start({ args: ["--bridge-port", "0"] });
     expect(link.startsWith("http://localhost:5173/#bridge=")).toBe(true);
     expect(await portAccepts(port)).toBe(true);
-    expect((await c.client.listTools()).tools).toHaveLength(12);
+    expect((await c.client.listTools()).tools).toHaveLength(13);
     expect(c.stderr()).toContain("listening");
     expect(c.stderr()).not.toContain(token);
     expect(c.stderr()).not.toContain(link);

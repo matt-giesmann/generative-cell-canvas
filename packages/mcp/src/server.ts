@@ -11,6 +11,7 @@ import { MCP_DEFAULT_WIDTH, MCP_MAX_LISTED_FILES, MCP_MAX_PNG_BYTES, MCP_MAX_PRE
 import { log } from "./log";
 import { errorResult, type ToolResult } from "./results";
 import { presetSourceShape } from "./source";
+import { handleEditReference } from "./tools/editReference";
 import { handleListShipped } from "./tools/list";
 import { handleReference, REFERENCE_TOPICS } from "./tools/reference";
 import { handleRender } from "./tools/render";
@@ -25,7 +26,7 @@ const INSTRUCTIONS = [
   "Workflow: get_formula_reference (what formulas may use) or list_shipped_presets with include_json (complete examples), write or adapt a preset, validate_preset, render_preset to look at the result, adjust, then save_preset to keep it.",
   "Earlier work: list_saved_presets shows what is in the preset folder and load_preset returns one saved preset's JSON to continue from (both need the preset folder to be configured).",
   `A preset is JSON; render_preset and validate_preset take it as 'preset' (object or JSON text) or a shipped preset as 'shipped'. Minimal valid preset: ${PRESET_SKELETON}`,
-  "Live link: live_connect_link gives a link the user opens to connect their browser tab; then live_get_state, live_screenshot, live_set_preset and live_apply_edits (small typed changes, several at once, including shared equations) work on what they see.",
+  "Live link: live_connect_link gives a link the user opens to connect their browser tab; then live_get_state, live_screenshot, live_set_preset and live_apply_edits (small typed changes, several at once, including shared equations; get_edit_reference lists the fields of each op) work on what they see.",
 ].join(" ");
 
 /** The shape every handler result must have for the SDK (typed output is checked at run time, so the cast only silences compile-time narrowing). */
@@ -232,6 +233,18 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
   const watchNote = "The user is watching the same scene: say what you are about to change.";
 
   server.registerTool(
+    "get_edit_reference",
+    {
+      title: "Edit operation reference",
+      description: "The fields, types and limits of one edit operation of live_apply_edits, or of all of them (without op). Generated from the schemas that validate the edits. Call it before using an op you do not know; a refused edit also shows the usage of its op.",
+      inputSchema: z.object({ op: z.enum(EDIT_OPS).optional().describe("One op name. Default: all ops.") }),
+      outputSchema: z.object({ ops: z.array(z.object({ op: z.string(), usage: z.string() })) }),
+      annotations: { title: "Edit operation reference", ...readOnly },
+    },
+    guarded("get_edit_reference", handleEditReference)
+  );
+
+  server.registerTool(
     "live_connect_link",
     {
       title: "Get the link to connect the browser tab",
@@ -290,9 +303,11 @@ export function createServer(config: Config, deps: ServerDeps = {}): McpServer {
     "live_apply_edits",
     {
       title: "Edit the scene in the browser",
-      description: `Edit the scene in the user’s tab with a list of typed operations, applied all or none (at most ${BRIDGE_LIMITS.maxEditsPerBatch}). Ops: ${EDIT_OPS.join(", ")} (fields in the schema; formula "" clears a property; at and to are layer indices; sliders, equations and polygons go by name). Limits: grid 1 to ${BRIDGE_LIMITS.maxGridSide} per side (more is refused), ${PRESET_LIMITS.layers} layers, ${PRESET_LIMITS.sliders} sliders, ${PRESET_LIMITS.equations} equations, ${PRESET_LIMITS.polygons} polygons of 3 to ${PRESET_LIMITS.polygonPoints} points (coordinates within +-${PRESET_LIMITS.polygonCoordinate}), formula ${PRESET_LIMITS.formulaLength} characters, seed ${MIN_SEED.toLocaleString("en-US")} to ${MAX_SEED.toLocaleString("en-US")}. Example: {"edits":[{"op":"setFormula","layer":0,"property":"size","formula":"0.4 + 0.3 * sin(x)"},{"op":"setSeed","seed":7}],"baseRevision":12}. A formula that fails to compile is applied and reported. ${watchNote} Pass baseRevision (from live_get_state or the last reply); without it the last writer wins. Refused while paused; the user can undo. ${layerNote} ${noTabNote}`,
+      description: `Edit the scene in the user’s tab with a list of typed operations, applied all or none (at most ${BRIDGE_LIMITS.maxEditsPerBatch}). Ops: ${EDIT_OPS.join(", ")} (fields: get_edit_reference; at and to are layer indices; sliders, equations and polygons go by name). Limits: grid 1 to ${BRIDGE_LIMITS.maxGridSide} per side (more is refused), ${PRESET_LIMITS.layers} layers, ${PRESET_LIMITS.sliders} sliders, ${PRESET_LIMITS.equations} equations, ${PRESET_LIMITS.polygons} polygons of 3 to ${PRESET_LIMITS.polygonPoints} points (coordinates within +-${PRESET_LIMITS.polygonCoordinate}), formula ${PRESET_LIMITS.formulaLength} characters, seed ${MIN_SEED.toLocaleString("en-US")} to ${MAX_SEED.toLocaleString("en-US")}. Example: {"edits":[{"op":"setFormula","layer":0,"property":"size","formula":"0.4 + 0.3 * sin(x)"},{"op":"setSeed","seed":7}],"baseRevision":12}. A formula that fails to compile is applied and reported. ${watchNote} Pass baseRevision (from live_get_state or the last reply); without it the last writer wins. Refused while paused; the user can undo. ${layerNote} ${noTabNote}`,
+      // Loose on purpose: the fields of each op are not advertised here (they cost tools/list bytes in every chat); get_edit_reference
+      // documents them and the handler validates every edit strictly with the schemas of @gcc/bridge.
       inputSchema: z.object({
-        edits: applyEditsParamsSchema.shape.edits.describe(`1 to ${BRIDGE_LIMITS.maxEditsPerBatch} operations, applied in order; later ones see the effect of earlier ones.`),
+        edits: z.array(z.looseObject({ op: z.enum(EDIT_OPS) })).min(1).max(BRIDGE_LIMITS.maxEditsPerBatch).describe(`1 to ${BRIDGE_LIMITS.maxEditsPerBatch} operations, applied in order; later ones see the effect of earlier ones.`),
         baseRevision: applyEditsParamsSchema.shape.baseRevision.describe("The revision you based this on. If the scene has changed since, nothing is applied and you get the new revision."),
       }),
       outputSchema: z.looseObject({ revision: z.number(), applied: z.number(), warnings: z.array(z.string()) }),

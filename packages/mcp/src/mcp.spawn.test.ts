@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
-import { BRIDGE_LIMITS, EDIT_OPS, parseLink } from "@gcc/bridge";
+import { BRIDGE_LIMITS, describeEditOp, EDIT_OPS, parseLink } from "@gcc/bridge";
 import { exportSize, PRESET_LIMITS, renderSceneToSvg, serializePreset } from "@gcc/core";
 import { findShippedPreset, listShippedPresets, parsePresetText, readPngHeader } from "@gcc/node";
 import { closeTo, decodePng, evaluateDirect, hslToRgb, makePreset, pixelAt } from "@gcc/node/testing";
@@ -17,8 +17,10 @@ const blocks = (r: { content?: unknown }) => (r.content ?? []) as Block[];
 const textOf = (r: { content?: unknown }) => blocks(r).filter((b) => b.type === "text").map((b) => b.text).join("\n");
 const asObject = (p: ReturnType<typeof makePreset>) => JSON.parse(serializePreset(p)) as Record<string, unknown>;
 
-/** What tools/list may cost in total: the answer is paid for in every chat that uses this server. History: 19,905 bytes with eleven tools; 27,096 with live_apply_edits, the equation operations and the shape lists repeated in the guide; the guide text is now a short pointer to get_formula_reference (the skeleton moved to the server instructions) and other repeated sentences are trimmed, which measured 23,985 bytes (budget 26,000, about 2,000 bytes of room); the three polygon operations and their limits then took about 1,500 bytes of that; setLayerHidden took 249 more (25,552 to 25,801); the path field of addPolygon and setPolygon took 137 more (to 25,938). */
-const TOOLS_LIST_BUDGET_BYTES = 26_000;
+/** What tools/list may cost in total: the answer is paid for in every chat that uses this server. History: 19,905 bytes with eleven tools; 27,096 with live_apply_edits, the equation operations and the shape lists repeated in the guide; the guide text is now a short pointer to get_formula_reference (the skeleton moved to the server instructions) and other repeated sentences are trimmed, which measured 23,985 bytes (budget 26,000, about 2,000 bytes of room); the three polygon operations and their limits then took about 1,500 bytes of that; setLayerHidden took 249 more (25,552 to 25,801); the path field of addPolygon and setPolygon took 137 more (to 25,938). The edit operations are now documented by get_edit_reference instead of in the live_apply_edits schema (loose schema: op plus any fields), which measured 21,199 bytes (live_apply_edits 8,532 to 2,567, the new tool 1,225): each new op now costs about its name. */
+const TOOLS_LIST_BUDGET_BYTES = 21_750;
+/** get_edit_reference is paid for only when used; its whole answer (text and structured copy, all ops) measured 5,913 bytes. */
+const EDIT_REFERENCE_BUDGET_BYTES = 7_000;
 
 let running: Connected | undefined;
 let temp: string | undefined;
@@ -99,11 +101,11 @@ describe("standard output carries only protocol messages", () => {
 });
 
 describe("tools over stdio", () => {
-  it("lists exactly the twelve tools, each with a description, schema descriptions and annotations", async () => {
+  it("lists exactly the thirteen tools, each with a description, schema descriptions and annotations", async () => {
     running = await connect();
     const { tools } = await running.client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
-      "get_formula_reference", "list_saved_presets", "list_shipped_presets", "live_apply_edits", "live_connect_link", "live_get_state", "live_screenshot", "live_set_preset",
+      "get_edit_reference", "get_formula_reference", "list_saved_presets", "list_shipped_presets", "live_apply_edits", "live_connect_link", "live_get_state", "live_screenshot", "live_set_preset",
       "load_preset", "render_preset", "save_preset", "validate_preset",
     ]);
     for (const name of ["live_get_state", "live_screenshot"]) expect(tools.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
@@ -117,6 +119,8 @@ describe("tools over stdio", () => {
     for (const name of ["live_get_state", "live_set_preset", "live_apply_edits"]) expect(tools.find((t) => t.name === name)!.description, name).toMatch(/0-based/);
     expect(running.client.getInstructions()).toContain("live_connect_link");
     expect(running.client.getInstructions()).toContain("live_apply_edits");
+    expect(running.client.getInstructions()).toContain("get_edit_reference");
+    expect(tools.find((t) => t.name === "get_edit_reference")!.annotations).toMatchObject({ readOnlyHint: true });
     expect(running.client.getInstructions()).toContain("Minimal valid preset: {");
     for (const name of ["list_saved_presets", "load_preset"]) {
       expect(tools.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
@@ -144,33 +148,37 @@ describe("tools over stdio", () => {
     expect(schema.properties.edits.maxItems).toBe(BRIDGE_LIMITS.maxEditsPerBatch);
     expect(schema.properties.edits.minItems).toBe(1);
     expect(schema.properties.baseRevision.minimum).toBe(0);
+    // The schema is loose (op names only); every field, type and limit is in get_edit_reference, which is generated from the strict schemas.
     const json = JSON.stringify(schema);
-    expect(json).toContain(`"maximum":${BRIDGE_LIMITS.maxGridSide}`);
-    expect(json).toContain(`"maximum":${BRIDGE_LIMITS.maxSeed}`);
-    expect(json).toContain(`"minimum":${BRIDGE_LIMITS.minSeed}`);
-    for (const op of EDIT_OPS) expect(tool.description, op).toContain(op);
+    expect(json).not.toContain("maxLength");
+    for (const op of EDIT_OPS) {
+      expect(tool.description, op).toContain(op);
+      expect(json, op).toContain(`"${op}"`);
+    }
     expect(EDIT_OPS).toHaveLength(19);
     expect(tool.description).toContain(`Ops: ${EDIT_OPS.join(", ")} (`);
-    expect(tool.description).toContain("setLayerName");
-    expect(tool.description).toContain("setLayerHidden");
-    expect(json).toContain('"const":"setLayerHidden"');
-    for (const op of ["addEquation", "setEquation", "removeEquation"]) {
-      expect(tool.description, op).toContain(op);
-      expect(json, op).toContain(`"const":"${op}"`);
-    }
+    expect(tool.description).toContain("get_edit_reference");
     expect(tool.description).toContain(`${PRESET_LIMITS.equations} equations`);
-    for (const op of ["addPolygon", "setPolygon", "removePolygon"]) {
-      expect(tool.description, op).toContain(op);
-      expect(json, op).toContain(`"const":"${op}"`);
-    }
     expect(tool.description).toContain(`${PRESET_LIMITS.polygons} polygons`);
     expect(tool.description).toContain(`${PRESET_LIMITS.polygonPoints} points`);
     expect(tool.description).toContain(`+-${PRESET_LIMITS.polygonCoordinate}`);
-    expect(json).toContain(`"maxItems":${PRESET_LIMITS.polygonPoints}`);
-    expect(json).toContain(`"path":{"description":"SVG path data`);
-    expect(json).toContain(`"maxLength":${PRESET_LIMITS.polygonNameLength}`);
-    expect(json).toContain('"const":"setLayerName"');
-    expect(json).toContain(`"maxLength":${PRESET_LIMITS.layerNameLength}`);
+    const reference = await running.client.callTool({ name: "get_edit_reference", arguments: {} });
+    expect(reference.isError).toBeFalsy();
+    const referenceText = textOf(reference);
+    for (const op of EDIT_OPS) expect(referenceText, op).toContain(describeEditOp(op));
+    for (const n of [BRIDGE_LIMITS.maxGridSide, BRIDGE_LIMITS.maxSeed, BRIDGE_LIMITS.minSeed, PRESET_LIMITS.polygonPoints, PRESET_LIMITS.polygonNameLength, PRESET_LIMITS.layerNameLength]) {
+      expect(referenceText, String(n)).toContain(String(n));
+    }
+    expect(referenceText).toContain("path?: string");
+    const one = await running.client.callTool({ name: "get_edit_reference", arguments: { op: "setGrid" } });
+    expect(textOf(one)).toContain(describeEditOp("setGrid"));
+    expect(textOf(one)).not.toContain("setSeed");
+    const referenceBytes = JSON.stringify(reference).length;
+    expect(referenceBytes, `get_edit_reference is ${referenceBytes} bytes`).toBeLessThan(EDIT_REFERENCE_BUDGET_BYTES);
+    // A rejected edit still explains itself: the op's usage is in the error.
+    const refused = await running.client.callTool({ name: "live_apply_edits", arguments: { edits: [{ op: "setGrid", cols: 999 }] } });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain(describeEditOp("setGrid"));
     for (const n of [BRIDGE_LIMITS.maxEditsPerBatch, BRIDGE_LIMITS.maxGridSide, PRESET_LIMITS.layers, PRESET_LIMITS.sliders, PRESET_LIMITS.formulaLength]) {
       expect(tool.description, String(n)).toContain(String(n));
     }

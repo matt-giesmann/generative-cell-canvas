@@ -1,4 +1,4 @@
-import { applyEditsParamsSchema, BRIDGE_LIMITS, ERROR_CODES, type BridgeReply, type ErrorBody, type Method } from "@gcc/bridge";
+import { applyEditsParamsSchema, describeEditOp, BRIDGE_LIMITS, ERROR_CODES, type BridgeReply, type ErrorBody, type Method } from "@gcc/bridge";
 import { MAX_SEED, MIN_SEED, renderPresetToPng } from "@gcc/node";
 import { makePreset } from "@gcc/node/testing";
 import { describe, expect, it } from "vitest";
@@ -436,5 +436,23 @@ describe("limits tie to the bridge package (drift guards)", () => {
     const batch = (n: number) => ({ edits: Array.from({ length: n }, () => ({ op: "setSeed", seed: 1 })) });
     expect(applyEditsParamsSchema.safeParse(batch(BRIDGE_LIMITS.maxEditsPerBatch)).success).toBe(true);
     expect(applyEditsParamsSchema.safeParse(batch(BRIDGE_LIMITS.maxEditsPerBatch + 1)).success).toBe(false);
+  });
+});
+
+describe("handleLiveApplyEdits: usage in refusals", () => {
+  it("includes the usage of the failing op, once per op", async () => {
+    const b = new FakeBridge();
+    const t = text(await handleLiveApplyEdits({ edits: [{ op: "setGrid", cols: 101 }, { op: "setGrid", rows: 0 }, { op: "setSeed", seed: 1.5 }] }, { bridge: b }));
+    expect(t).toContain(describeEditOp("setGrid"));
+    expect(t).toContain(describeEditOp("setSeed"));
+    expect(t.split(describeEditOp("setGrid")).length).toBe(2);
+    expect(t).toContain("get_edit_reference");
+    expect(b.requests).toEqual([]);
+  });
+
+  it("an unknown op lists the valid ops instead", async () => {
+    const t = text(await handleLiveApplyEdits({ edits: [{ op: "explode" }] }, { bridge: new FakeBridge() }));
+    expect(t).toContain("explode");
+    expect(t).toContain("setFormula");
   });
 });

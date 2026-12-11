@@ -1,4 +1,4 @@
-import { applyEditsParamsSchema, type ApplyEditsResult, type ErrorBody, type FrameInfo, type ScreenshotResult, type SetPresetResult, type StateResult } from "@gcc/bridge";
+import { applyEditsParamsSchema, describeEditOp, EDIT_OPS, isEditOp, type EditOp, type ApplyEditsResult, type ErrorBody, type FrameInfo, type ScreenshotResult, type SetPresetResult, type StateResult } from "@gcc/bridge";
 import { serializePreset } from "@gcc/core";
 import { readPngHeader } from "@gcc/node";
 import { LiveDisabledError, type BridgeLike } from "../bridge/live";
@@ -158,12 +158,29 @@ function editFormulaError(frame: Extract<FrameInfo, { ok: false }>): string {
   return `The scene now has a formula error: ${where}${frame.error}${range}. The canvas still shows the last good picture; fix the formula with another edit.`;
 }
 
+/** The usage line of each op (at most three, each once) that a refused batch has a problem in; the list of all ops when an op name itself is wrong. */
+function usageOfFailingOps(args: unknown, issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey> }>): string {
+  const edits = (args as { edits?: unknown } | null)?.edits;
+  if (!Array.isArray(edits)) return "";
+  const ops = new Set<string>();
+  let badOp = false;
+  for (const issue of issues) {
+    if (issue.path[0] !== "edits" || typeof issue.path[1] !== "number") continue;
+    const op = (edits[issue.path[1]] as { op?: unknown } | null)?.op;
+    if (isEditOp(op)) ops.add(op);
+    else badOp = true;
+  }
+  const lines = [...ops].slice(0, 3).map((op) => describeEditOp(op as EditOp));
+  if (badOp) lines.push(`The ops are: ${EDIT_OPS.join(", ")}.`);
+  return lines.length ? `\nUsage:\n${lines.join("\n")}\n(get_edit_reference shows every op.)` : "";
+}
+
 /** `args` is `unknown` on purpose: the batch is validated here with the same schema the tab uses, before anything is sent. */
 export async function handleLiveApplyEdits(args: unknown, deps: LiveDeps): Promise<ToolResult> {
   const parsed = applyEditsParamsSchema.safeParse(args);
   if (!parsed.success) {
     const problems = parsed.error.issues.slice(0, 5).map((i) => `${issuePath(i.path)}: ${i.message}`);
-    return errorResult(`Nothing was sent to the browser: the arguments are not valid. ${problems.join("; ")}`);
+    return errorResult(`Nothing was sent to the browser: the arguments are not valid. ${problems.join("; ")}${usageOfFailingOps(args, parsed.error.issues)}`);
   }
   if (!deps.bridge.status().enabled) return errorResult(LIVE_OFF_TEXT);
   const { edits, baseRevision } = parsed.data;
