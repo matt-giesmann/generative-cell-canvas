@@ -123,6 +123,28 @@ status bar under the picture shows formula errors on every tab.
     untouched, otherwise it writes the points as a line-only path.
   - **Starter shapes** (menu above the panel): Leaf, Heart, Cross and Drop add ordinary editable path entries (named
     `Heart`, `Heart 2`, ...).
+- **Guides** (panel after Custom shapes; up to 8): a guide is a named curve in the picture that formulas can measure
+  themselves against. Its path is SVG path data (`M L H V C S Q T A Z`, open or closed, several sub-paths allowed, at most
+  4000 characters, 512 segments and 16 sub-paths) in **picture coordinates from 0 to 1 across, y down** (the same as
+  `u` and `v`, so a guide keeps its place at any grid size or export size). A guide named `river` gives every formula three
+  variables, listed with help in the editor's autocomplete and hover:
+  - `river_d`: distance from the cell centre to the nearest point of the path, as a fraction of the picture's smaller
+    side (true geometry, so a picture that is not square is not distorted). It is **signed for closed paths** (a
+    sub-path ending in `Z`: negative inside, positive outside) and unsigned for open ones; **use `abs(river_d)` for an
+    unsigned distance** from a closed shape. Example: `size` = `0.9 * (1 - clamp(abs(river_d) * 3, 0, 1))` fades cells with
+    distance from the line.
+  - `river_t`: position along the path at the nearest point, 0 at the start to 1 at the end (by length): a hue or
+    gradient that follows the curve, e.g. `fillHue` = `river_t * 300`.
+  - `river_a`: direction of the path at the nearest point in radians, 0 pointing right and growing clockwise on screen,
+    the same units as `theta` and `rotation`: `rotation` = `river_a` turns cells to follow the flow.
+  The panel shows each guide's name (rules as sliders and equations, unique across all three; renaming rewrites its
+  uses in formulas and equations; a slider or equation named like `river_d` is refused with a message), the path text
+  box (a bad path shows the error with the character position and the last good path keeps drawing), and a preview in
+  a frame with the grid's aspect ratio (start dot green, end dot red; a closed path is filled faintly) with a line
+  saying whether the distance is signed. **Starter guides**: diagonal, S-curve, circle (closed) and wave. A guide
+  that no formula mentions costs nothing; one that is used is computed once per cell and shared by all layers. Guides
+  are saved in presets, Export JSON and Scene JSON; a preset without guides is unchanged. Drawing on the canvas is not
+  built yet.
   - The layer **Shape** dropdown is grouped Basic (polygon, circle, oval), Shapes (star, roundrect, ring) and Custom.
 
 **Export**

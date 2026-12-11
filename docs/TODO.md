@@ -97,30 +97,24 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   distribution once instead of editing a reference equation), and GLSL ports of `rand`, `gauss`, `perlin`, `fbm`,
   `ridged` and `worley` (needed when the GPU renderer arrives).
 
-## Guide paths
+## Guide paths follow-ups
 
-- [ ] **Global guide paths that cell formulas can reference.** Draw named curves (SVG path data in grid coordinates,
-  stored as an additive `guides` list in the preset) and let every cell measure itself against them. For a path named
-  `river`, auto-defined per-cell variables (like `u`, `v`, `r`, `theta`; names follow the slider and equation rules,
-  suffixes reserved): `river_d` distance from the cell centre to the path, `river_t` position along the path (0 to 1)
-  at the nearest point, `river_a` path direction at the nearest point (for `rotation`, so cells follow the flow),
-  `river_in` inside or outside or a signed distance for closed paths (masks). Uses: size, hue or opacity that fades
-  with distance from a line; gradients along a curve; cells aligned to a flow; regions drawn as a shape.
-  Notes: computed once per cell per frame from a precomputed distance field of the flattened outline and shared
-  across layers like equations (see the equation cache); reuse the path parser and flattener, but guides must allow
-  open paths and several sub-paths; first UI is a text box with a preview, later drawing directly on the canvas with
-  draggable points; needs an agent op (cheap in tools/list now: about its name, fields go in get_edit_reference).
-  Decisions so far: guide coordinates are 0 to 1 across the picture (resolution independent, same as `u` and `v`).
-  Distance is signed for closed paths (negative inside, positive outside) and plain unsigned for open ones; this
-  replaces a separate `_in` variable. The variable help text says "signed for closed paths; use abs(river_d) for an
-  unsigned distance" (the editor help already lists variables with one-line descriptions, add these there).
+- [ ] **Draw guides on the canvas with draggable points.** The first version is a path text box with a preview.
+  Draw on the canvas (click to add points, drag to move them, close the path), writing the same path data.
+- [ ] **Per-point editing of a guide.** A points table like the polygon one, and conversion between a point list and path
+  data.
+- [ ] **Animated guides.** Guides are static; a guide that moves with time `t` or a slider needs the field recomputed per
+  frame (the equation cache already shares it across layers).
+- [ ] **Non-square pictures stretch a 0-to-1 circle.** A circle written with arcs in 0 to 1 coordinates is an ellipse on a
+  picture that is not square, because x and y both run 0 to 1. A path unit that keeps shapes round (for example
+  measuring both axes in units of the smaller side) would need a design decision.
 
 ## Demo presets
 
 - [ ] **More expansive shipped presets that demo the full range of features.** A set of larger presets, each showing
   off one area: the shapes (oval, star, ring, roundrect, custom polygons and paths, starter shapes), the random fields
   (`fbm`, `ridged`, `worley`, `perlin`, `rand`, `gauss`, with seeds), reference equations, layers with names, hide and
-  spotlight, hex and square grids, sliders, and guide paths once they land. They show up in the Presets list and in
+  spotlight, hex and square grids, sliders, and guide paths. They show up in the Presets list and in
   `list_shipped_presets`, so agents can load and learn from them too. The shipped-preset fingerprint tests pin the
   current ones: add the new ones alongside and change nothing existing.
 
