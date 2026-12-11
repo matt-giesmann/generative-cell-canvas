@@ -30,8 +30,16 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   worker compute it; the App and tests currently assume a result from the first render.
 - [ ] **The worker chunk is 804 kB** (it bundles the core evaluator and renderer). Check whether it can be trimmed or
   split.
-- [ ] **Export and agent screenshots still compute on the main thread** (a short freeze on huge grids). An async path
-  through the worker would remove it; cancelling a running evaluation is also not done.
+- [ ] **Export, agent screenshots and agent replies still compute on the main thread** (a freeze on huge grids; at the
+  1,500,000 ceiling an evaluation takes 2 to 8 s and a drawing 10 to 20 s). Today `frameForExport` re-evaluates the scene
+  on the main thread, `renderPng` draws on a normal canvas and `buildSvg` builds the string there; the agent link also
+  evaluates the whole scene in `frameInfo` for every `get_state` and `set_preset` reply (the biggest freeze, and not an
+  export). Medium job, about one plan: add worker job types for PNG (evaluate, draw to an `OffscreenCanvas`,
+  `convertToBlob`), SVG and frame info; teach `workerEngine` to carry them with their own request ids (it is built around
+  one latest-picture-wins job, so export jobs must not be dropped by a newer preview); keep the synchronous fallback;
+  make `ExportPanel` and the bridge handlers await; extend the fake worker. Frame info alone is the cheapest part with
+  the most benefit. Drawing at the ceiling would still take 10 to 20 s, only without freezing the page. Cancelling a
+  running evaluation is separate and also not done.
 
 ## After MVP 1
 
@@ -130,7 +138,5 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 Replaced the 1 to 100 grid limit with a 1,500,000 cell-layer ceiling in the editor and agent link (the preset format and CLI keep 4,000,000) and a warning above 10,000 (done; see the design doc "As built"). Follow-ups:
 
-- [ ] **Export and the agent screenshot still draw on the main thread** at a large grid (already listed above); at the ceiling
-  a drawing takes 10 to 20 s.
 - [ ] **A time estimate for the agent.** `live_get_state` warns generically ("may take several seconds"); the tab could pass
   its last measured milliseconds per cell-layer to the bridge handlers.
