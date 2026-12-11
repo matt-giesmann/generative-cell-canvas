@@ -51,7 +51,12 @@ status bar under the picture shows formula errors on every tab.
 **Setup**
 - **Agent link** (only when the agent is enabled, see below): paste the link from an agent and press Connect.
 - **Presets**: Save and Load keep presets in your browser; pick a shipped preset to start from a working example.
-- **Grid** and **Background**: grid kind (square or hex), columns and rows, seed, background colour.
+- **Grid** and **Background**: grid kind (square or hex), columns and rows, seed, background colour. There is no per-side
+  limit below 10,000; the real limit is **cells x layers at most 1,500,000** (chosen from measurements of time and memory,
+  see `docs/plans/2026-12-10-grid-limits-design.md`), refused with a message that gives the numbers. Above 10,000
+  cell-layers a "Large scene" note under the grid inputs and in the status bar warns that drawing may be slow, with an
+  estimate from the last large picture; the agent gets the same warning in the scene's frame info. The preview is drawn in a
+  worker, so the page stays responsive while a large grid computes.
 - **Scene**: the scene as JSON.
 
 **Gen config**

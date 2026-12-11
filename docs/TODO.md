@@ -128,13 +128,11 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 ## Grid size limits
 
-- [ ] **Replace the hard 1 to 100 grid limit with a warning.** 100 x 100 renders fine in the browser (the canvas
-  evaluates in a worker). The limit lives in the web app (`MAX_DIM`, `parseDim`), the bridge (`BRIDGE_LIMITS.maxGridSide`
-  and the edit reference text) and the cols and rows inputs. Today's largest scene is 10,000 cells x 32 layers =
-  320,000 cell-layers; the preset limit `cellLayers` is 4,000,000 and is not reachable yet (about 2,000 x 2,000 with
-  one layer, 1,150 x 1,150 with three, 350 x 350 with 32). Plan: remove the clamp; show a soft warning above about
-  10,000 cells x layers (with an estimated time if cheap to measure; about 17 ms per 10,000 cells per `fbm` layer);
-  keep a hard ceiling on cell-layers so a typo cannot hang the tab or the CLI, chosen from a measurement of memory
-  (one record object per cell per layer, possibly over 1 GB at 4,000,000, so maybe about 1,000,000: 1,000 x 1,000 with
-  one layer, 180 x 180 with 32) and time; refuse above it with a clear message. SVG export keeps its own cell cap and
-  PNG its size risk warnings.
+Replaced the 1 to 100 grid limit with a 1,500,000 cell-layer ceiling and a warning above 10,000 (done; see the design doc "As built"). Follow-ups:
+
+- [ ] **Export and the agent screenshot still draw on the main thread** at a large grid (already listed above); at the ceiling
+  a drawing takes 10 to 20 s.
+- [ ] **A time estimate for the agent.** `live_get_state` warns generically ("may take several seconds"); the tab could pass
+  its last measured milliseconds per cell-layer to the bridge handlers.
+- [ ] **The CLI's old 4,000,000 cell-layer range is gone** (the preset format ceiling is now 1,500,000, set by browser
+  memory). If CLI users need more, split the CLI ceiling from the preset format's.
