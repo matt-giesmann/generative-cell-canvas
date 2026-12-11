@@ -172,3 +172,12 @@ describe("buildFrame: hidden layers", () => {
     expect(r.ok).toBe(false);
   });
 });
+
+describe("buildFrame path polygons", () => {
+  it("flattens a path entry of the preset", () => {
+    const r = buildFrame(makePreset({ polygons: [{ name: "T", path: "M0 0 H4 V4 H0 Z" }], layers: [{ shape: "custom", polygon: "T", formulas: {} }] }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.frame.scene.layers[0].polygon?.points).toEqual([[-1, -1], [1, -1], [1, 1], [-1, 1]]);
+  });
+});

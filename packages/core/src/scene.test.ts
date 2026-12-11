@@ -267,3 +267,27 @@ describe("evaluateScene: hidden layers and the view filter", () => {
     expect(run(three(), { visibleLayers: [7, -1] }).layers.map((l) => l.drawn)).toEqual([false, false, false]);
   });
 });
+
+describe("evaluateScene path polygons", () => {
+  const SQ = "M0 0 H10 V10 H0 Z";
+  const layers = [{ shape: "custom", polygon: "P" }];
+
+  it("flattens a path into the polygon the layer draws", () => {
+    const out = run({ polygons: [{ name: "P", path: SQ, fillRule: "evenodd" }], layers });
+    expect(out.layers[0].polygon).toEqual({ name: "P", points: [[-1, -1], [1, -1], [1, 1], [-1, 1]], fillRule: "evenodd" });
+  });
+
+  it("gives the same layer as the equivalent points", () => {
+    const a = run({ polygons: [{ name: "P", path: SQ }], layers });
+    const b = run({ polygons: [{ name: "P", points: [[-1, -1], [1, -1], [1, 1], [-1, 1]] }], layers });
+    expect(a.layers[0].polygon).toEqual(b.layers[0].polygon);
+  });
+
+  it("reports a bad path, or both points and path, as a scene error naming the polygon", () => {
+    const bad = (p: object) => () => run({ polygons: [{ name: "P", ...p }], layers });
+    expect(bad({ path: "M0 0 L1 x" })).toThrow(/Polygon 'P' path: Expected a number, found 'x' at character 9/);
+    expect(bad({ path: "M0 0 L1 0 L1 1 Z M5 5 L6 5 L6 6 Z" })).toThrow(/Polygon 'P' path: Only one outline/);
+    expect(bad({ path: SQ, points: [[0, 0], [1, 0], [1, 1]] })).toThrow(/Polygon 'P' has both points and a path/);
+    expect(bad({ path: 4 })).toThrow(/Polygon 'P' path must be text/);
+  });
+});

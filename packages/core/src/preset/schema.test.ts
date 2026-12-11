@@ -363,3 +363,36 @@ describe("layer hidden", () => {
     expect("hidden" in JSON.parse(serializePreset(f.preset)).layers[0]).toBe(false);
   });
 });
+
+describe("polygon paths", () => {
+  const SQ = "M0 0 H10 V10 H0 Z";
+  const withPolys = (polygons: unknown, layers: unknown[] = [{ shape: "custom", polygon: "A" }]) => ({ ...GOOD(), polygons, layers });
+
+  it("accepts a path entry and keeps the path as written", () => {
+    const r = parsePreset(withPolys([{ name: "A", path: SQ, fillRule: "evenodd" }]));
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    expect(r.preset.polygons).toEqual([{ name: "A", path: SQ, fillRule: "evenodd" }]);
+  });
+
+  it("needs points or a path, and not both", () => {
+    expect(errorsOf(withPolys([{ name: "A" }]))).toEqual(["polygons[0]: give points or a path"]);
+    expect(errorsOf(withPolys([{ name: "A", path: SQ, points: [[0, 0], [1, 0], [1, 1]] }]))).toEqual(["polygons[0]: give either points or a path, not both"]);
+  });
+
+  it("fails a bad path with the character position", () => {
+    expect(errorsOf(withPolys([{ name: "A", path: "M 1 2 L 3 x" }]))).toEqual(["polygons[0].path: Expected a number, found 'x' at character 11"]);
+    expect(errorsOf(withPolys([{ name: "A", path: 5 }]))).toEqual(["polygons[0].path: must be text"]);
+    expect(errorsOf(withPolys([{ name: "A", path: "M0 0 L1 0 L1 1 Z M3 3 L4 3 L4 4 Z" }]))[0]).toMatch(/^polygons\[0\]\.path: Only one outline/);
+    expect(errorsOf(withPolys([{ name: "A", path: "M0 0 L1 0" }]))[0]).toMatch(/^polygons\[0\]\.path: /);
+  });
+
+  it("serializes the path in place of points and round-trips", () => {
+    const r = parsePreset(withPolys([{ name: "A", path: SQ }, { name: "B", path: SQ, fillRule: "evenodd" }]));
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    const json = JSON.parse(serializePreset(r.preset));
+    expect(json.polygons).toEqual([{ name: "A", path: SQ }, { name: "B", path: SQ, fillRule: "evenodd" }]);
+    expect(Object.keys(json.polygons[1])).toEqual(["name", "path", "fillRule"]);
+    const again = parsePreset(json);
+    expect(again.ok && again.preset.polygons).toEqual(r.preset.polygons);
+  });
+});

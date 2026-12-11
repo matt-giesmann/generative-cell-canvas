@@ -1,6 +1,7 @@
 import { FormulaError } from "./formula/compile";
 import type { Grid } from "./grid/types";
 import { checkEquations, checkSliders, evaluateGrid, PipelineError, type CellRecord, type EquationCache, type EquationSpec } from "./pipeline";
+import { pathToPoints } from "./path";
 import { getShape } from "./registry/shapes";
 
 /** Scene background color. Saturation and lightness are 0-1. */
@@ -22,6 +23,14 @@ export interface PolygonSpec {
   fillRule?: FillRule;
 }
 
+/** A polygon as a scene is given it: `points`, or `path` (SVG path data, one outline), not both. A path is flattened into a `PolygonSpec` when the scene is evaluated. */
+export interface PolygonInput {
+  name: string;
+  points?: [number, number][];
+  path?: string;
+  fillRule?: FillRule;
+}
+
 /** One layer: a shape and a formula per property (missing or blank means the property default). */
 export interface LayerSpec {
   shape: string;
@@ -39,7 +48,7 @@ export interface SceneSpec {
   /** Named shared formulas every layer's formulas (and each other) can read by name. */
   equations?: EquationSpec[];
   /** Polygons a layer with shape "custom" can name. */
-  polygons?: PolygonSpec[];
+  polygons?: PolygonInput[];
 }
 
 export interface SceneOptions {
@@ -93,9 +102,17 @@ function checkPolygons(polygons: unknown): Map<string, PolygonSpec> {
   if (polygons === undefined) return byName;
   if (!Array.isArray(polygons)) throw sceneError("Scene polygons must be a list");
   for (let i = 0; i < polygons.length; i++) {
-    const p = polygons[i] as PolygonSpec | null;
+    let p = polygons[i] as PolygonSpec | null;
     if (p === null || typeof p !== "object" || typeof p.name !== "string") {
       throw sceneError(`Polygon ${i + 1} must be an object with a name and points`);
+    }
+    const path = (p as PolygonInput).path;
+    if (path !== undefined) {
+      if ((p as PolygonInput).points !== undefined) throw sceneError(`Polygon '${p.name}' has both points and a path`);
+      if (typeof path !== "string") throw sceneError(`Polygon '${p.name}' path must be text`);
+      const flat = pathToPoints(path);
+      if (!flat.ok) throw sceneError(`Polygon '${p.name}' path: ${flat.message}`);
+      p = { name: p.name, points: flat.points, ...(p.fillRule !== undefined ? { fillRule: p.fillRule } : {}) };
     }
     if (!Array.isArray(p.points) || p.points.length < 3) throw sceneError(`Polygon '${p.name}' needs at least 3 points`);
     for (const pt of p.points) {

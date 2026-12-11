@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { checkDimensions, MAX_CELLS } from "../grid/dims";
 import { checkEquationName, checkSliders, PipelineError, PROPERTY_DEFAULTS } from "../pipeline";
+import { pathToPoints } from "../path";
 import { getShape, listShapes } from "../registry/shapes";
 import type { Background, FillRule } from "../scene";
 
@@ -30,10 +31,14 @@ export interface PresetEquation {
   formula: string;
 }
 
-/** A user-drawn polygon: points in about -1..1 around the cell centre (y down), at most `PRESET_LIMITS.polygonPoints`. */
+/**
+ * A custom shape: EITHER `points` (about -1..1 around the cell centre, y down, at most `PRESET_LIMITS.polygonPoints`)
+ * OR `path` (SVG path data, a single outline; flattened and fitted to the unit box when the scene is built).
+ */
 export interface PresetPolygon {
   name: string;
-  points: [number, number][];
+  points?: [number, number][];
+  path?: string;
   /** Default "nonzero". */
   fillRule?: FillRule;
 }
@@ -169,8 +174,17 @@ const polygonSchema = z.strictObject({
   points: z
     .array(z.tuple([coordinate, coordinate], "must be a point [x, y]"), "must be a list of [x, y] points")
     .min(3, "must have at least 3 points")
-    .max(PRESET_LIMITS.polygonPoints, `must have at most ${PRESET_LIMITS.polygonPoints} points`),
+    .max(PRESET_LIMITS.polygonPoints, `must have at most ${PRESET_LIMITS.polygonPoints} points`)
+    .optional(),
+  path: z.string("must be text").optional(),
   fillRule: z.enum(["nonzero", "evenodd"], 'must be "nonzero" or "evenodd"').optional(),
+}).superRefine((poly, ctx) => {
+  if (poly.points !== undefined && poly.path !== undefined) ctx.addIssue({ code: "custom", message: "give either points or a path, not both" });
+  else if (poly.points === undefined && poly.path === undefined) ctx.addIssue({ code: "custom", message: "give points or a path" });
+  else if (poly.path !== undefined) {
+    const r = pathToPoints(poly.path, PRESET_LIMITS.polygonPoints);
+    if (!r.ok) ctx.addIssue({ code: "custom", path: ["path"], message: r.message });
+  }
 });
 
 const presetSchema = z
@@ -323,7 +337,7 @@ export function serializePreset(preset: Preset): string {
       ? {
           polygons: preset.polygons.map((poly) => ({
             name: poly.name,
-            points: poly.points.map(([x, y]) => [x, y]),
+            ...(poly.path !== undefined ? { path: poly.path } : { points: (poly.points ?? []).map(([x, y]) => [x, y]) }),
             ...(poly.fillRule === "evenodd" ? { fillRule: poly.fillRule } : {}),
           })),
         }

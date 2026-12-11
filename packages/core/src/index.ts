@@ -13,7 +13,7 @@ export { evaluateGrid, PipelineError, PROPERTY_DEFAULTS, checkEquationName } fro
 export type { CellRecord, PipelineOptions, EquationSpec, EquationCache } from "./pipeline";
 export type { Ctx2D } from "./render/canvas";
 export { evaluateScene, DEFAULT_BACKGROUND } from "./scene";
-export type { Background, LayerSpec, SceneSpec, PolygonSpec, FillRule, SceneOptions, EvaluatedLayer, EvaluatedScene } from "./scene";
+export type { Background, LayerSpec, SceneSpec, PolygonSpec, PolygonInput, FillRule, SceneOptions, EvaluatedLayer, EvaluatedScene } from "./scene";
 export { renderScene } from "./render/scene";
 export type { ShapeCtx2D, RenderSceneOptions } from "./render/scene";
 export { renderSceneToSvg } from "./render/svg";
