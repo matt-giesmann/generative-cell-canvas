@@ -43,6 +43,14 @@ function target(e: Edit): string {
         : `edited polygon ${short(e.name)}`;
     case "removePolygon":
       return `removed polygon ${short(e.name)}`;
+    case "addGuide":
+      return `added guide ${short(e.name)}`;
+    case "setGuide":
+      return e.newName !== undefined && e.newName !== e.name && e.path === undefined
+        ? `renamed guide ${short(e.name)} to ${short(e.newName)}`
+        : `edited guide ${short(e.name)}`;
+    case "removeGuide":
+      return `removed guide ${short(e.name)}`;
     case "setGrid":
       return "grid";
     case "setSeed":

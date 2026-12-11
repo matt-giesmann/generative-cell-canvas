@@ -21,6 +21,9 @@ const valid: Record<string, unknown> = {
   addPolygon: { op: "addPolygon", name: "Star", points: [[0, -1], [0.9, 0.7], [-0.9, 0.7]], fillRule: "evenodd" },
   setPolygon: { op: "setPolygon", name: "Star", newName: "Star 2", points: [[0, -1], [1, 1], [-1, 1], [0, 0]], fillRule: "nonzero" },
   removePolygon: { op: "removePolygon", name: "Star" },
+  addGuide: { op: "addGuide", name: "river", path: "M0 0.5 C0.3 0 0.7 1 1 0.5" },
+  setGuide: { op: "setGuide", name: "river", newName: "creek", path: "M0 0.2 L1 0.8" },
+  removeGuide: { op: "removeGuide", name: "river" },
   setGrid: { op: "setGrid", kind: "hex-flat", cols: 10, rows: 12 },
   setSeed: { op: "setSeed", seed: 7 },
   setBackground: { op: "setBackground", hue: 200, saturation: 0.5, lightness: 0.2 },
@@ -33,7 +36,7 @@ const messageOf = (value: unknown): string => {
 };
 
 describe("edit operations", () => {
-  it("lists exactly the nineteen operations", () => {
+  it("lists exactly the twenty-two operations", () => {
     expect([...EDIT_OPS]).toEqual(Object.keys(valid));
   });
 
@@ -56,6 +59,7 @@ describe("edit operations", () => {
     ["addSlider", "name"], ["setSlider", "name"], ["removeSlider", "name"], ["setSeed", "seed"],
     ["addEquation", "name"], ["addEquation", "formula"], ["setEquation", "name"], ["removeEquation", "name"],
     ["addPolygon", "name"], ["addPolygon", "points"], ["setPolygon", "name"], ["removePolygon", "name"],
+    ["addGuide", "name"], ["addGuide", "path"], ["setGuide", "name"], ["removeGuide", "name"],
   ])("%s without %s fails", (op, field) => {
     const { [field]: _omitted, ...rest } = valid[op] as Record<string, unknown>;
     void _omitted;
@@ -97,6 +101,16 @@ describe("edit operations", () => {
     expect(editSchema.safeParse({ op: "setPolygon", name: "p", fillRule: "evenodd" }).success).toBe(true);
     expect(editSchema.safeParse({ op: "setPolygon", name: "p", newName: "q" }).success).toBe(true);
     expect(editSchema.safeParse({ op: "addPolygon", name: "p", points: [[0, 0], [1, 0], [0, 1]] }).success).toBe(true);
+  });
+
+  it("setGuide needs at least one of newName and path; addGuide needs both; paths are limited in length", () => {
+    expect(editSchema.safeParse({ op: "setGuide", name: "g" }).success).toBe(false);
+    expect(messageOf({ op: "setGuide", name: "g" })).toContain("newName, path");
+    expect(editSchema.safeParse({ op: "setGuide", name: "g", newName: "h" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "setGuide", name: "g", path: "M0 0 L1 1" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "addGuide", name: "g" }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addGuide", name: "g", path: "x".repeat(PRESET_LIMITS.guidePathLength + 1) }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addGuide", name: "g", path: "x".repeat(PRESET_LIMITS.guidePathLength) }).success).toBe(true);
   });
 
   it("polygon points: 3 to the limit, each a pair of finite numbers; names at most the limit; fillRule one of the two rules", () => {

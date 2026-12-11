@@ -20,7 +20,7 @@ function harness(start: EditorState = initialState(), opts: { pending?: boolean 
     snapshot: () => {
       const input = {
         gridKind: state.gridKind, colsText: state.colsText, rowsText: state.rowsText, seed: state.seed,
-        background: state.background, layers: state.layers, sliders: state.sliders, equations: state.equations, polygons: state.polygons,
+        background: state.background, layers: state.layers, sliders: state.sliders, equations: state.equations, polygons: state.polygons, guides: state.guides,
       };
       return { state, input, pending: opts.pending ?? false, name };
     },

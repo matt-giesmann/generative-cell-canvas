@@ -28,6 +28,10 @@ describe("describeEditOp", () => {
     expect(describeEditOp("addPolygon")).toContain("points?: array of [x, y] (3 to 256)");
     expect(describeEditOp("setFormula")).toContain('"" clears the property');
     expect(describeEditOp("setSlider")).toContain("at least one field besides name");
+    expect(describeEditOp("addGuide")).toContain("path: string (max 4000 chars)");
+    expect(describeEditOp("addGuide")).toContain("name_d (distance, negative inside a closed path)");
+    expect(describeEditOp("setGuide")).toContain("at least one field besides name");
+    expect(describeEditOp("removeGuide")).toBe("removeGuide { name: string (max 64 chars) }");
   });
 
   it("is deterministic, and describeEditOps is one line per op in EDIT_OPS order", () => {

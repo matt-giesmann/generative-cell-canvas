@@ -17,10 +17,10 @@ const blocks = (r: { content?: unknown }) => (r.content ?? []) as Block[];
 const textOf = (r: { content?: unknown }) => blocks(r).filter((b) => b.type === "text").map((b) => b.text).join("\n");
 const asObject = (p: ReturnType<typeof makePreset>) => JSON.parse(serializePreset(p)) as Record<string, unknown>;
 
-/** What tools/list may cost in total: the answer is paid for in every chat that uses this server. History: 19,905 bytes with eleven tools; 27,096 with live_apply_edits, the equation operations and the shape lists repeated in the guide; the guide text is now a short pointer to get_formula_reference (the skeleton moved to the server instructions) and other repeated sentences are trimmed, which measured 23,985 bytes (budget 26,000, about 2,000 bytes of room); the three polygon operations and their limits then took about 1,500 bytes of that; setLayerHidden took 249 more (25,552 to 25,801); the path field of addPolygon and setPolygon took 137 more (to 25,938). The edit operations are now documented by get_edit_reference instead of in the live_apply_edits schema (loose schema: op plus any fields), which measured 21,199 bytes (live_apply_edits 8,532 to 2,567, the new tool 1,225): each new op now costs about its name. */
+/** What tools/list may cost in total: the answer is paid for in every chat that uses this server. History: 19,905 bytes with eleven tools; 27,096 with live_apply_edits, the equation operations and the shape lists repeated in the guide; the guide text is now a short pointer to get_formula_reference (the skeleton moved to the server instructions) and other repeated sentences are trimmed, which measured 23,985 bytes (budget 26,000, about 2,000 bytes of room); the three polygon operations and their limits then took about 1,500 bytes of that; setLayerHidden took 249 more (25,552 to 25,801); the path field of addPolygon and setPolygon took 137 more (to 25,938). The edit operations are now documented by get_edit_reference instead of in the live_apply_edits schema (loose schema: op plus any fields), which measured 21,199 bytes (live_apply_edits 8,532 to 2,567, the new tool 1,225): each new op now costs about its name. The guide operations and the guide limit then went in while the duplicate op-name list left the live_apply_edits description, which measured 21,061 bytes. */
 const TOOLS_LIST_BUDGET_BYTES = 21_750;
-/** get_edit_reference is paid for only when used; its whole answer (text and structured copy, all ops) measured 5,913 bytes. */
-const EDIT_REFERENCE_BUDGET_BYTES = 7_000;
+/** get_edit_reference is paid for only when used; its whole answer (text and structured copy, all ops) measured 5,913 bytes, and 7,041 with the three guide operations. */
+const EDIT_REFERENCE_BUDGET_BYTES = 7_200;
 
 let running: Connected | undefined;
 let temp: string | undefined;
@@ -151,15 +151,13 @@ describe("tools over stdio", () => {
     // The schema is loose (op names only); every field, type and limit is in get_edit_reference, which is generated from the strict schemas.
     const json = JSON.stringify(schema);
     expect(json).not.toContain("maxLength");
-    for (const op of EDIT_OPS) {
-      expect(tool.description, op).toContain(op);
-      expect(json, op).toContain(`"${op}"`);
-    }
-    expect(EDIT_OPS).toHaveLength(19);
-    expect(tool.description).toContain(`Ops: ${EDIT_OPS.join(", ")} (`);
+    // The op names are in the schema (enum); the description does not repeat them, only points at get_edit_reference.
+    for (const op of EDIT_OPS) expect(json, op).toContain(`"${op}"`);
+    expect(EDIT_OPS).toHaveLength(22);
     expect(tool.description).toContain("get_edit_reference");
     expect(tool.description).toContain(`${PRESET_LIMITS.equations} equations`);
     expect(tool.description).toContain(`${PRESET_LIMITS.polygons} polygons`);
+    expect(tool.description).toContain(`${PRESET_LIMITS.guides} guides`);
     expect(tool.description).toContain(`${PRESET_LIMITS.polygonPoints} points`);
     expect(tool.description).toContain(`+-${PRESET_LIMITS.polygonCoordinate}`);
     const reference = await running.client.callTool({ name: "get_edit_reference", arguments: {} });

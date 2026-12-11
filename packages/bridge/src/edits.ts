@@ -5,7 +5,7 @@ import { BRIDGE_LIMITS as L } from "./limits";
 /**
  * The typed edit operations of `apply_edits` (Phase 5c-2). Schemas only: whether a layer index exists, a
  * property name is known or a slider range is valid depends on the scene and is decided in the web app, which
- * applies a batch atomically. `layer` is the 0-based index into `preset.layers`; sliders and equations are addressed by name.
+ * applies a batch atomically. `layer` is the 0-based index into `preset.layers`; sliders, equations, polygons and guides are addressed by name.
  *
  * This file must not import `protocol.ts` (which imports it).
  */
@@ -13,7 +13,7 @@ import { BRIDGE_LIMITS as L } from "./limits";
 export const EDIT_OPS = [
   "setFormula", "setShape", "setLayerName", "setLayerHidden", "addLayer", "removeLayer", "moveLayer",
   "addSlider", "setSlider", "removeSlider", "addEquation", "setEquation", "removeEquation",
-  "addPolygon", "setPolygon", "removePolygon", "setGrid", "setSeed", "setBackground",
+  "addPolygon", "setPolygon", "removePolygon", "addGuide", "setGuide", "removeGuide", "setGrid", "setSeed", "setBackground",
 ] as const;
 export type EditOp = (typeof EDIT_OPS)[number];
 
@@ -116,6 +116,16 @@ export const setPolygonSchema = z
   .refine((o) => o.points === undefined || o.path === undefined, EITHER)
   .refine(needsOne(["newName", "points", "path", "fillRule"]), `${NOTHING} newName, points, path, fillRule`);
 export const removePolygonSchema = z.strictObject({ op: z.literal("removePolygon"), name });
+const guidePath = z.string().max(PRESET_LIMITS.guidePathLength, `is too long (the limit is ${PRESET_LIMITS.guidePathLength} characters)`);
+export const addGuideSchema = z.strictObject({
+  op: z.literal("addGuide"),
+  name: name.describe("Gives formulas name_d (distance, negative inside a closed path), name_t (0 to 1 along), name_a (direction)"),
+  path: guidePath.describe("SVG path data, picture coordinates 0 to 1, y down; Z closes"),
+});
+export const setGuideSchema = z
+  .strictObject({ op: z.literal("setGuide"), name, newName: name.optional().describe("Rename; uses in formulas follow"), path: guidePath.optional() })
+  .refine(needsOne(["newName", "path"]), `${NOTHING} newName, path`);
+export const removeGuideSchema = z.strictObject({ op: z.literal("removeGuide"), name });
 export const setGridSchema = z
   .strictObject({
     op: z.literal("setGrid"),
@@ -141,7 +151,7 @@ export const editSchema = z.discriminatedUnion(
   "op",
   [
     setFormulaSchema, setShapeSchema, setLayerNameSchema, setLayerHiddenSchema, addLayerSchema, removeLayerSchema, moveLayerSchema, addSliderSchema,
-    setSliderSchema, removeSliderSchema, addEquationSchema, setEquationSchema, removeEquationSchema, addPolygonSchema, setPolygonSchema, removePolygonSchema, setGridSchema, setSeedSchema, setBackgroundSchema,
+    setSliderSchema, removeSliderSchema, addEquationSchema, setEquationSchema, removeEquationSchema, addPolygonSchema, setPolygonSchema, removePolygonSchema, addGuideSchema, setGuideSchema, removeGuideSchema, setGridSchema, setSeedSchema, setBackgroundSchema,
   ],
   { error: (issue) => `unknown or missing "op" (${JSON.stringify(issue.input === undefined ? null : (issue.input as { op?: unknown })?.op ?? null)}); the valid ops are ${EDIT_OPS.join(", ")}` },
 );

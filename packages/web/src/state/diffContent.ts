@@ -1,4 +1,4 @@
-import type { Content, EquationState, LayerState, PolygonState, SliderState } from "./editorState";
+import type { Content, EquationState, GuideState, LayerState, PolygonState, SliderState } from "./editorState";
 
 /** One line of the change log: a field and its before/after as display text (both empty for add, remove and move). */
 export interface Change {
@@ -164,7 +164,39 @@ function polygonChanges(paired: ReturnType<typeof pairPolygons>): Change[] {
   return out;
 }
 
-/** What changed between two scenes, as display strings. Layers are matched by id, sliders, equations and polygons by id then name. */
+/** Pairs guides by id first (so a rename is a rename), then by name (a preset reload gives every guide a new id). */
+function guideChanges(prev: GuideState[], next: GuideState[]): Change[] {
+  const out: Change[] = [];
+  const pairs: [GuideState, GuideState][] = [];
+  const usedPrev = new Set<GuideState>();
+  const added: GuideState[] = [];
+  const unmatched: GuideState[] = [];
+  for (const n of next) {
+    const p = prev.find((e) => e.id === n.id);
+    if (p) {
+      pairs.push([p, n]);
+      usedPrev.add(p);
+    } else unmatched.push(n);
+  }
+  for (const n of unmatched) {
+    const p = prev.find((e) => !usedPrev.has(e) && e.name === n.name);
+    if (p) {
+      pairs.push([p, n]);
+      usedPrev.add(p);
+    } else added.push(n);
+  }
+  const shownName = (g: GuideState) => (g.name.trim() === "" ? "(unnamed)" : g.name);
+  for (const p of prev) if (!usedPrev.has(p)) out.push(note(`Guide ${shownName(p)} removed`));
+  for (const n of added) out.push(note(`Guide ${shownName(n)} added`));
+  for (const [p, n] of pairs) {
+    if (p === n) continue;
+    if (p.name !== n.name) out.push({ label: `Guide ${shownName(p)} -> ${shownName(n)}`, before: p.name, after: n.name });
+    if (p.path !== n.path) out.push(note(`Guide ${shownName(n)}: path changed`));
+  }
+  return out;
+}
+
+/** What changed between two scenes, as display strings. Layers are matched by id, sliders, equations, polygons and guides by id then name. */
 export function diffContent(prev: Content, next: Content): Change[] {
   const out: Change[] = [];
   const nextIds = new Set(next.layers.map((l) => l.id));
@@ -186,7 +218,8 @@ export function diffContent(prev: Content, next: Content): Change[] {
     ...layerChanges(prev.layers, next.layers, replaced, renames),
     ...sliderChanges(prev.sliders, next.sliders),
     ...equationChanges(prev.equations, next.equations),
-    ...polygonChanges(polygons)
+    ...polygonChanges(polygons),
+    ...guideChanges(prev.guides, next.guides)
   );
   if (out.length <= MAX_CHANGES) return out;
   return [...out.slice(0, MAX_CHANGES), note(`...and ${out.length - MAX_CHANGES} more`)];

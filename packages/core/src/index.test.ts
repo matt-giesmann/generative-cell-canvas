@@ -61,6 +61,7 @@ describe("core public API", () => {
       "SVG_WARN_BYTES",
       "VARIABLE_DOCS",
       "checkEquationName",
+      "checkGuideName",
       "compileFormula",
       "computeGuideField",
       "createFunctions",

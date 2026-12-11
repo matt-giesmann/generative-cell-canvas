@@ -1,7 +1,7 @@
-import { listProperties, listShapes, PRESET_LIMITS, type FillRule } from "@gcc/core";
+import { listProperties, listShapes, parseGuidePath, PRESET_LIMITS, type FillRule } from "@gcc/core";
 import { BRIDGE_LIMITS, type Edit } from "@gcc/bridge";
 import { pathToPoints } from "@gcc/core";
-import { validateEquationName, validatePolygonName, type EditorState, type EquationState, type LayerState, type PolygonState, type SliderState, type StepAction } from "./editorState";
+import { validateEquationName, validateGuideName, validatePolygonName, type EditorState, type EquationState, type GuideState, type LayerState, type PolygonState, type SliderState, type StepAction } from "./editorState";
 import { toPreset } from "./toPreset";
 
 /**
@@ -104,6 +104,22 @@ function checkPath(path: string): string {
   if (!r.ok) refuse(`bad path: ${r.message}`);
   return path;
 }
+function findGuide(s: EditorState, name: string): GuideState {
+  const found = s.guides.find((x) => x.name === name);
+  if (!found) refuse(`no guide named '${name}'; ${s.guides.length ? `the guides are: ${s.guides.map((x) => x.name).join(", ")}` : "the scene has no guides"}`);
+  return found as GuideState;
+}
+/** The reasons come from the web's own rule (`validateGuideName`), so the agent and the panel never disagree. */
+function checkGuideName(s: EditorState, id: number, name: string): void {
+  const why = validateGuideName(s, id, name);
+  if (why !== null) refuse(why);
+}
+/** The path as the editor stores it, or a refusal that says what is wrong and where. */
+function checkGuidePath(path: string): string {
+  const r = parseGuidePath(path);
+  if (!r.ok) refuse(`bad path: ${r.message}`);
+  return path;
+}
 const polygonList = (s: EditorState) => (s.polygons.length ? `the polygons are: ${s.polygons.map((x) => x.name).join(", ")}` : "the scene has no polygons");
 const layerList = (indices: number[]) => (indices.length === 1 ? `layer ${indices[0]}` : `layers ${indices.slice(0, -1).join(", ")} and ${indices[indices.length - 1]}`);
 
@@ -120,6 +136,7 @@ const sameSliders = (a: SliderState[], b: SliderState[]) =>
   a.length === b.length && a.every((x, i) => (Object.keys(x) as (keyof SliderState)[]).every((k) => x[k] === b[i][k]));
 const sameEquations = (a: EquationState[], b: EquationState[]) =>
   a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name && x.formula === b[i].formula);
+const sameGuides = (a: GuideState[], b: GuideState[]) => a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name && x.path === b[i].path);
 const sameSegment = (a: [number, number][], b: [number, number][]) => a.length === b.length && a.every((p, i) => p[0] === b[i][0] && p[1] === b[i][1]);
 const samePolygons = (a: PolygonState[], b: PolygonState[]) =>
   a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name && x.fillRule === b[i].fillRule && x.path === b[i].path && sameSegment(x.points, b[i].points));
@@ -127,7 +144,7 @@ function sameContent(a: EditorState, b: EditorState): boolean {
   return (
     a.gridKind === b.gridKind && a.colsText === b.colsText && a.rowsText === b.rowsText && a.seed === b.seed &&
     a.background.hue === b.background.hue && a.background.saturation === b.background.saturation && a.background.lightness === b.background.lightness &&
-    sameLayers(a.layers, b.layers) && sameSliders(a.sliders, b.sliders) && sameEquations(a.equations, b.equations) && samePolygons(a.polygons, b.polygons)
+    sameLayers(a.layers, b.layers) && sameSliders(a.sliders, b.sliders) && sameEquations(a.equations, b.equations) && samePolygons(a.polygons, b.polygons) && sameGuides(a.guides, b.guides)
   );
 }
 
@@ -289,6 +306,29 @@ function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): E
       if (users.length > 0) refuse(`polygon '${old.name}' is used by ${layerList(users)}; change ${users.length === 1 ? "its" : "their"} shape first`);
       return step(s, { type: "removePolygon", id: old.id });
     }
+    case "addGuide": {
+      if (s.guides.length >= PRESET_LIMITS.guides) {
+        refuse(`the scene already has the most guides allowed (at most ${PRESET_LIMITS.guides} guides)`);
+      }
+      // The name is checked as the panel would check a rename of a new, still unnamed guide.
+      checkGuideName({ ...s, guides: [...s.guides, { id: s.nextId, name: "", path: "" }] }, s.nextId, edit.name);
+      const path = checkGuidePath(edit.path);
+      // Added directly: the panel's add gives the guide a default name, and renaming that would rewrite formulas that read it.
+      return { ...s, guides: [...s.guides, { id: s.nextId, name: edit.name, path }], nextId: s.nextId + 1 };
+    }
+    case "setGuide": {
+      const old = findGuide(s, edit.name);
+      const path = edit.path !== undefined ? checkGuidePath(edit.path) : undefined;
+      let next = s;
+      if (edit.newName !== undefined) {
+        checkGuideName(s, old.id, edit.newName);
+        // The web's rename: it rewrites the uses of name_d, name_t and name_a in layer formulas and equations.
+        next = step(next, { type: "renameGuide", id: old.id, name: edit.newName });
+      }
+      return path !== undefined ? step(next, { type: "setGuidePath", id: old.id, path }) : next;
+    }
+    case "removeGuide":
+      return step(s, { type: "removeGuide", id: findGuide(s, edit.name).id });
     case "setGrid": {
       let next = s;
       if (edit.kind !== undefined) next = step(next, { type: "setGridKind", kind: edit.kind });
@@ -326,6 +366,7 @@ export function applyEdits(state: EditorState, edits: readonly Edit[], step: Ste
   let lastSliderOp = -1;
   let lastEquationOp = -1;
   let lastPolygonOp = -1;
+  let lastGuideOp = -1;
   for (let i = 0; i < edits.length; i++) {
     try {
       working = applyOne(working, edits[i], step, warnings);
@@ -336,11 +377,12 @@ export function applyEdits(state: EditorState, edits: readonly Edit[], step: Ste
     if (edits[i].op.endsWith("Slider")) lastSliderOp = i;
     if (edits[i].op.endsWith("Equation")) lastEquationOp = i;
     if (edits[i].op.endsWith("Polygon")) lastPolygonOp = i;
+    if (edits[i].op.endsWith("Guide")) lastGuideOp = i;
   }
   // The net: whatever the pre-checks missed, the result must be a scene core accepts.
   const preset = toPreset(working);
   if (!preset.ok) {
-    return { ok: false, errors: preset.errors.map((message) => ({ index: /equation/i.test(message) ? lastEquationOp : /slider/i.test(message) ? lastSliderOp : /polygon/i.test(message) ? lastPolygonOp : -1, message })) };
+    return { ok: false, errors: preset.errors.map((message) => ({ index: Math.max(/equation/i.test(message) ? lastEquationOp : -1, /slider/i.test(message) ? lastSliderOp : -1, /polygon/i.test(message) ? lastPolygonOp : -1, /guide/i.test(message) ? lastGuideOp : -1), message })) };
   }
   if (sameContent(state, working)) {
     return { ok: true, state, warnings: [...warnings, "The edits changed nothing: the scene already had these values."], applied: edits.length };

@@ -5,7 +5,7 @@ import {
 import { toSceneSpec, toSliderValues, type EditorState } from "./state/editorState";
 
 /** The part of the editor state that decides the image. `selected` and `nextId` are deliberately absent. */
-export type FrameInput = Pick<EditorState, "gridKind" | "colsText" | "rowsText" | "seed" | "background" | "layers" | "sliders" | "equations" | "polygons">;
+export type FrameInput = Pick<EditorState, "gridKind" | "colsText" | "rowsText" | "seed" | "background" | "layers" | "sliders" | "equations" | "polygons" | "guides">;
 
 export const SIZE = 600;
 export const MIN_DIM = 1;

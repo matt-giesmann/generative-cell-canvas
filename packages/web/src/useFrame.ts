@@ -21,10 +21,10 @@ export const IMMEDIATE_CELLS = 2500;
  * `selected` (the layer tab) is deliberately not part of it, so switching tabs does not redraw.
  */
 export function useFrameInput(state: EditorState): FrameInput {
-  const { gridKind, colsText, rowsText, seed, background, layers, sliders, equations, polygons } = state;
+  const { gridKind, colsText, rowsText, seed, background, layers, sliders, equations, polygons, guides } = state;
   return useMemo(
-    () => ({ gridKind, colsText, rowsText, seed, background, layers, sliders, equations, polygons }),
-    [gridKind, colsText, rowsText, seed, background, layers, sliders, equations, polygons]
+    () => ({ gridKind, colsText, rowsText, seed, background, layers, sliders, equations, polygons, guides }),
+    [gridKind, colsText, rowsText, seed, background, layers, sliders, equations, polygons, guides]
   );
 }
 
@@ -35,13 +35,14 @@ const shallowEqual = (a: object, b: object) => {
 
 const samePoints = (a: [number, number][], b: [number, number][]) => a === b || (a.length === b.length && a.every((p, i) => p[0] === b[i][0] && p[1] === b[i][1]));
 
-/** Whether two inputs draw the same picture: everything but the layer names (names are content, not image; equation names and formulas, polygons and layer polygons are image). */
+/** Whether two inputs draw the same picture: everything but the layer names (names are content, not image; equation names and formulas, polygons, layer polygons and guides are image). */
 function sameImage(a: FrameInput, b: FrameInput): boolean {
   return (
     a.gridKind === b.gridKind && a.colsText === b.colsText && a.rowsText === b.rowsText && a.seed === b.seed &&
     shallowEqual(a.background, b.background) &&
     a.sliders.length === b.sliders.length && a.sliders.every((x, i) => x === b.sliders[i] || shallowEqual(x, b.sliders[i])) &&
     a.equations.length === b.equations.length && a.equations.every((x, i) => x === b.equations[i] || (x.name === b.equations[i].name && x.formula === b.equations[i].formula)) &&
+    a.guides.length === b.guides.length && a.guides.every((x, i) => x === b.guides[i] || (x.name === b.guides[i].name && x.path === b.guides[i].path)) &&
     a.polygons.length === b.polygons.length &&
     a.polygons.every((x, i) => x === b.polygons[i] || (x.name === b.polygons[i].name && x.fillRule === b.polygons[i].fillRule && x.path === b.polygons[i].path && samePoints(x.points, b.polygons[i].points))) &&
     a.layers.length === b.layers.length &&

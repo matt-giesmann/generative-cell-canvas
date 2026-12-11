@@ -1,4 +1,4 @@
-import { checkEquationName, DEFAULT_BACKGROUND, pathToPoints, PipelineError, PRESET_LIMITS, renameVariable, SHIPPED_PRESETS, type Background, type FillRule, type Preset, type SceneSpec } from "@gcc/core";
+import { checkEquationName, checkGuideName, DEFAULT_BACKGROUND, guideVariableNames, parseGuidePath, pathToPoints, PipelineError, PRESET_LIMITS, renameVariable, SHIPPED_PRESETS, type Background, type FillRule, type Preset, type SceneSpec } from "@gcc/core";
 import type { Edit } from "@gcc/bridge";
 import { MAX_DIM, MIN_DIM } from "../evaluate";
 import { applyEdits } from "./agentEdits";
@@ -44,6 +44,13 @@ export interface PolygonState {
   fillRule: FillRule;
 }
 
+/** A guide path: a named curve (SVG path data in picture coordinates, 0 to 1 across, y down) that formulas read as `<name>_d`, `<name>_t` and `<name>_a`. */
+export interface GuideState {
+  id: number;
+  name: string;
+  path: string;
+}
+
 /** Who made the latest content change: the user's own edit, an agent push, a preset or imported scene, or an agent undo. */
 export type ChangeSource = "user" | "agent" | "load" | "undo";
 
@@ -60,6 +67,7 @@ export interface EditorState {
   sliders: SliderState[];
   equations: EquationState[];
   polygons: PolygonState[];
+  guides: GuideState[];
   /**
    * Ids of the layers spotlighted on the canvas (view only, NOT content: no revision, not saved, not in the Log,
    * not seen by exports or the agent). While any is set, the canvas draws only those layers, hidden or not.
@@ -68,7 +76,7 @@ export interface EditorState {
   nextId: number;
   /** Bumped by every loadScene/loadPreset, so views holding a local draft of the scene can start over. */
   loadCount: number;
-  /** Bumped by every action that changes any of the 9 image-deciding fields (see CONTENT). Lets an agent detect that the user edited. */
+  /** Bumped by every action that changes any of the 10 image-deciding fields (see CONTENT). Lets an agent detect that the user edited. */
   revision: number;
   /** One level of undo for what an agent pushed; null when there is nothing to undo. */
   agentUndo: AgentUndo | null;
@@ -78,11 +86,11 @@ export interface EditorState {
   lastSource: ChangeSource;
 }
 
-/** The fields that decide the image (the same nine as the frame input). */
-const CONTENT = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders", "equations", "polygons"] as const;
+/** The fields that decide the image (the same ten as the frame input). */
+const CONTENT = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders", "equations", "polygons", "guides"] as const;
 export type Content = Pick<EditorState, (typeof CONTENT)[number]>;
 const pickContent = (s: EditorState): Content => ({
-  gridKind: s.gridKind, colsText: s.colsText, rowsText: s.rowsText, seed: s.seed, background: s.background, layers: s.layers, sliders: s.sliders, equations: s.equations, polygons: s.polygons,
+  gridKind: s.gridKind, colsText: s.colsText, rowsText: s.rowsText, seed: s.seed, background: s.background, layers: s.layers, sliders: s.sliders, equations: s.equations, polygons: s.polygons, guides: s.guides,
 });
 const contentChanged = (a: EditorState, b: EditorState) => CONTENT.some((k) => a[k] !== b[k]);
 
@@ -106,6 +114,8 @@ export interface SceneLoad {
   equations?: { name: string; formula: string }[];
   /** The scene's polygons; absent means none (they belong to the scene like equations). */
   polygons?: { name: string; points?: [number, number][]; path?: string; fillRule?: FillRule }[];
+  /** The scene's guides; absent means none. */
+  guides?: { name: string; path: string }[];
 }
 
 /** The editor-state fields a preset sets, without ids (the reducer assigns those). */
@@ -119,6 +129,7 @@ export interface PresetLoad {
   sliders: Omit<SliderState, "id">[];
   equations: Omit<EquationState, "id">[];
   polygons: Omit<PolygonState, "id">[];
+  guides: Omit<GuideState, "id">[];
 }
 
 /** A polygon of a preset or scene file as editor state (without id): a path is flattened into `points` (an unusable path leaves them empty; validation refuses it before this). */
@@ -144,6 +155,7 @@ export function presetToLoad(preset: Preset): PresetLoad {
     sliders: preset.sliders.map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max, step: s.step })),
     equations: (preset.equations ?? []).map((e) => ({ name: e.name, formula: e.formula })),
     polygons: (preset.polygons ?? []).map(polygonFromSpec),
+    guides: (preset.guides ?? []).map((g) => ({ name: g.name, path: g.path })),
   };
 }
 
@@ -178,6 +190,12 @@ export type Action =
   | { type: "removePolygon"; id: number }
   | { type: "renamePolygon"; id: number; name: string }
   | { type: "setLayerPolygon"; index: number; polygon: string }
+  | { type: "addGuide" }
+  /** Change the guide's path; a path that does not parse is ignored. */
+  | { type: "setGuidePath"; id: number; path: string }
+  /** Rename (an invalid name is ignored); uses of the three variables in formulas follow. */
+  | { type: "renameGuide"; id: number; name: string }
+  | { type: "removeGuide"; id: number }
   | { type: "loadScene"; scene: SceneLoad }
   | { type: "loadPreset"; preset: Preset }
   | { type: "applyAgentPreset"; requestId: string; preset: Preset; baseRevision?: number }
@@ -204,6 +222,7 @@ export function initialState(preset: Preset = SHIPPED_PRESETS[0]): EditorState {
       sliders: [],
       equations: [],
       polygons: [],
+      guides: [],
       spotlight: [],
       nextId: 1,
       loadCount: 0,
@@ -466,11 +485,51 @@ export function step(state: EditorState, action: StepAction): EditorState {
       if (!current || (current.shape === "custom" && current.polygon === action.polygon)) return state;
       return updateLayer(state, action.index, (l) => ({ ...l, shape: "custom", polygon: action.polygon }));
     }
+    case "addGuide": {
+      if (state.guides.length >= PRESET_LIMITS.guides) return state;
+      const used = new Set([...state.guides.map((g) => g.name), ...state.sliders.map((x) => x.name), ...state.equations.map((e) => e.name)]);
+      let n = 1;
+      while (used.has(`guide${n}`)) n++;
+      return { ...state, guides: [...state.guides, { id: state.nextId, name: `guide${n}`, path: "M0 0 L1 1" }], nextId: state.nextId + 1 };
+    }
+    case "setGuidePath": {
+      const current = state.guides.find((g) => g.id === action.id);
+      if (!current || current.path === action.path || !parseGuidePath(action.path).ok) return state;
+      return { ...state, guides: state.guides.map((g) => (g === current ? { ...g, path: action.path } : g)) };
+    }
+    case "removeGuide":
+      return state.guides.some((g) => g.id === action.id) ? { ...state, guides: state.guides.filter((g) => g.id !== action.id) } : state;
+    case "renameGuide": {
+      if (validateGuideName(state, action.id, action.name) !== null) return state;
+      const current = state.guides.find((g) => g.id === action.id)!;
+      if (current.name === action.name) return state;
+      const from = guideVariableNames(current.name);
+      const to = guideVariableNames(action.name);
+      const rewrite = (text: string) => (current.name.trim() === "" ? text : from.reduce((t, v, i) => renameVariable(t, v, to[i]), text));
+      return {
+        ...state,
+        guides: state.guides.map((g) => (g === current ? { ...g, name: action.name } : g)),
+        equations: state.equations.map((e) => {
+          const formula = rewrite(e.formula);
+          return formula === e.formula ? e : { ...e, formula };
+        }),
+        layers: state.layers.map((l) => {
+          let changed = false;
+          const formulas: Record<string, string> = {};
+          for (const [prop, text] of Object.entries(l.formulas)) {
+            formulas[prop] = rewrite(text);
+            if (formulas[prop] !== text) changed = true;
+          }
+          return changed ? { ...l, formulas } : l;
+        }),
+      };
+    }
     case "loadScene": {
       const s = action.scene;
       const layers = layersFrom(s, state.nextId);
       const equations: EquationState[] = (s.equations ?? []).map((e, i) => ({ id: state.nextId + layers.length + i, name: e.name, formula: e.formula }));
       const polygons: PolygonState[] = (s.polygons ?? []).map((p, i) => ({ id: state.nextId + layers.length + equations.length + i, ...polygonFromSpec(p) }));
+      const guides: GuideState[] = (s.guides ?? []).map((g, i) => ({ id: state.nextId + layers.length + equations.length + polygons.length + i, name: g.name, path: g.path }));
       return {
         ...state,
         gridKind: s.gridKind ?? state.gridKind,
@@ -481,8 +540,9 @@ export function step(state: EditorState, action: StepAction): EditorState {
         selected: 0,
         equations,
         polygons,
+        guides,
         spotlight: [],
-        nextId: state.nextId + layers.length + equations.length + polygons.length,
+        nextId: state.nextId + layers.length + equations.length + polygons.length + guides.length,
         loadCount: state.loadCount + 1,
       };
     }
@@ -492,6 +552,7 @@ export function step(state: EditorState, action: StepAction): EditorState {
       const sliders: SliderState[] = p.sliders.map((s, i) => ({ id: state.nextId + layers.length + i, ...s }));
       const equations: EquationState[] = p.equations.map((e, i) => ({ id: state.nextId + layers.length + sliders.length + i, ...e }));
       const polygons: PolygonState[] = p.polygons.map((q, i) => ({ id: state.nextId + layers.length + sliders.length + equations.length + i, ...q }));
+      const guides: GuideState[] = p.guides.map((g, i) => ({ id: state.nextId + layers.length + sliders.length + equations.length + polygons.length + i, ...g }));
       return {
         ...state,
         gridKind: p.gridKind,
@@ -504,8 +565,9 @@ export function step(state: EditorState, action: StepAction): EditorState {
         sliders,
         equations,
         polygons,
+        guides,
         spotlight: [],
-        nextId: state.nextId + layers.length + sliders.length + equations.length + polygons.length,
+        nextId: state.nextId + layers.length + sliders.length + equations.length + polygons.length + guides.length,
         loadCount: state.loadCount + 1,
       };
     }
@@ -562,7 +624,7 @@ function isValidEquationName(name: string): boolean {
  * Why `name` cannot be the name of equation `id` (core's name rules, then uniqueness among the other equations and the
  * sliders), or null when it can, including when it is the equation's current name. Shown by the Equations panel.
  */
-export function validateEquationName(state: Pick<EditorState, "equations" | "sliders">, id: number, name: string): string | null {
+export function validateEquationName(state: Pick<EditorState, "equations" | "sliders"> & { guides?: GuideState[] }, id: number, name: string): string | null {
   const current = state.equations.find((e) => e.id === id);
   if (!current) return "There is no such equation";
   if (name === current.name) return null;
@@ -575,6 +637,35 @@ export function validateEquationName(state: Pick<EditorState, "equations" | "sli
   }
   if (state.equations.some((e) => e.id !== id && e.name === name)) return `Another equation is already named '${name}'`;
   if (state.sliders.some((x) => x.name === name)) return `A slider is already named '${name}'`;
+  const maker = (state.guides ?? []).find((g) => guideVariableNames(g.name).includes(name));
+  if (maker) return `Guide '${maker.name}' already supplies a variable named '${name}'`;
+  return null;
+}
+
+/**
+ * Why `name` cannot be the name of guide `id` (core's name rules, then uniqueness among the other guides, the sliders and
+ * the equations, and no slider or equation named like one of the guide's three variables), or null when it can, including
+ * when it is the guide's current name. Shown by the Guides panel.
+ */
+export function validateGuideName(state: Pick<EditorState, "guides" | "sliders" | "equations">, id: number, name: string): string | null {
+  const current = state.guides.find((g) => g.id === id);
+  if (!current) return "There is no such guide";
+  if (name === current.name) return null;
+  if (name === "") return "The name cannot be empty";
+  try {
+    checkGuideName(name);
+  } catch (err) {
+    if (err instanceof PipelineError) return err.message;
+    throw err;
+  }
+  if (state.guides.some((g) => g.id !== id && g.name === name)) return `Another guide is already named '${name}'`;
+  if (state.sliders.some((x) => x.name === name)) return `A slider is already named '${name}'`;
+  if (state.equations.some((e) => e.name === name)) return `An equation is already named '${name}'`;
+  const vars = guideVariableNames(name);
+  const slider = state.sliders.find((x) => vars.includes(x.name));
+  if (slider) return `A slider is already named '${slider.name}', a variable this guide would supply`;
+  const equation = state.equations.find((e) => vars.includes(e.name));
+  if (equation) return `An equation is already named '${equation.name}', a variable this guide would supply`;
   return null;
 }
 
@@ -602,9 +693,10 @@ export function validatePolygonName(state: Pick<EditorState, "polygons">, id: nu
 }
 
 /** The scene as core's SceneSpec: blank formulas are omitted, everything is copied. Equations with a blank name or formula are skipped; an empty list is left out. */
-export function toSceneSpec(state: Pick<EditorState, "background" | "layers"> & { equations?: EquationState[]; polygons?: PolygonState[] }): SceneSpec {
+export function toSceneSpec(state: Pick<EditorState, "background" | "layers"> & { equations?: EquationState[]; polygons?: PolygonState[]; guides?: GuideState[] }): SceneSpec {
   const equations = (state.equations ?? []).filter((e) => e.name.trim() !== "" && e.formula.trim() !== "").map((e) => ({ name: e.name, formula: e.formula }));
   const polygons = (state.polygons ?? []).filter((p) => p.name.trim() !== "").map((p) => ({ name: p.name, ...(p.path !== undefined ? { path: p.path } : { points: p.points.map(([x, y]): [number, number] => [x, y]) }), fillRule: p.fillRule }));
+  const guides = (state.guides ?? []).filter((g) => g.name.trim() !== "").map((g) => ({ name: g.name, path: g.path }));
   return {
     background: { ...state.background },
     layers: state.layers.map((l) => ({
@@ -616,6 +708,7 @@ export function toSceneSpec(state: Pick<EditorState, "background" | "layers"> & 
     })),
     ...(equations.length > 0 ? { equations } : {}),
     ...(polygons.length > 0 ? { polygons } : {}),
+    ...(guides.length > 0 ? { guides } : {}),
   };
 }
 
@@ -640,7 +733,7 @@ export function parseSceneJson(text: string): ParseResult {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     return { ok: false, error: "Scene must be an object with a 'layers' array" };
   }
-  const obj = data as { background?: unknown; layers?: unknown; equations?: unknown; polygons?: unknown };
+  const obj = data as { background?: unknown; layers?: unknown; equations?: unknown; polygons?: unknown; guides?: unknown };
   if (!Array.isArray(obj.layers)) return { ok: false, error: "Scene must have a 'layers' array" };
 
   let background: Background = { ...DEFAULT_BACKGROUND };
@@ -717,5 +810,19 @@ export function parseSceneJson(text: string): ParseResult {
       polygons.push({ name: poly.name, ...(poly.path !== undefined ? { path: poly.path as string } : { points }), ...(poly.fillRule !== undefined ? { fillRule: poly.fillRule } : {}) });
     }
   }
-  return { ok: true, scene: { background, layers, ...(equations ? { equations } : {}), ...(polygons ? { polygons } : {}) } };
+  let guides: { name: string; path: string }[] | undefined;
+  if (obj.guides !== undefined) {
+    if (!Array.isArray(obj.guides)) return { ok: false, error: "Scene 'guides' must be a list of { name, path }" };
+    guides = [];
+    for (let i = 0; i < obj.guides.length; i++) {
+      const g = obj.guides[i] as { name?: unknown; path?: unknown } | null;
+      if (g === null || typeof g !== "object" || Array.isArray(g)) return { ok: false, error: `Guide ${i + 1} must be an object` };
+      if (typeof g.name !== "string") return { ok: false, error: `Guide ${i + 1}: name must be text` };
+      if (typeof g.path !== "string") return { ok: false, error: `Guide ${i + 1}: path must be text` };
+      const flat = parseGuidePath(g.path);
+      if (!flat.ok) return { ok: false, error: `Guide ${i + 1}: path: ${flat.message}` };
+      guides.push({ name: g.name, path: g.path });
+    }
+  }
+  return { ok: true, scene: { background, layers, ...(equations ? { equations } : {}), ...(polygons ? { polygons } : {}), ...(guides ? { guides } : {}) } };
 }

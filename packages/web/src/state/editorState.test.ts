@@ -397,7 +397,7 @@ describe("parseSceneJson with a __proto__ formula key", () => {
   });
 });
 
-const CONTENT_KEYS = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders", "equations", "polygons"] as const;
+const CONTENT_KEYS = ["gridKind", "colsText", "rowsText", "seed", "background", "layers", "sliders", "equations", "polygons", "guides"] as const;
 const content = (s: EditorState) => Object.fromEntries(CONTENT_KEYS.map((k) => [k, s[k]]));
 const deepFreeze = <T,>(o: T): T => {
   if (o && typeof o === "object") {

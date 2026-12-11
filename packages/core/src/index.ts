@@ -9,7 +9,7 @@ export { createSquareGrid, MAX_CELLS } from "./grid/square";
 export { createHexGrid } from "./grid/hex";
 export type { HexOrientation } from "./grid/hex";
 export type { Cell, Grid, GridKind } from "./grid/types";
-export { evaluateGrid, PipelineError, PROPERTY_DEFAULTS, checkEquationName } from "./pipeline";
+export { evaluateGrid, PipelineError, PROPERTY_DEFAULTS, checkEquationName, checkGuideName } from "./pipeline";
 export type { CellRecord, PipelineOptions, EquationSpec, EquationCache, GuideSpec } from "./pipeline";
 export type { Ctx2D } from "./render/canvas";
 export { evaluateScene, DEFAULT_BACKGROUND } from "./scene";

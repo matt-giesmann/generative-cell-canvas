@@ -16,6 +16,7 @@ const base = (over: Partial<Content> = {}): Content => ({
   sliders: [slider(10, "scale", 4)],
   equations: [],
   polygons: [],
+  guides: [],
   ...over,
 });
 

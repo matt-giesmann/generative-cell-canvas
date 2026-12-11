@@ -14,6 +14,8 @@ const OP_NOTES: Partial<Record<EditOp, string>> = {
   setEquation: "give at least one field besides name",
   setPolygon: "give at least one field besides name; points and path not both",
   addPolygon: "give points or path, not both",
+  addGuide: "name differs from every slider, equation and guide",
+  setGuide: "give at least one field besides name",
   setGrid: "give at least one field",
   setBackground: "give at least one field",
 };
