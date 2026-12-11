@@ -37,3 +37,5 @@ export {
 } from "./export/size";
 export { SVG_COMFORT_CELLS, SVG_WARN_BYTES, SVG_MAX_BYTES, estimateSvgBytes, describeSvgRisk } from "./export/svgRisk";
 export type { ExportSize, ExportRisk, RiskLevel, ParsedExportWidth } from "./export/size";
+export { parsePath, flattenPath, pathToPoints, PATH_LIMITS } from "./path";
+export type { PathCommand, PathResult } from "./path";
