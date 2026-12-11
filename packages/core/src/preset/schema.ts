@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { checkDimensions, MAX_CELLS } from "../grid/dims";
-import { checkEquationName, checkSliders, PipelineError, PROPERTY_DEFAULTS } from "../pipeline";
+import { checkEquationName, checkGuideName, checkSliders, PipelineError, PROPERTY_DEFAULTS } from "../pipeline";
+import { guideVariableNames } from "../formula/names";
+import { GUIDE_LIMITS, parseGuidePath } from "../guides";
 import { pathToPoints } from "../path";
 import { getShape, listShapes } from "../registry/shapes";
 import type { Background, FillRule } from "../scene";
@@ -9,7 +11,7 @@ import type { Background, FillRule } from "../scene";
 export const PRESET_VERSION = 1 as const;
 
 /** Upper bounds that keep a hand-edited or generated file from being absurd. */
-export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, equations: 32, formulaLength: 2000, layerNameLength: 40, polygons: 16, polygonPoints: 256, polygonNameLength: 40, polygonCoordinate: 4, cellLayers: 4_000_000 });
+export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, equations: 32, formulaLength: 2000, layerNameLength: 40, polygons: 16, polygonPoints: 256, polygonNameLength: 40, polygonCoordinate: 4, guides: GUIDE_LIMITS.count, guidePathLength: GUIDE_LIMITS.length, cellLayers: 4_000_000 });
 
 export type PresetGridKind = "square" | "hex-flat" | "hex-pointy";
 const GRID_KINDS = ["square", "hex-flat", "hex-pointy"] as const;
@@ -43,6 +45,12 @@ export interface PresetPolygon {
   fillRule?: FillRule;
 }
 
+/** A named curve in the picture (SVG path data in picture coordinates, 0 to 1 across, y down) that formulas measure against through `<name>_d`, `<name>_t` and `<name>_a`. */
+export interface PresetGuide {
+  name: string;
+  path: string;
+}
+
 export interface PresetSlider {
   name: string;
   value: number;
@@ -64,6 +72,8 @@ export interface Preset {
   equations?: PresetEquation[];
   /** Optional polygons for `custom` layers (at most `PRESET_LIMITS.polygons`). Absent in presets written before they existed. */
   polygons?: PresetPolygon[];
+  /** Optional guide paths (at most `PRESET_LIMITS.guides`). Absent in presets written before they existed. */
+  guides?: PresetGuide[];
 }
 
 export type ParsePresetResult = { ok: true; preset: Preset } | { ok: false; errors: string[] };
@@ -160,6 +170,24 @@ const equationSchema = z
     }
   });
 
+const guideSchema = z
+  .strictObject({
+    name: z.string("must be text"),
+    path: z.string("must be text").max(PRESET_LIMITS.guidePathLength, `is too long (the limit is ${PRESET_LIMITS.guidePathLength} characters)`),
+  })
+  .superRefine((g, ctx) => {
+    try {
+      checkGuideName(g.name); // the pipeline's own rules: identifier regex and reserved names
+    } catch (err) {
+      if (!(err instanceof PipelineError)) throw err;
+      ctx.addIssue({ code: "custom", path: ["name"], message: err.message });
+    }
+    if (g.path.length <= PRESET_LIMITS.guidePathLength) {
+      const r = parseGuidePath(g.path);
+      if (!r.ok) ctx.addIssue({ code: "custom", path: ["path"], message: r.message });
+    }
+  });
+
 const coordinate = z
   .number("must be a number")
   .min(-PRESET_LIMITS.polygonCoordinate, `must be between -${PRESET_LIMITS.polygonCoordinate} and ${PRESET_LIMITS.polygonCoordinate}`)
@@ -209,6 +237,10 @@ const presetSchema = z
       .array(polygonSchema, "must be a list")
       .max(PRESET_LIMITS.polygons, `must have at most ${PRESET_LIMITS.polygons} polygons`)
       .optional(),
+    guides: z
+      .array(guideSchema, "must be a list")
+      .max(PRESET_LIMITS.guides, `must have at most ${PRESET_LIMITS.guides} guides`)
+      .optional(),
   })
   .superRefine((p, ctx) => {
     const cells = p.grid.cols * p.grid.rows;
@@ -229,6 +261,23 @@ const presetSchema = z
       if (equationNames.has(eq.name)) ctx.addIssue({ code: "custom", path: ["equations", i, "name"], message: `duplicate equation name '${eq.name}'` });
       else if (seen.has(eq.name)) ctx.addIssue({ code: "custom", path: ["equations", i, "name"], message: `equation name '${eq.name}' is already used by a slider` });
       equationNames.add(eq.name);
+    });
+    const guideNames = new Set<string>();
+    const generated = new Map<string, string>();
+    (p.guides ?? []).forEach((g, i) => {
+      if (guideNames.has(g.name)) ctx.addIssue({ code: "custom", path: ["guides", i, "name"], message: `duplicate guide name '${g.name}'` });
+      else if (seen.has(g.name)) ctx.addIssue({ code: "custom", path: ["guides", i, "name"], message: `guide name '${g.name}' is already used by a slider` });
+      else if (equationNames.has(g.name)) ctx.addIssue({ code: "custom", path: ["guides", i, "name"], message: `guide name '${g.name}' is already used by an equation` });
+      guideNames.add(g.name);
+      for (const v of guideVariableNames(g.name)) generated.set(v, g.name);
+    });
+    p.sliders.forEach((s, i) => {
+      const owner = generated.get(s.name);
+      if (owner !== undefined) ctx.addIssue({ code: "custom", path: ["sliders", i, "name"], message: `slider name '${s.name}' is already used by guide '${owner}' (it supplies ${guideVariableNames(owner).join(", ")})` });
+    });
+    (p.equations ?? []).forEach((eq, i) => {
+      const owner = generated.get(eq.name);
+      if (owner !== undefined) ctx.addIssue({ code: "custom", path: ["equations", i, "name"], message: `equation name '${eq.name}' is already used by guide '${owner}' (it supplies ${guideVariableNames(owner).join(", ")})` });
     });
     const polygonNames = new Set<string>();
     (p.polygons ?? []).forEach((poly, i) => {
@@ -342,6 +391,7 @@ export function serializePreset(preset: Preset): string {
           })),
         }
       : {}),
+    ...(preset.guides && preset.guides.length > 0 ? { guides: preset.guides.map((g) => ({ name: g.name, path: g.path })) } : {}),
   };
   return `${JSON.stringify(ordered, null, 2)}\n`;
 }

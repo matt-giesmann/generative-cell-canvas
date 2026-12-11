@@ -7,7 +7,7 @@
 import { parsePath, PATH_LIMITS, type PathCommand, type PathResult } from "./path";
 import type { Cell, Grid } from "./grid/types";
 
-export const GUIDE_LIMITS = Object.freeze({ length: PATH_LIMITS.length, segments: PATH_LIMITS.segments, subpaths: 16, flatSegments: 4096 });
+export const GUIDE_LIMITS = Object.freeze({ count: 8, length: PATH_LIMITS.length, segments: PATH_LIMITS.segments, subpaths: 16, flatSegments: 4096 });
 
 /** One straight piece of a guide, in picture coordinates. */
 export interface GuideSegment { x0: number; y0: number; x1: number; y1: number }

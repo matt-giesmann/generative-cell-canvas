@@ -1,7 +1,8 @@
 import { compileFormula, FormulaError, type CompiledFormula } from "./formula/compile";
 import { createFunctions, FUNCTION_ARITY, type FormulaFunctions } from "./formula/functions";
 import { findIdentifiers } from "./formula/rename";
-import { BUILTIN_VARIABLES, HEX_VARIABLES } from "./formula/names";
+import { BUILTIN_VARIABLES, HEX_VARIABLES, guideVariableNames } from "./formula/names";
+import { computeGuideField, GUIDE_LIMITS, parseGuidePath, type FlatGuide, type GuideField } from "./guides";
 import type { Cell, Grid } from "./grid/types";
 import { LAYER_PROPERTIES } from "./registry/properties";
 
@@ -38,7 +39,7 @@ const RESERVED_NAMES = new Set([
 export class PipelineError extends Error {
   constructor(
     message: string,
-    public kind: "slider" | "equation" | "property" | "formulas" | "scene",
+    public kind: "slider" | "equation" | "guide" | "property" | "formulas" | "scene",
     public propertyName?: string,
     public layerIndex?: number,
   ) {
@@ -48,8 +49,8 @@ export class PipelineError extends Error {
 }
 
 /** Slider and equation names are user input: they must be plain identifiers that cannot shadow built-ins. */
-function checkVariableName(what: "slider" | "equation", name: string): void {
-  const label = what === "slider" ? "Slider" : "Equation";
+function checkVariableName(what: "slider" | "equation" | "guide", name: string): void {
+  const label = what === "slider" ? "Slider" : what === "equation" ? "Equation" : "Guide";
   if (typeof name !== "string" || !SLIDER_NAME.test(name)) throw new PipelineError(`Invalid ${what} name '${String(name)}'`, what, name);
   if (RESERVED_NAMES.has(name)) throw new PipelineError(`${label} name '${name}' is reserved`, what, name);
 }
@@ -88,6 +89,49 @@ export function checkEquations(equations: EquationSpec[], sliders: Record<string
     if (typeof eq.formula !== "string") throw new PipelineError(`Formula of equation '${eq.name}' must be text`, "equation", eq.name);
     seen.add(eq.name);
   }
+}
+
+/** A named guide path (SVG path data in picture coordinates); gives formulas `<name>_d`, `<name>_t` and `<name>_a`. */
+export interface GuideSpec {
+  name: string;
+  path: string;
+}
+
+/** Name rules shared with sliders, plus uniqueness across sliders, equations and guides, and no slider or equation named like a generated variable. Throws PipelineError kind "guide" (or "slider"/"equation" for the clashing one). */
+export function checkGuideName(name: string): void {
+  checkVariableName("guide", name);
+}
+
+export function checkGuides(guides: GuideSpec[], sliders: Record<string, number> = {}, equations: EquationSpec[] = []): void {
+  if (!Array.isArray(guides)) throw new PipelineError("Guides must be a list of { name, path }", "guide");
+  if (guides.length > GUIDE_LIMITS.count) throw new PipelineError(`A scene can have at most ${GUIDE_LIMITS.count} guides`, "guide");
+  const seen = new Set<string>();
+  const generated = new Map<string, string>();
+  for (let i = 0; i < guides.length; i++) {
+    const g = guides[i];
+    if (g === null || typeof g !== "object") throw new PipelineError(`Guide ${i + 1} must be an object with a name and a path`, "guide");
+    checkGuideName(g.name);
+    if (seen.has(g.name)) throw new PipelineError(`Duplicate guide name '${g.name}'`, "guide", g.name);
+    if (Object.hasOwn(sliders, g.name)) throw new PipelineError(`Guide name '${g.name}' is already used by a slider`, "guide", g.name);
+    if (equations.some((eq) => eq.name === g.name)) throw new PipelineError(`Guide name '${g.name}' is already used by an equation`, "guide", g.name);
+    if (typeof g.path !== "string") throw new PipelineError(`Path of guide '${g.name}' must be text`, "guide", g.name);
+    seen.add(g.name);
+    for (const v of guideVariableNames(g.name)) generated.set(v, g.name);
+  }
+  for (const name of Object.keys(sliders)) {
+    const owner = generated.get(name);
+    if (owner !== undefined) throw new PipelineError(`Slider name '${name}' is already used by guide '${owner}' (it supplies ${guideVariableNames(owner).join(", ")})`, "slider", name);
+  }
+  for (const eq of equations) {
+    const owner = generated.get(eq.name);
+    if (owner !== undefined) throw new PipelineError(`Equation name '${eq.name}' is already used by guide '${owner}' (it supplies ${guideVariableNames(owner).join(", ")})`, "equation", eq.name);
+  }
+}
+
+function parseGuide(g: GuideSpec): FlatGuide {
+  const r = parseGuidePath(g.path);
+  if (!r.ok) throw new PipelineError(`Guide '${g.name}' path: ${r.message}`, "guide", g.name);
+  return r.guide;
 }
 
 /**
@@ -147,6 +191,8 @@ export interface EquationCache {
   names?: string[];
   /** One array per equation in dependency order, indexed by cell. Present only once a full pass has filled it. */
   values?: Float64Array[];
+  /** Guide path geometry and per-cell fields by guide name, filled lazily (only for guides a formula mentions) and reused while the path and cell count match. */
+  guides?: Map<string, { path: string; guide: FlatGuide; cells?: number; width?: number; height?: number; field?: GuideField }>;
 }
 
 export interface PipelineOptions {
@@ -161,6 +207,11 @@ export interface PipelineOptions {
    * reads. Names follow the slider rules and must differ from every slider name and each other.
    */
   equations?: EquationSpec[];
+  /**
+   * Named guide paths. Each gives every formula `<name>_d` (distance, signed for closed paths), `<name>_t` (position along) and
+   * `<name>_a` (direction). Names follow the slider rules and must differ from every slider, equation and guide name.
+   */
+  guides?: GuideSpec[];
   /** Share equation values across calls: see EquationCache. Never touched when `validateOnly` is set. */
   equationCache?: EquationCache;
   /** Like `onNonFinite` for an equation (it stays non-finite in scope, so each property that reads it falls back). */
@@ -207,18 +258,22 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
   checkSliders(sliders);
   const equations = opts.equations ?? [];
   checkEquations(equations, sliders);
+  const guides = opts.guides ?? [];
+  checkGuides(guides, sliders, equations);
   const functions = createFunctions(opts.seed);
   const variables = [
     ...BUILTIN_VARIABLES,
     ...(grid.kind === "hex" ? HEX_VARIABLES : []),
     ...Object.keys(sliders),
     ...equations.map((eq) => eq.name),
+    ...guides.flatMap((g) => guideVariableNames(g.name)),
   ];
 
   const formulas = opts.formulas ?? {};
   if (typeof formulas !== "object" || Array.isArray(formulas)) {
     throw new PipelineError("Formulas must be an object of property name to text", "formulas");
   }
+  const flatGuides = guides.map(parseGuide); // a bad guide is an error even when nothing reads it, or the layer is hidden
   const orderedEquations = compileEquations(equations, { variables, functions });
   const equationFallbacks = orderedEquations.map(() => 0);
   const compiled: Record<string, CompiledFormula> = {};
@@ -239,6 +294,10 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
 
   if (opts.validateOnly) return [];
 
+  // Guides some formula or equation mentions; the others are never computed.
+  const mentioned = new Set<string>();
+  for (const fn of [...Object.values(compiled), ...orderedEquations.map((eq) => eq.fn)]) for (const v of fn.variables) mentioned.add(v);
+
   const omit = new Set(opts.omit ?? []);
   const props = Object.entries(PROPERTY_DEFAULTS)
     .filter(([prop]) => !omit.has(prop))
@@ -256,13 +315,31 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
   // x, y: always the column and row, on every grid.
   // q, s: cube coordinates on hex grids (undefined variables, and a compile
   //    error, on square grids). Only q and s are exposed because r means radius.
-  const scope: Record<string, number> = { ...sliders, ...Object.fromEntries(orderedEquations.map((eq) => [eq.name, 0])), t: 0, x: 0, y: 0, q: 0, s: 0, u: 0, v: 0, r: 0, theta: 0 };
+  const scope: Record<string, number> = { ...sliders, ...Object.fromEntries(orderedEquations.map((eq) => [eq.name, 0])), ...Object.fromEntries(guides.flatMap((g) => guideVariableNames(g.name).map((k) => [k, 0]))), t: 0, x: 0, y: 0, q: 0, s: 0, u: 0, v: 0, r: 0, theta: 0 };
 
   const halfW = grid.width / 2;
   const halfH = grid.height / 2;
   const rScale = Math.min(grid.width, grid.height) / 2;
 
   const cells = grid.cells();
+  const guideSlots: { keys: [string, string, string]; field: GuideField }[] = [];
+  guides.forEach((g, gi) => {
+    const keys = guideVariableNames(g.name);
+    if (!keys.some((k) => mentioned.has(k))) return;
+    const cache = opts.equationCache;
+    let entry = cache?.guides?.get(g.name);
+    if (!entry || entry.path !== g.path) {
+      entry = { path: g.path, guide: flatGuides[gi] };
+      if (cache) (cache.guides ??= new Map()).set(g.name, entry);
+    }
+    if (!entry.field || entry.cells !== cells.length || entry.width !== grid.width || entry.height !== grid.height) {
+      entry.field = computeGuideField(entry.guide, cells, grid);
+      entry.cells = cells.length;
+      entry.width = grid.width;
+      entry.height = grid.height;
+    }
+    guideSlots.push({ keys, field: entry.field });
+  });
   const records: CellRecord[] = new Array(cells.length);
 
   const cache = opts.equationCache;
@@ -291,6 +368,11 @@ export function evaluateGrid(grid: Grid, opts: PipelineOptions): CellRecord[] {
     const dy = cell.cy - halfH;
     scope.r = Math.hypot(dx, dy) / rScale;
     scope.theta = Math.atan2(dy, dx);
+    for (const slot of guideSlots) {
+      scope[slot.keys[0]] = slot.field.d[i];
+      scope[slot.keys[1]] = slot.field.t[i];
+      scope[slot.keys[2]] = slot.field.a[i];
+    }
     if (cached) {
       for (let e = 0; e < orderedEquations.length; e++) scope[orderedEquations[e].name] = cached[e][i];
     } else {

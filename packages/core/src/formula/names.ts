@@ -52,3 +52,17 @@ export const FUNCTION_DOCS: Readonly<Record<string, { signature: string; descrip
     description: "0 below e0, 1 above e1, smooth in between (swap e0 and e1 for a falling edge)",
   },
 };
+
+/** The three variables a guide path named `name` gives every formula, in order: distance, position along, direction. */
+export function guideVariableNames(name: string): [string, string, string] {
+  return [`${name}_d`, `${name}_t`, `${name}_a`];
+}
+
+/** One-line help for each variable of the guide `name` (same order as `guideVariableNames`). */
+export function guideVariableDocs(name: string): [string, string, string] {
+  return [
+    `distance to guide ${name}, as a fraction of the picture's smaller side; signed for closed paths (negative inside); use abs(${name}_d) for an unsigned distance`,
+    `position along guide ${name} at the nearest point, 0 at the start to 1 at the end (by length)`,
+    `direction of guide ${name} at the nearest point in radians; 0 points right and it grows clockwise on screen, like theta`,
+  ];
+}

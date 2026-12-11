@@ -97,6 +97,7 @@ export function buildFrame(preset: Preset, options: FrameOptions = {}): FrameRes
         layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.hidden === true ? { hidden: true } : {}), formulas: { ...l.formulas } })),
         equations: (preset.equations ?? []).map((e) => ({ name: e.name, formula: e.formula })),
         polygons: (preset.polygons ?? []).map((p) => ({ name: p.name, ...(p.path !== undefined ? { path: p.path } : { points: (p.points ?? []).map(([x, y]): [number, number] => [x, y]) }), ...(p.fillRule ? { fillRule: p.fillRule } : {}) })),
+        ...(preset.guides && preset.guides.length > 0 ? { guides: preset.guides.map((g) => ({ name: g.name, path: g.path })) } : {}),
       },
       {
         seed: options.seed ?? preset.seed,

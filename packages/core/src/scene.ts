@@ -1,6 +1,6 @@
 import { FormulaError } from "./formula/compile";
 import type { Grid } from "./grid/types";
-import { checkEquations, checkSliders, evaluateGrid, PipelineError, type CellRecord, type EquationCache, type EquationSpec } from "./pipeline";
+import { checkEquations, checkGuides, checkSliders, evaluateGrid, PipelineError, type CellRecord, type EquationCache, type EquationSpec, type GuideSpec } from "./pipeline";
 import { pathToPoints } from "./path";
 import { getShape } from "./registry/shapes";
 
@@ -49,6 +49,8 @@ export interface SceneSpec {
   equations?: EquationSpec[];
   /** Polygons a layer with shape "custom" can name. */
   polygons?: PolygonInput[];
+  /** Named guide paths: every formula reads `<name>_d`, `<name>_t` and `<name>_a` (distance, position along, direction). */
+  guides?: GuideSpec[];
 }
 
 export interface SceneOptions {
@@ -158,6 +160,7 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
   }
   checkSliders(opts.sliders ?? {});
   checkEquations(scene.equations ?? [], opts.sliders ?? {});
+  checkGuides(scene.guides ?? [], opts.sliders ?? {}, scene.equations ?? []);
   const background = resolveBackground(scene.background);
   const polygons = checkPolygons(scene.polygons);
   // Indexed loops, not forEach/map: those skip the holes of a sparse array.
@@ -190,6 +193,7 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
         seed: opts.seed,
         sliders: opts.sliders,
         equations: scene.equations,
+        guides: scene.guides,
         equationCache,
         onEquationNonFinite: i === firstDrawn ? opts.onEquationNonFinite : undefined,
         onNonFinite: opts.onNonFinite ? (p, c, t) => opts.onNonFinite!(i, p, c, t) : undefined,
@@ -198,10 +202,10 @@ export function evaluateScene(grid: Grid, scene: SceneSpec, opts: SceneOptions):
       });
       layers.push({ shape: layer.shape, drawn, ...(layer.shape === "custom" ? { polygon: polygons.get(layer.polygon as string) } : {}), records });
     } catch (err) {
-      // Problems in a slider or an equation belong to no layer.
+      // Problems in a slider, an equation or a guide belong to no layer.
       if (err instanceof FormulaError) {
         if (err.equation === undefined) err.layerIndex = i;
-      } else if (err instanceof PipelineError && err.kind !== "slider" && err.kind !== "equation") err.layerIndex = i;
+      } else if (err instanceof PipelineError && err.kind !== "slider" && err.kind !== "equation" && err.kind !== "guide") err.layerIndex = i;
       throw err;
     }
   }

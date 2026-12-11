@@ -396,3 +396,44 @@ describe("polygon paths", () => {
     expect(again.ok && again.preset.polygons).toEqual(r.preset.polygons);
   });
 });
+
+describe("guides", () => {
+  const withGuides = (guides: unknown, extra: Record<string, unknown> = {}) => ({ ...GOOD(), guides, ...extra });
+
+  it("accepts guides, keeps them, and old presets load without them", () => {
+    const g = [{ name: "river", path: "M0 0.5 C0.3 0 0.7 1 1 0.5" }];
+    const r = parsePreset(withGuides(g));
+    expect(r.ok && r.preset.guides).toEqual(g);
+    const old = parsePreset(GOOD());
+    expect(old.ok && old.preset.guides).toBeUndefined();
+  });
+
+  it("round-trips through serializePreset, and omits an empty list", () => {
+    const g = [{ name: "river", path: "M0 0.5 L1 0.5" }, { name: "ring", path: "M0.5 0.2 A0.3 0.3 0 1 1 0.5 0.8 A0.3 0.3 0 1 1 0.5 0.2 Z" }];
+    const r = parsePreset(withGuides(g));
+    if (!r.ok) throw new Error(r.errors.join());
+    const text = serializePreset(r.preset);
+    expect(parsePreset(JSON.parse(text))).toEqual(r);
+    expect(serializePreset({ ...r.preset, guides: [] })).not.toContain("guides");
+
+  });
+
+  it("refuses unknown keys, bad names, bad paths, too many guides and too long paths", () => {
+    expect(errorsOf(withGuides([{ name: "g", path: "M0 0 L1 1", extra: 1 }])).join()).toMatch(/guides\[0\]/);
+    expect(errorsOf(withGuides([{ name: "a b", path: "M0 0 L1 1" }])).join()).toMatch(/guides\[0\]\.name: Invalid guide name/);
+    expect(errorsOf(withGuides([{ name: "g", path: "M 0 0 L 1 x" }])).join()).toMatch(/guides\[0\]\.path: .*character 11/);
+    expect(errorsOf(withGuides([{ name: "g", path: "M0.5 0.5" }])).join()).toMatch(/no length/);
+    const nine = Array.from({ length: 9 }, (_, i) => ({ name: `g${i}`, path: "M0 0 L1 1" }));
+    expect(errorsOf(withGuides(nine)).join()).toMatch(/at most 8 guides/);
+    expect(errorsOf(withGuides([{ name: "g", path: `M0 0 L1 1${" ".repeat(PRESET_LIMITS.guidePathLength)}` }])).join()).toMatch(/too long/);
+  });
+
+  it("keeps names unique across sliders, equations and guides, and refuses generated-name collisions", () => {
+    const g = { name: "river", path: "M0 0 L1 1" };
+    expect(errorsOf(withGuides([g, g])).join()).toMatch(/guides\[1\]\.name: duplicate guide name 'river'/);
+    expect(errorsOf(withGuides([g], { sliders: [{ name: "river", value: 0.5, min: 0, max: 1, step: 0.1 }] })).join()).toMatch(/guides\[0\]\.name: guide name 'river' is already used by a slider/);
+    expect(errorsOf(withGuides([g], { equations: [{ name: "river", formula: "1" }] })).join()).toMatch(/already used by an equation/);
+    expect(errorsOf(withGuides([g], { sliders: [{ name: "river_d", value: 0.5, min: 0, max: 1, step: 0.1 }] })).join()).toMatch(/sliders\[0\]\.name: slider name 'river_d' is already used by guide 'river'/);
+    expect(errorsOf(withGuides([g], { equations: [{ name: "river_t", formula: "1" }] })).join()).toMatch(/equations\[0\]\.name: equation name 'river_t' is already used by guide 'river'/);
+  });
+});
