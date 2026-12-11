@@ -4,6 +4,7 @@ import type { Action, EditorState } from "../state/editorState";
 import type { FormulaDetail } from "../evaluate";
 import { FormulaEditor } from "./FormulaEditor";
 import { LAYER_SELECT_ID } from "./LayerRow";
+import { formulaContextOf } from "../editor/formulaContext";
 
 /** Select values for custom polygons, kept apart from built-in shape names. */
 const CUSTOM_PREFIX = "polygon:";
@@ -51,7 +52,7 @@ export function LayerEditor({ state, dispatch, error }: Props) {
   const revealed = revealedFor === layer.id && unused.length > 0;
   const groups = groupProperties(all.filter((p) => isUsed(p.name)));
   const hiddenError = error?.layerIndex === index && error.property !== undefined && unused.some((p) => p.name === error.property) ? error.property : undefined;
-  const context = { hex: state.gridKind !== "square", sliders: state.sliders.map((s) => s.name), equations: state.equations.map((e) => e.name).filter((n) => n.trim() !== "") };
+  const context = formulaContextOf(state);
   const isCustom = layer.shape === "custom";
   const shapeValue = isCustom ? CUSTOM_PREFIX + (layer.polygon ?? "") : layer.shape;
   const missingPolygon = isCustom && !state.polygons.some((p) => p.name === layer.polygon);

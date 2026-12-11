@@ -61,7 +61,7 @@ export function guideVariableNames(name: string): [string, string, string] {
 /** One-line help for each variable of the guide `name` (same order as `guideVariableNames`). */
 export function guideVariableDocs(name: string): [string, string, string] {
   return [
-    `distance to guide ${name}, as a fraction of the picture's smaller side; signed for closed paths (negative inside); use abs(${name}_d) for an unsigned distance`,
+    `distance to guide ${name}, as a fraction of the picture's smaller side; signed for closed paths; use abs(${name}_d) for an unsigned distance (negative inside a closed path)`,
     `position along guide ${name} at the nearest point, 0 at the start to 1 at the end (by length)`,
     `direction of guide ${name} at the nearest point in radians; 0 points right and it grows clockwise on screen, like theta`,
   ];

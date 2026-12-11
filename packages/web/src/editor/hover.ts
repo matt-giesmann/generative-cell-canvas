@@ -1,7 +1,7 @@
 import type { Extension } from "@codemirror/state";
 import { hoverTooltip } from "@codemirror/view";
 import { CONSTANT_DOCS, CONSTANT_VALUES, FUNCTION_DOCS, HEX_VARIABLES, VARIABLE_DOCS } from "@gcc/core";
-import type { FormulaContext } from "./formulaContext";
+import { guideVariables, type FormulaContext } from "./formulaContext";
 import { classify } from "./scan";
 
 /** One line of help for a name in a formula, or null when there is nothing to say. */
@@ -10,6 +10,7 @@ export function describeWord(name: string, calledLikeFunction: boolean, ctx: For
   if (kind === "function") return `${FUNCTION_DOCS[name].signature}: ${FUNCTION_DOCS[name].description}`;
   if (kind === "constant") return `${name} = ${Number(CONSTANT_VALUES[name].toPrecision(6))}: ${CONSTANT_DOCS[name]}`;
   if (kind === "variable") return `${name}: ${VARIABLE_DOCS[name]}`;
+  if (kind === "guide") return `${name}: ${guideVariables(ctx).find((v) => v.name === name)!.doc}`;
   if (kind === "slider") return `${name}: slider`;
   if (kind === "equation") return `${name}: equation`;
   if (HEX_VARIABLES.includes(name)) return `${name}: only available on hex grids`;

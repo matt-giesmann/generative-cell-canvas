@@ -390,6 +390,7 @@ export function step(state: EditorState, action: StepAction): EditorState {
       return { ...state, sliders: [...state.sliders, slider], nextId: state.nextId + 1 };
     }
     case "updateSlider":
+      if (action.patch.name !== undefined && validateSliderName(state, action.id, action.patch.name) !== null) return state;
       return { ...state, sliders: state.sliders.map((s) => (s.id === action.id ? applySliderPatch(s, action.patch) : s)) };
     case "removeSlider":
       return { ...state, sliders: state.sliders.filter((s) => s.id !== action.id) };
@@ -639,6 +640,13 @@ export function validateEquationName(state: Pick<EditorState, "equations" | "sli
   if (state.sliders.some((x) => x.name === name)) return `A slider is already named '${name}'`;
   const maker = (state.guides ?? []).find((g) => guideVariableNames(g.name).includes(name));
   if (maker) return `Guide '${maker.name}' already supplies a variable named '${name}'`;
+  return null;
+}
+
+/** Why `name` cannot be the name of slider `id` (it is a variable a guide supplies), or null when it can. Shown by the Sliders panel. */
+export function validateSliderName(state: Pick<EditorState, "sliders" | "guides">, id: number, name: string): string | null {
+  const maker = state.guides.find((g) => guideVariableNames(g.name).includes(name));
+  if (maker && state.sliders.find((s) => s.id === id)?.name !== name) return `Guide '${maker.name}' already supplies a variable named '${name}'`;
   return null;
 }
 

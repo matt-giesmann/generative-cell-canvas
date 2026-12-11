@@ -1,6 +1,6 @@
 import type { Completion, CompletionContext, CompletionResult, CompletionSource } from "@codemirror/autocomplete";
 import { BUILTIN_VARIABLES, CONSTANT_DOCS, FUNCTION_DOCS, HEX_VARIABLES, VARIABLE_DOCS } from "@gcc/core";
-import type { FormulaContext } from "./formulaContext";
+import { guideVariables, type FormulaContext } from "./formulaContext";
 
 /** Everything a formula can name right now. */
 export function formulaCompletions(ctx: FormulaContext): Completion[] {
@@ -15,6 +15,7 @@ export function formulaCompletions(ctx: FormulaContext): Completion[] {
   for (const name of variables) options.push({ label: name, type: "variable", info: VARIABLE_DOCS[name] });
   for (const name of ctx.sliders) options.push({ label: name, type: "variable", detail: "slider" });
   for (const name of ctx.equations ?? []) if (name.trim() !== "") options.push({ label: name, type: "variable", detail: "equation" });
+  for (const v of guideVariables(ctx)) options.push({ label: v.name, type: "variable", detail: "guide", info: v.doc });
   return options;
 }
 

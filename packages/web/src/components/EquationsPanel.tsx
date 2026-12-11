@@ -3,6 +3,7 @@ import { findIdentifiers, listProperties, PRESET_LIMITS } from "@gcc/core";
 import { validateEquationName, type Action, type EditorState, type EquationState } from "../state/editorState";
 import type { FormulaDetail } from "../evaluate";
 import { FormulaEditor } from "./FormulaEditor";
+import { formulaContextOf, type FormulaContext } from "../editor/formulaContext";
 
 const box = "rounded border border-neutral-700 bg-neutral-900 px-2 py-1";
 
@@ -32,7 +33,7 @@ function EquationRow({ state, eq, dispatch, error, context }: {
   eq: EquationState;
   dispatch: Dispatch<Action>;
   error: Props["error"];
-  context: { hex: boolean; sliders: string[]; equations: string[] };
+  context: FormulaContext;
 }) {
   // null: not editing, show the stored name.
   const [draft, setDraft] = useState<string | null>(null);
@@ -90,11 +91,7 @@ function EquationRow({ state, eq, dispatch, error, context }: {
 
 export function EquationsPanel({ state, dispatch, error }: Props) {
   const full = state.equations.length >= PRESET_LIMITS.equations;
-  const context = {
-    hex: state.gridKind !== "square",
-    sliders: state.sliders.map((s) => s.name),
-    equations: state.equations.map((e) => e.name).filter((n) => n.trim() !== ""),
-  };
+  const context = formulaContextOf(state);
   return (
     <section className="flex flex-col gap-2 text-sm">
       <div className="flex items-center justify-between">

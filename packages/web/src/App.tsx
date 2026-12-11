@@ -21,6 +21,7 @@ import { LayerEditor } from "./components/LayerEditor";
 import { SlidersPanel } from "./components/SlidersPanel";
 import { EquationsPanel } from "./components/EquationsPanel";
 import { PolygonsPanel } from "./components/PolygonsPanel";
+import { GuidesPanel } from "./components/GuidesPanel";
 import { PresetsPanel } from "./components/PresetsPanel";
 import { ScenePanel } from "./components/ScenePanel";
 import { SplitPane } from "./components/SplitPane";
@@ -147,6 +148,7 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
                     <SlidersPanel state={state} dispatch={dispatch} />
                     <EquationsPanel state={state} dispatch={dispatch} error={result.ok ? null : result} />
                     <PolygonsPanel state={state} dispatch={dispatch} />
+                    <GuidesPanel state={state} dispatch={dispatch} />
                   </>
                 ),
               },

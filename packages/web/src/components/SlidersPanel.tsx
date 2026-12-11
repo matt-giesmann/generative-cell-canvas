@@ -1,7 +1,7 @@
-import type { Dispatch } from "react";
+import { useState, type Dispatch } from "react";
 import { PRESET_LIMITS } from "@gcc/core";
 import { NumberField } from "./NumberField";
-import type { Action, EditorState } from "../state/editorState";
+import { validateSliderName, type Action, type EditorState } from "../state/editorState";
 
 const box = "rounded border border-neutral-700 bg-neutral-900 px-2 py-1";
 
@@ -11,6 +11,26 @@ export function formatSliderValue(value: number, step: number): string {
   const exp = /e-(\d+)$/.exec(s);
   const decimals = Math.min(6, exp ? Number(exp[1]) : (s.split(".")[1]?.length ?? 0));
   return value.toFixed(decimals);
+}
+
+/** The name box: a name that a guide already supplies is kept as a draft with a message and never stored. */
+function SliderName({ state, id, name, dispatch }: { state: EditorState; id: number; name: string; dispatch: Dispatch<Action> }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const error = draft === null ? null : validateSliderName(state, id, draft);
+  const errorId = `slider-${id}-name-error`;
+  return (
+    <>
+      <input type="text" aria-label="Slider name" className={`w-20 ${box} ${error ? "border-red-500" : ""}`} value={draft ?? name}
+        aria-invalid={error ? "true" : undefined} aria-describedby={error ? errorId : undefined}
+        onChange={(e) => {
+          const text = e.target.value;
+          if (validateSliderName(state, id, text) === null) { setDraft(null); dispatch({ type: "updateSlider", id, patch: { name: text } }); }
+          else setDraft(text);
+        }}
+        onBlur={() => setDraft(null)} />
+      {error && <p id={errorId} role="alert" className="basis-full text-red-400">{error}</p>}
+    </>
+  );
 }
 
 export function SlidersPanel({ state, dispatch }: { state: EditorState; dispatch: Dispatch<Action> }) {
@@ -32,8 +52,7 @@ export function SlidersPanel({ state, dispatch }: { state: EditorState; dispatch
       {duplicates &&<p className="text-amber-300">Duplicate names: the last one is used</p>}
       {state.sliders.map((s) => (
         <div key={s.id} role="group" aria-label={`Slider ${s.name}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-neutral-800 p-2">
-          <input type="text" aria-label="Slider name" className={`w-20 ${box}`} value={s.name}
-            onChange={(e) => dispatch({ type: "updateSlider", id: s.id, patch: { name: e.target.value } })} />
+          <SliderName state={state} id={s.id} name={s.name} dispatch={dispatch} />
           <input type="range" id={`slider-${s.id}-value`} aria-label={`${s.name} value`} className="min-w-24 flex-1"
             min={s.min} max={s.max} step={s.step} value={s.value}
             onChange={(e) => {
