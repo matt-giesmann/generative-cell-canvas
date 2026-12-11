@@ -98,3 +98,17 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 - [ ] **Random fields: remaining ideas.** Blue-noise-like spacing, a preset-level "field" dropdown (pick the
   distribution once instead of editing a reference equation), and GLSL ports of `rand`, `gauss`, `perlin`, `fbm`,
   `ridged` and `worley` (needed when the GPU renderer arrives).
+
+## Guide paths
+
+- [ ] **Global guide paths that cell formulas can reference.** Draw named curves (SVG path data in grid coordinates,
+  stored as an additive `guides` list in the preset) and let every cell measure itself against them. For a path named
+  `river`, auto-defined per-cell variables (like `u`, `v`, `r`, `theta`; names follow the slider and equation rules,
+  suffixes reserved): `river_d` distance from the cell centre to the path, `river_t` position along the path (0 to 1)
+  at the nearest point, `river_a` path direction at the nearest point (for `rotation`, so cells follow the flow),
+  `river_in` inside or outside or a signed distance for closed paths (masks). Uses: size, hue or opacity that fades
+  with distance from a line; gradients along a curve; cells aligned to a flow; regions drawn as a shape.
+  Notes: computed once per cell per frame from a precomputed distance field of the flattened outline and shared
+  across layers like equations (see the equation cache); reuse the path parser and flattener, but guides must allow
+  open paths and several sub-paths; first UI is a text box with a preview, later drawing directly on the canvas with
+  draggable points; needs an agent op and the MCP tools/list has about 62 bytes of headroom, so trim wording first.
