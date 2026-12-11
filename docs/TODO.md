@@ -114,3 +114,20 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   Distance is signed for closed paths (negative inside, positive outside) and plain unsigned for open ones; this
   replaces a separate `_in` variable. The variable help text says "signed for closed paths; use abs(river_d) for an
   unsigned distance" (the editor help already lists variables with one-line descriptions, add these there).
+
+## Demo presets
+
+- [ ] **More expansive shipped presets that demo the full range of features.** A set of larger presets, each showing
+  off one area: the shapes (oval, star, ring, roundrect, custom polygons and paths, starter shapes), the random fields
+  (`fbm`, `ridged`, `worley`, `perlin`, `rand`, `gauss`, with seeds), reference equations, layers with names, hide and
+  spotlight, hex and square grids, sliders, and guide paths once they land. They show up in the Presets list and in
+  `list_shipped_presets`, so agents can load and learn from them too. The shipped-preset fingerprint tests pin the
+  current ones: add the new ones alongside and change nothing existing.
+
+## Deploy (end of backlog)
+
+- [ ] **Deploy the app to Cloudflare with a wrangler script (or whatever is needed).** Static web build to Cloudflare
+  Pages (or Workers static assets) with a `wrangler` config and an npm script for build and deploy, plus a CI step if
+  wanted. Check: `VITE_ENABLE_AGENT` stays off in the production build (no agent panel on a public host), the canvas
+  web worker chunk (about 804 kB) is served with the right MIME type and path under the host's base, and the
+  production build works from a subpath if needed. Document the steps in the README.
