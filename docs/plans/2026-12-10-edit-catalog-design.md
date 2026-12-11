@@ -16,3 +16,28 @@ The agent may need one extra lookup the first time it uses an unfamiliar op; the
 ## Rejected
 
 Optional toolsets behind flags (common case still pays); continued per-feature wording trims (at the floor).
+
+## As built
+
+Measured on the built bundle, `JSON.stringify` of each tool in `tools/list`:
+
+| Tool | Before | After |
+|---|---|---|
+| validate_preset | 1,970 | 1,970 |
+| render_preset | 2,502 | 2,502 |
+| list_shipped_presets | 1,383 | 1,383 |
+| get_formula_reference | 1,606 | 1,606 |
+| save_preset | 1,674 | 1,674 |
+| list_saved_presets | 1,484 | 1,484 |
+| load_preset | 1,308 | 1,308 |
+| live_connect_link | 1,321 | 1,321 |
+| live_get_state | 1,315 | 1,315 |
+| live_screenshot | 1,094 | 1,094 |
+| live_set_preset | 1,726 | 1,726 |
+| live_apply_edits | 8,532 | 2,567 |
+| get_edit_reference (new) | - | 1,225 |
+| **Total** | **25,938** | **21,199** |
+
+Saving 4,739 bytes (about 18 percent). The server instructions grew by 48 bytes (1,223 to 1,271; they are not part of tools/list). `get_edit_reference` for all 19 ops answers with 5,913 bytes of JSON (2,706 characters of text plus a structured copy), paid only when used. Budgets in `mcp.spawn.test.ts`: tools/list 21,750, reference 7,000.
+
+Deviations: the op enum is advertised in the loose schema as well as named in the description (the description is kept as the readable list and for the drift test). The few cross-field conditions (give at least one field, points or path) are not visible in the zod schemas, so `editUsage.ts` carries a short `OP_NOTES` table for them.

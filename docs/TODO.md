@@ -13,9 +13,7 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 ## Small follow-ups (from Phase 5c-2)
 
-- [ ] **MCP tool descriptions are at about 25.6 of 26 KB.** `tools/list` has only about 62 bytes of room after the
-  polygon and path operations: another trim pass (the `live_apply_edits` description is about 6.6 KB) or a decision to raise the
-  budget is needed before the next operation or tool.
+- [x] **MCP tool descriptions budget.** Done (edit catalog on demand): `live_apply_edits` advertises op names only and the fields come from `get_edit_reference`, so an edit op now costs about its name in `tools/list` (21,199 bytes of a 21,750 budget; was 25,938 of 26,000). The reference answer (about 5.9 KB) has its own cap of 7,000 in `mcp.spawn.test.ts`.
 - [ ] **Formula-error location text.** `live_get_state` / `live_screenshot` still append "(characters a-b)" after an engine
   message that already says "(at char 5)" or "(chars 0-44)". The `live_apply_edits` reply is already deduplicated;
   share that logic.
@@ -111,7 +109,7 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   Notes: computed once per cell per frame from a precomputed distance field of the flattened outline and shared
   across layers like equations (see the equation cache); reuse the path parser and flattener, but guides must allow
   open paths and several sub-paths; first UI is a text box with a preview, later drawing directly on the canvas with
-  draggable points; needs an agent op and the MCP tools/list has about 62 bytes of headroom, so trim wording first.
+  draggable points; needs an agent op (cheap in tools/list now: about its name, fields go in get_edit_reference).
   Decisions so far: guide coordinates are 0 to 1 across the picture (resolution independent, same as `u` and `v`).
   Distance is signed for closed paths (negative inside, positive outside) and plain unsigned for open ones; this
   replaces a separate `_in` variable. The variable help text says "signed for closed paths; use abs(river_d) for an
