@@ -1,6 +1,6 @@
 import { BRIDGE_LIMITS as L, type ApplyEditsParams, type ApplyEditsResult, type FrameInfo, type Method, type ScreenshotResult, type SetPresetResult, type StateResult } from "@gcc/bridge";
 import { parsePreset } from "@gcc/core";
-import { sizeWarning, type FrameInput, type FrameResult } from "../evaluate";
+import { cellLayerRefusal, sizeWarning, type FrameInput, type FrameResult } from "../evaluate";
 import { ExportError } from "../export/errors";
 import { frameForExport } from "../export/frameForExport";
 import { renderPng } from "../export/png";
@@ -139,6 +139,8 @@ export function createHandlers(api: BridgeApi): (method: string, params: unknown
     }
     const parsed = parsePreset(params.preset);
     if (!parsed.ok) throw new BridgeFailure("invalid_preset", `The preset is not valid: ${parsed.errors.join("; ")}`);
+    const tooMuch = cellLayerRefusal(parsed.preset.grid.cols, parsed.preset.grid.rows, parsed.preset.layers.length);
+    if (tooMuch) throw new BridgeFailure("invalid_preset", `The preset is not valid: ${tooMuch}`);
     const r = await mutate(
       { type: "applyAgentPreset", preset: parsed.preset, ...(params.baseRevision !== undefined ? { baseRevision: params.baseRevision } : {}) },
       joinErrors

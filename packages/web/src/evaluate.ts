@@ -1,5 +1,6 @@
+import { BRIDGE_LIMITS } from "@gcc/bridge";
 import {
-  createSquareGrid, createHexGrid, evaluateScene, FormulaError, MAX_SIDE, PipelineError, PRESET_LIMITS,
+  createSquareGrid, createHexGrid, evaluateScene, FormulaError, MAX_SIDE, PipelineError,
   type EvaluatedScene, type Grid,
 } from "@gcc/core";
 import { toSceneSpec, toSliderValues, type EditorState } from "./state/editorState";
@@ -38,12 +39,12 @@ export type FrameResult =
   | { ok: false; error: string; layerIndex?: number; property?: string; equation?: string; formula?: FormulaDetail };
 
 /**
- * The refusal for a scene whose cells x layers is over the ceiling (`PRESET_LIMITS.cellLayers`), or null when it is
+ * The refusal for a scene whose cells x layers is over the ceiling (`BRIDGE_LIMITS.maxCellLayers`, below the preset format's own), or null when it is
  * within it. One text for the editor, the agent and the exports, so they never disagree.
  */
 export function cellLayerRefusal(cols: number, rows: number, layers: number): string | null {
   const work = cols * rows * layers;
-  const max = PRESET_LIMITS.cellLayers;
+  const max = BRIDGE_LIMITS.maxCellLayers;
   if (work <= max) return null;
   const n = (v: number) => v.toLocaleString("en-US");
   return `Too much work: ${n(cols)} x ${n(rows)} cells x ${n(layers)} ${layers === 1 ? "layer" : "layers"} = ${n(work)} cell-layers; the limit is ${n(max)}. Use a smaller grid or fewer layers.`;

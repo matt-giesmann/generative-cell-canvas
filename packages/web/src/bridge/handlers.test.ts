@@ -283,6 +283,16 @@ describe("set_preset", () => {
     expect(r.frame.warnings).toContain("Large scene: 15,000 cell-layers (150 x 100 cells x 1 layer); drawing may take several seconds.");
   });
 
+  it("refuses a preset over the editor's cell-layer ceiling (the format allows more), changing nothing", async () => {
+    const h = harness();
+    const before = h.state.revision;
+    const big = { ...plainPreset(0), grid: { kind: "square", cols: 1000, rows: 1000 }, layers: (plainPreset(0).layers as unknown[]).slice(0, 2) };
+    const f = await failure(h.handler("set_preset", { preset: big }));
+    expect(f.code).toBe("invalid_preset");
+    expect(f.message).toContain("2,000,000 cell-layers; the limit is 1,500,000");
+    expect(h.state.revision).toBe(before);
+  });
+
   it("takes a grid over 100 x 100 as it is", async () => {
     const h = harness();
     const preset = { ...plainPreset(0), grid: { kind: "square", cols: 150, rows: 10 } };

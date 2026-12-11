@@ -128,11 +128,9 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 ## Grid size limits
 
-Replaced the 1 to 100 grid limit with a 1,500,000 cell-layer ceiling and a warning above 10,000 (done; see the design doc "As built"). Follow-ups:
+Replaced the 1 to 100 grid limit with a 1,500,000 cell-layer ceiling in the editor and agent link (the preset format and CLI keep 4,000,000) and a warning above 10,000 (done; see the design doc "As built"). Follow-ups:
 
 - [ ] **Export and the agent screenshot still draw on the main thread** at a large grid (already listed above); at the ceiling
   a drawing takes 10 to 20 s.
 - [ ] **A time estimate for the agent.** `live_get_state` warns generically ("may take several seconds"); the tab could pass
   its last measured milliseconds per cell-layer to the bridge handlers.
-- [ ] **The CLI's old 4,000,000 cell-layer range is gone** (the preset format ceiling is now 1,500,000, set by browser
-  memory). If CLI users need more, split the CLI ceiling from the preset format's.

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { computeFrame, inputSizeWarning, sizeWarning, parseDim, canvasSize, MAX_CANVAS_HEIGHT, MAX_PREVIEW_WIDTH, MIN_PREVIEW_WIDTH, SIZE } from "./evaluate";
-import { PRESET_LIMITS } from "@gcc/core";
+import { BRIDGE_LIMITS } from "@gcc/bridge";
 import { initialState, reducer, type EditorState } from "./state/editorState";
 
 const base = (): EditorState => initialState();
@@ -238,7 +238,7 @@ describe("computeFrame: view filter", () => {
 describe("the cell-layer ceiling", () => {
   const one = () => ({ ...base(), layers: base().layers.slice(0, 1) });
   it("draws exactly the ceiling and refuses one column over, with the numbers", () => {
-    expect(PRESET_LIMITS.cellLayers).toBe(1_500_000);
+    expect(BRIDGE_LIMITS.maxCellLayers).toBe(1_500_000);
     expect(computeFrame({ ...one(), colsText: "1500", rowsText: "1000" }).ok).toBe(true);
     expect(computeFrame({ ...one(), colsText: "1501", rowsText: "1000" })).toEqual({
       ok: false,

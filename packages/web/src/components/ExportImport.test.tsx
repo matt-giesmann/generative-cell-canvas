@@ -108,6 +108,14 @@ describe("import from pasted JSON", () => {
     expect(screen.queryByLabelText("scale value")).toBeNull();
   });
 
+  it("refuses a preset over the editor's cell-layer ceiling and loads nothing", async () => {
+    const user = setup();
+    paste(JSON.stringify({ ...SHIPPED_PRESETS[0], name: "Huge", grid: { kind: "square", cols: 1600, rows: 1000 }, layers: SHIPPED_PRESETS[0].layers.slice(0, 1) }));
+    await user.click(screen.getByRole("button", { name: "Import pasted JSON" }));
+    expect(screen.getByText(/the limit is 1,500,000/)).toBeTruthy();
+    expect((screen.getByLabelText("Columns") as HTMLInputElement).value).not.toBe("1600");
+  });
+
   it("takes a grid over 100 x 100 as it is", async () => {
     const user = setup();
     paste(JSON.stringify({ ...SHIPPED_PRESETS[0], name: "Wide", grid: { kind: "square", cols: 300, rows: 20 } }));

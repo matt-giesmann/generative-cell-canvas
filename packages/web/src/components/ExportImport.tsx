@@ -1,3 +1,4 @@
+import { cellLayerRefusal } from "../evaluate";
 import { useState, type Dispatch } from "react";
 import { parsePreset, serializePreset, type Preset } from "@gcc/core";
 import { downloadText, readFileText, safeFileName } from "../files";
@@ -47,6 +48,11 @@ export function ExportImport({ state, dispatch, name, onImported }: Props) {
       return false;
     }
     const { preset } = parsed;
+    const tooMuch = cellLayerRefusal(preset.grid.cols, preset.grid.rows, preset.layers.length);
+    if (tooMuch) {
+      say("error", `${source} cannot be opened here:`, tooMuch);
+      return false;
+    }
     dispatch({ type: "loadPreset", preset });
     onImported(preset);
     const lines = [`Imported "${preset.name ?? source}".`];

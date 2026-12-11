@@ -1,15 +1,15 @@
 import {
-  createHexGrid, createSquareGrid, evaluateScene, FormulaError, PipelineError, PRESET_LIMITS,
+  createHexGrid, createSquareGrid, evaluateScene, FormulaError, PipelineError,
   type EvaluatedScene, type Grid, type Preset,
 } from "@gcc/core";
 import { failure, type Failure } from "./result";
 
 /**
- * Default cap on cells x layers for one evaluation: the preset format's ceiling (`PRESET_LIMITS.cellLayers`),
- * measured in docs/plans/2026-12-10-grid-limits-design.md (about 8 s and 950 MB RSS at 1.47M cell-layers in Node).
- * Callers may lower it (and cannot usefully raise it: the preset format refuses more).
+ * Default cap on cells x layers for one evaluation. The preset format allows 4,000,000, but every cell becomes
+ * an object, and running out of heap is a crash that cannot be caught. Measured on the dev machine (Task 12):
+ * 2,500,000 cell-layers take about 21 s and 1.3 GB RSS; 3,000,000 pass 1.5 GB. Callers may raise or lower it.
  */
-export const DEFAULT_MAX_CELL_LAYERS = PRESET_LIMITS.cellLayers;
+export const DEFAULT_MAX_CELL_LAYERS = 2_500_000;
 
 export const MIN_SEED = -2_147_483_648;
 export const MAX_SEED = 2_147_483_647;

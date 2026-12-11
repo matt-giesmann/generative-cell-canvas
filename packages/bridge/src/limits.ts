@@ -19,6 +19,11 @@ export const BRIDGE_LIMITS = Object.freeze({
   tabMutationsPerSecond: 10,
   /** The sanity bound per grid side (equals MAX_SIDE in core and MAX_DIM in packages/web/src/evaluate.ts; tests pin both). The real limit is the cell-layer ceiling, PRESET_LIMITS.cellLayers. */
   maxGridSide: 10_000,
+  /**
+   * The most cells x layers the browser editor and the live link accept (measured: the 600 MB heap rule in
+   * docs/plans/2026-12-10-grid-limits-design.md). The preset format (PRESET_LIMITS.cellLayers) and the CLI allow more.
+   */
+  maxCellLayers: 1_500_000,
   minSeed: -2_147_483_648,
   maxSeed: 2_147_483_647,
 });

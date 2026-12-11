@@ -66,7 +66,7 @@ Rules:
 - Single mode: exactly one input and `-o FILE`. Batch mode: any number of inputs and `--out-dir DIR`. `-o` together with `--out-dir`, or `-o` with several inputs, is a usage error.
 - Batch output names are the input file name without `.gcc.json` or `.json`, or the slug, plus `.png`/`.svg`. Two inputs that would write the same name (compared case-insensitively) are a usage error and nothing is rendered.
 - `--format` is required for `-o -` and for an `-o` without a `.png`/`.svg` extension, and must agree with a known extension.
-- Options: `--width N` (whole pixels, 1 to 100000, default 1080; for SVG the nominal width), `--transparent`, `--seed N` (a whole number from -2147483648 to 2147483647: the noise function uses a 32-bit integer, so other values would silently give the same image as another seed and are refused), `--force`, `--max-cell-layers N` (default 1,500,000, which is also the most the preset format allows).
+- Options: `--width N` (whole pixels, 1 to 100000, default 1080; for SVG the nominal width), `--transparent`, `--seed N` (a whole number from -2147483648 to 2147483647: the noise function uses a 32-bit integer, so other values would silently give the same image as another seed and are refused), `--force`, `--max-cell-layers N` (default 2,500,000, at most 4,000,000).
 - Output directories are created as needed. Nothing is created when rendering fails.
 - A PNG is refused when stdout is a terminal.
 
@@ -119,7 +119,7 @@ An existing output file is an error (exit 1, "already exists (use --force to ove
 
 - PNG: a side over 16,384 px or an area over about 134 megapixels is refused (exit 1). Above 4096 x 4096 a `warning:` goes to stderr and the image is still made. These are the web app's own limits and messages.
 - SVG: above 22,500 cells or about 20 MB (estimated) a warning; an estimate over 200 MB is refused. Memory is not bounded by this check: an SVG needs roughly 20 times its size in RAM (a 121 MB SVG took 2.4 GB), see the design doc's Phase 5a findings.
-- `--max-cell-layers N` bounds cells x layers, which is what the evaluation (all cells held in memory) costs. Default 1,500,000, which is also the most the preset format allows (see `docs/plans/2026-12-10-grid-limits-design.md`, 'Measurements'; the cap is set by browser memory, and a lower value only makes the CLI stricter). Measured (square grid, circle layer, 1080 px PNG): 10,000 cell-layers 0.7 s / 132 MB; 1,000,000 8.3 s / 608 MB. Startup is about 0.4 s. A 8192 px PNG (67 megapixels) takes about 2.6 s.
+- `--max-cell-layers N` bounds cells x layers, which is what the evaluation (all cells held in memory) costs. Default 2,500,000, the largest round number that finished under about 60 s and 1.5 GB on the test machine. The preset format itself allows up to 4,000,000. Measured (square grid, circle layer, 1080 px PNG): 10,000 cell-layers 0.7 s / 132 MB; 1,000,000 8.3 s / 608 MB; 2,500,000 20.8 s / 1.3 GB; 3,998,792 32 s / 2.0 GB. Startup is about 0.4 s. A 8192 px PNG (67 megapixels) takes about 2.6 s.
 - Preset text over 5,000,000 characters (a file or standard input) is refused as too large to be a preset; a file over 20,000,000 bytes is refused without being read.
 - `render` never overwrites one of its own input files, even with `--force` (exit 2), and says so when an output path is a directory.
 - SVG size estimate: core's estimate is not width-aware beyond 8192 digits of coordinates, so for extreme widths the real file can differ from the estimate that the warning and the 200 MB refusal use.

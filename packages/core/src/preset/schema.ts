@@ -11,7 +11,7 @@ import type { Background, FillRule } from "../scene";
 export const PRESET_VERSION = 1 as const;
 
 /** Upper bounds that keep a hand-edited or generated file from being absurd. */
-export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, equations: 32, formulaLength: 2000, layerNameLength: 40, polygons: 16, polygonPoints: 256, polygonNameLength: 40, polygonCoordinate: 4, guides: GUIDE_LIMITS.count, guidePathLength: GUIDE_LIMITS.length, cellLayers: 1_500_000 });
+export const PRESET_LIMITS = Object.freeze({ nameLength: 80, layers: 32, sliders: 32, equations: 32, formulaLength: 2000, layerNameLength: 40, polygons: 16, polygonPoints: 256, polygonNameLength: 40, polygonCoordinate: 4, guides: GUIDE_LIMITS.count, guidePathLength: GUIDE_LIMITS.length, cellLayers: 4_000_000 });
 
 export type PresetGridKind = "square" | "hex-flat" | "hex-pointy";
 const GRID_KINDS = ["square", "hex-flat", "hex-pointy"] as const;

@@ -18,6 +18,7 @@ describe("BRIDGE_LIMITS", () => {
       maxEditsPerBatch: 100,
       tabMutationsPerSecond: 10,
       maxGridSide: 10_000,
+      maxCellLayers: 1_500_000,
       minSeed: -2_147_483_648,
       maxSeed: 2_147_483_647,
     });
