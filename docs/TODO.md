@@ -125,3 +125,16 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   wanted. Check: `VITE_ENABLE_AGENT` stays off in the production build (no agent panel on a public host), the canvas
   web worker chunk (about 804 kB) is served with the right MIME type and path under the host's base, and the
   production build works from a subpath if needed. Document the steps in the README.
+
+## Grid size limits
+
+- [ ] **Replace the hard 1 to 100 grid limit with a warning.** 100 x 100 renders fine in the browser (the canvas
+  evaluates in a worker). The limit lives in the web app (`MAX_DIM`, `parseDim`), the bridge (`BRIDGE_LIMITS.maxGridSide`
+  and the edit reference text) and the cols and rows inputs. Today's largest scene is 10,000 cells x 32 layers =
+  320,000 cell-layers; the preset limit `cellLayers` is 4,000,000 and is not reachable yet (about 2,000 x 2,000 with
+  one layer, 1,150 x 1,150 with three, 350 x 350 with 32). Plan: remove the clamp; show a soft warning above about
+  10,000 cells x layers (with an estimated time if cheap to measure; about 17 ms per 10,000 cells per `fbm` layer);
+  keep a hard ceiling on cell-layers so a typo cannot hang the tab or the CLI, chosen from a measurement of memory
+  (one record object per cell per layer, possibly over 1 GB at 4,000,000, so maybe about 1,000,000: 1,000 x 1,000 with
+  one layer, 180 x 180 with 32) and time; refuse above it with a clear message. SVG export keeps its own cell cap and
+  PNG its size risk warnings.
