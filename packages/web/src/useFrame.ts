@@ -43,7 +43,7 @@ function sameImage(a: FrameInput, b: FrameInput): boolean {
     a.sliders.length === b.sliders.length && a.sliders.every((x, i) => x === b.sliders[i] || shallowEqual(x, b.sliders[i])) &&
     a.equations.length === b.equations.length && a.equations.every((x, i) => x === b.equations[i] || (x.name === b.equations[i].name && x.formula === b.equations[i].formula)) &&
     a.polygons.length === b.polygons.length &&
-    a.polygons.every((x, i) => x === b.polygons[i] || (x.name === b.polygons[i].name && x.fillRule === b.polygons[i].fillRule && samePoints(x.points, b.polygons[i].points))) &&
+    a.polygons.every((x, i) => x === b.polygons[i] || (x.name === b.polygons[i].name && x.fillRule === b.polygons[i].fillRule && x.path === b.polygons[i].path && samePoints(x.points, b.polygons[i].points))) &&
     a.layers.length === b.layers.length &&
     a.layers.every((l, i) => {
       const m = b.layers[i];

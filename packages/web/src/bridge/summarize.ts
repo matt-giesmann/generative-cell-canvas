@@ -38,7 +38,7 @@ function target(e: Edit): string {
     case "addPolygon":
       return `added polygon ${short(e.name)}`;
     case "setPolygon":
-      return e.newName !== undefined && e.newName.trim() !== e.name && e.points === undefined && e.fillRule === undefined
+      return e.newName !== undefined && e.newName.trim() !== e.name && e.points === undefined && e.path === undefined && e.fillRule === undefined
         ? `renamed polygon ${short(e.name)} to ${short(e.newName.trim())}`
         : `edited polygon ${short(e.name)}`;
     case "removePolygon":

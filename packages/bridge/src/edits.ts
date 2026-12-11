@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PRESET_LIMITS } from "@gcc/core";
+import { PATH_LIMITS, PRESET_LIMITS } from "@gcc/core";
 import { BRIDGE_LIMITS as L } from "./limits";
 
 /**
@@ -27,6 +27,7 @@ const points = z
   .array(z.tuple([z.number(), z.number()]))
   .min(3, "needs at least 3 points")
   .max(PRESET_LIMITS.polygonPoints, `has too many points (the limit is ${PRESET_LIMITS.polygonPoints})`);
+const pathData = z.string().max(PATH_LIMITS.length, `is too long (the limit is ${PATH_LIMITS.length} characters)`);
 const fillRule = z.enum(["nonzero", "evenodd"]);
 const side = z.number().int().min(1, "must be at least 1").max(L.maxGridSide, `must be at most ${L.maxGridSide}`);
 const formulaMap = z
@@ -92,21 +93,28 @@ export const setEquationSchema = z
   .strictObject({ op: z.literal("setEquation"), name, newName: name.optional().describe("Rename; uses in formulas are rewritten"), formula: text.optional() })
   .refine(needsOne(["newName", "formula"]), `${NOTHING} newName, formula`);
 export const removeEquationSchema = z.strictObject({ op: z.literal("removeEquation"), name });
-export const addPolygonSchema = z.strictObject({
-  op: z.literal("addPolygon"),
-  name: polygonName.describe("Polygon name, 1 to 40 characters; layers use it with shape custom"),
-  points: points.describe("[x, y] pairs around the cell centre, y down; about -1 to 1 fills the cell"),
-  fillRule: fillRule.optional().describe("nonzero (default) or evenodd"),
-});
+const EITHER = "give either points or path, not both";
+export const addPolygonSchema = z
+  .strictObject({
+    op: z.literal("addPolygon"),
+    name: polygonName.describe("Polygon name, 1 to 40 characters; layers use it with shape custom"),
+    points: points.optional().describe("[x, y] pairs around the cell centre, y down; about -1 to 1 fills the cell"),
+    path: pathData.optional().describe("SVG path data, one outline, instead of points"),
+    fillRule: fillRule.optional().describe("nonzero (default) or evenodd"),
+  })
+  .refine((o) => o.points === undefined || o.path === undefined, EITHER)
+  .refine((o) => o.points !== undefined || o.path !== undefined, "give points or path");
 export const setPolygonSchema = z
   .strictObject({
     op: z.literal("setPolygon"),
     name,
     newName: polygonName.optional().describe("Rename; layers that use it follow"),
     points: points.optional(),
+    path: pathData.optional(),
     fillRule: fillRule.optional(),
   })
-  .refine(needsOne(["newName", "points", "fillRule"]), `${NOTHING} newName, points, fillRule`);
+  .refine((o) => o.points === undefined || o.path === undefined, EITHER)
+  .refine(needsOne(["newName", "points", "path", "fillRule"]), `${NOTHING} newName, points, path, fillRule`);
 export const removePolygonSchema = z.strictObject({ op: z.literal("removePolygon"), name });
 export const setGridSchema = z
   .strictObject({

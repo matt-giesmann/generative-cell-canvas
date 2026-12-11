@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PRESET_LIMITS, type Preset } from "@gcc/core";
+import { parsePreset, PRESET_LIMITS, type Preset } from "@gcc/core";
 import { initialState, parseSceneJson, reducer, step, toSceneSpec, validatePolygonName, type EditorState } from "./editorState";
 import { toPreset } from "./toPreset";
 import { computeFrame } from "../evaluate";
@@ -299,5 +299,44 @@ describe("agent undo and no-op detection", () => {
     expect(layer.ok && layer.state !== s).toBe(true);
     const same = changed({ ...s, polygons: s.polygons.map((p) => ({ ...p, points: p.points.map(([x, y]) => [x, y] as [number, number]) })) });
     expect(same.ok && same.state === s).toBe(true);
+  });
+});
+
+describe("polygon paths in the editor state", () => {
+  const PATH = "M0 0 H10 V10 H0 Z";
+  it("setPolygonPath stores the path and the flattened outline, and ignores a path that does not work", () => {
+    const a = reducer(start(), { type: "addPolygon" });
+    const id = a.polygons[0].id;
+    const b = reducer(a, { type: "setPolygonPath", id, path: PATH });
+    expect(b.polygons[0]).toMatchObject({ path: PATH, points: SQUARE });
+    expect(reducer(b, { type: "setPolygonPath", id, path: "M0 0 L" })).toBe(b);
+    expect(reducer(b, { type: "setPolygonPath", id, path: PATH })).toBe(b);
+    expect(reducer(b, { type: "setPolygonPath", id: 9999, path: PATH })).toBe(b);
+  });
+  it("setPolygonPoints turns a path polygon back into a points polygon", () => {
+    let s = reducer(start(), { type: "addPolygon" });
+    s = reducer(s, { type: "setPolygonPath", id: s.polygons[0].id, path: PATH });
+    const e = reducer(s, { type: "setPolygonPoints", id: s.polygons[0].id, points: SQUARE });
+    expect("path" in e.polygons[0]).toBe(false);
+    expect(e.polygons[0].points).toEqual(SQUARE);
+  });
+  it("evaluation and the preset use the path; a scene file with a path loads", () => {
+    let s = reducer(start(), { type: "addPolygon" });
+    s = reducer(s, { type: "setPolygonPath", id: s.polygons[0].id, path: PATH });
+    expect(toSceneSpec(s).polygons).toEqual([{ name: "Polygon 1", path: PATH, fillRule: "nonzero" }]);
+    const p = toPreset(s);
+    expect(p.ok && p.preset.polygons).toEqual([{ name: "Polygon 1", path: PATH, fillRule: "nonzero" }]);
+    const parsed = parseSceneJson(JSON.stringify({ background: { hue: 0, saturation: 0, lightness: 0 }, layers: [{ shape: "custom", polygon: "B" }], polygons: [{ name: "B", path: PATH }] }));
+    if (!parsed.ok) throw new Error(parsed.error);
+    const loaded = reducer(start(), { type: "loadScene", scene: parsed.scene });
+    expect(loaded.polygons[0]).toMatchObject({ name: "B", path: PATH, points: SQUARE, fillRule: "nonzero" });
+    expect(parseSceneJson(JSON.stringify({ background: { hue: 0, saturation: 0, lightness: 0 }, layers: [], polygons: [{ name: "B", path: "M0 0 L" }] })).ok).toBe(false);
+    expect(parseSceneJson(JSON.stringify({ background: { hue: 0, saturation: 0, lightness: 0 }, layers: [], polygons: [{ name: "B", path: PATH, points: [[0, 0], [1, 0], [0, 1]] }] })).ok).toBe(false);
+  });
+  it("loading a preset with a path polygon fills in the outline", () => {
+    const preset = parsePreset({ version: 1, grid: { kind: "square", cols: 2, rows: 2 }, seed: 1, background: { hue: 0, saturation: 0, lightness: 0 }, layers: [{ shape: "custom", polygon: "B" }], sliders: [], polygons: [{ name: "B", path: PATH }] });
+    if (!preset.ok) throw new Error(preset.errors.join());
+    const loaded = reducer(start(), { type: "loadScene", scene: preset.preset });
+    expect(loaded.polygons[0]).toMatchObject({ path: PATH, points: SQUARE });
   });
 });

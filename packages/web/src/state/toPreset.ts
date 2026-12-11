@@ -17,7 +17,7 @@ export function toPreset(state: FrameInput, name?: string): ParsePresetResult {
   const byName = new Map<string, SliderState>();
   for (const s of state.sliders) if (s.name.trim() !== "") byName.set(s.name, s);
   const equations = state.equations.filter((e) => e.name.trim() !== "" && e.formula.trim() !== "").map((e) => ({ name: e.name, formula: e.formula }));
-  const polygons = state.polygons.filter((p) => p.name.trim() !== "").map((p) => ({ name: p.name, points: p.points.map(([x, y]) => [x, y]), fillRule: p.fillRule }));
+  const polygons = state.polygons.filter((p) => p.name.trim() !== "").map((p) => ({ name: p.name, ...(p.path !== undefined ? { path: p.path } : { points: p.points.map(([x, y]) => [x, y]) }), fillRule: p.fillRule }));
   return parsePreset({
     version: PRESET_VERSION,
     ...(name !== undefined ? { name } : {}),

@@ -76,3 +76,11 @@ describe("summarizeEdits", () => {
     expect(s.length).toBeLessThanOrEqual(80);
   });
 });
+
+describe("summarizeEdits with paths", () => {
+  it("names a polygon given as a path like one given as points", () => {
+    expect(summarizeEdits([{ op: "addPolygon", name: "Leaf", path: "M0 0 H1 V1 Z" }])).toBe("1 edit: added polygon Leaf");
+    expect(summarizeEdits([{ op: "setPolygon", name: "a", newName: "b", path: "M0 0 H1 V1 Z" }])).toBe("1 edit: edited polygon a");
+    expect(summarizeEdits([{ op: "setPolygon", name: "a", path: "M0 0 H1 V1 Z" }])).toBe("1 edit: edited polygon a");
+  });
+});

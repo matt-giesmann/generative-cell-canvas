@@ -91,9 +91,9 @@ describe("edit operations", () => {
     expect(editSchema.safeParse({ op: "setEquation", name: "n", formula: "x".repeat(PRESET_LIMITS.formulaLength + 1) }).success).toBe(false);
   });
 
-  it("setPolygon needs at least one of newName, points and fillRule; the others accept their minimal forms", () => {
+  it("setPolygon needs at least one of newName, points, path and fillRule; the others accept their minimal forms", () => {
     expect(editSchema.safeParse({ op: "setPolygon", name: "p" }).success).toBe(false);
-    expect(messageOf({ op: "setPolygon", name: "p" })).toContain("newName, points, fillRule");
+    expect(messageOf({ op: "setPolygon", name: "p" })).toContain("newName, points, path, fillRule");
     expect(editSchema.safeParse({ op: "setPolygon", name: "p", fillRule: "evenodd" }).success).toBe(true);
     expect(editSchema.safeParse({ op: "setPolygon", name: "p", newName: "q" }).success).toBe(true);
     expect(editSchema.safeParse({ op: "addPolygon", name: "p", points: [[0, 0], [1, 0], [0, 1]] }).success).toBe(true);
@@ -255,5 +255,25 @@ describe("apply_edits params and result", () => {
     expect(MUTATING.has("apply_edits")).toBe(true);
     expect(PARAMS.apply_edits).toBe(applyEditsParamsSchema);
     expect(RESULTS.apply_edits).toBe(applyEditsResultSchema);
+  });
+});
+
+describe("polygon path", () => {
+  const PATH = "M0 0 H10 V10 H0 Z";
+  it("addPolygon takes points or a path, exactly one", () => {
+    expect(editSchema.safeParse({ op: "addPolygon", name: "p", path: PATH }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "addPolygon", name: "p", path: PATH, fillRule: "evenodd" }).success).toBe(true);
+    expect(messageOf({ op: "addPolygon", name: "p", path: PATH, points: [[0, 0], [1, 0], [0, 1]] })).toContain("either points or path");
+    expect(messageOf({ op: "addPolygon", name: "p" })).toContain("points or path");
+  });
+  it("setPolygon accepts path as a change, but not with points", () => {
+    expect(editSchema.safeParse({ op: "setPolygon", name: "p", path: PATH }).success).toBe(true);
+    expect(messageOf({ op: "setPolygon", name: "p", path: PATH, points: [[0, 0], [1, 0], [0, 1]] })).toContain("either points or path");
+    expect(messageOf({ op: "setPolygon", name: "p" })).toContain("newName, points, path, fillRule");
+  });
+  it("the path is text of at most 4000 characters", () => {
+    expect(editSchema.safeParse({ op: "addPolygon", name: "p", path: "M" + " ".repeat(3998) + "Z" }).success).toBe(true);
+    expect(editSchema.safeParse({ op: "addPolygon", name: "p", path: "x".repeat(4001) }).success).toBe(false);
+    expect(editSchema.safeParse({ op: "addPolygon", name: "p", path: 5 }).success).toBe(false);
   });
 });

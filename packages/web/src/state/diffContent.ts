@@ -153,8 +153,12 @@ function polygonChanges(paired: ReturnType<typeof pairPolygons>): Change[] {
     if (p === n) continue;
     if (p.name !== n.name) out.push({ label: `Polygon ${shownName(p)} -> ${shownName(n)}`, before: p.name, after: n.name });
     const label = `Polygon ${shownName(n)}`;
-    if (p.points.length !== n.points.length) out.push(note(`${label}: points changed (${p.points.length} -> ${n.points.length})`));
-    else if (p.points.some(([x, y], i) => x !== n.points[i][0] || y !== n.points[i][1])) out.push(note(`${label}: points edited`));
+    if (p.path !== n.path) {
+      if (p.path === undefined) out.push(note(`${label}: now a path`));
+      else if (n.path === undefined) out.push(note(`${label}: now points`));
+      else out.push(note(`${label}: path changed`));
+    } else if (p.path === undefined && p.points.length !== n.points.length) out.push(note(`${label}: points changed (${p.points.length} -> ${n.points.length})`));
+    else if (p.path === undefined && p.points.some(([x, y], i) => x !== n.points[i][0] || y !== n.points[i][1])) out.push(note(`${label}: points edited`));
     if (p.fillRule !== n.fillRule) out.push(note(`${label}: fill rule ${p.fillRule} -> ${n.fillRule}`));
   }
   return out;

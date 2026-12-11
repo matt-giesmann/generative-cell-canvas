@@ -105,3 +105,15 @@ describe("polygons and the frame", () => {
     expect(result.current.result).not.toBe(second);
   });
 });
+
+describe("path polygons and the frame", () => {
+  it("a path edit recomputes the picture", () => {
+    let a = reducer(initialState(), { type: "addPolygon" });
+    a = reducer(a, { type: "setLayerPolygon", index: 0, polygon: "Polygon 1" });
+    a = reducer(a, { type: "setPolygonPath", id: a.polygons[0].id, path: "M0 0 H10 V10 H0 Z" });
+    const { result, rerender } = renderHook(({ s }) => useFrameState(s), { initialProps: { s: a } });
+    const first = result.current.result;
+    rerender({ s: reducer(a, { type: "setPolygonPath", id: a.polygons[0].id, path: "M0 0 H10 V5 H0 Z" }) });
+    expect(result.current.result).not.toBe(first);
+  });
+});

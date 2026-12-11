@@ -1,5 +1,6 @@
 import { listProperties, listShapes, PRESET_LIMITS, type FillRule } from "@gcc/core";
 import { BRIDGE_LIMITS, type Edit } from "@gcc/bridge";
+import { pathToPoints } from "@gcc/core";
 import { validateEquationName, validatePolygonName, type EditorState, type EquationState, type LayerState, type PolygonState, type SliderState, type StepAction } from "./editorState";
 import { toPreset } from "./toPreset";
 
@@ -97,6 +98,12 @@ function checkPoints(points: readonly (readonly number[])[]): [number, number][]
   });
   return points.map(([x, y]): [number, number] => [x, y]);
 }
+/** The path as the editor stores it, or a refusal that says what is wrong and where. */
+function checkPath(path: string): string {
+  const r = pathToPoints(path, PRESET_LIMITS.polygonPoints);
+  if (!r.ok) refuse(`bad path: ${r.message}`);
+  return path;
+}
 const polygonList = (s: EditorState) => (s.polygons.length ? `the polygons are: ${s.polygons.map((x) => x.name).join(", ")}` : "the scene has no polygons");
 const layerList = (indices: number[]) => (indices.length === 1 ? `layer ${indices[0]}` : `layers ${indices.slice(0, -1).join(", ")} and ${indices[indices.length - 1]}`);
 
@@ -115,7 +122,7 @@ const sameEquations = (a: EquationState[], b: EquationState[]) =>
   a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name && x.formula === b[i].formula);
 const sameSegment = (a: [number, number][], b: [number, number][]) => a.length === b.length && a.every((p, i) => p[0] === b[i][0] && p[1] === b[i][1]);
 const samePolygons = (a: PolygonState[], b: PolygonState[]) =>
-  a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name && x.fillRule === b[i].fillRule && sameSegment(x.points, b[i].points));
+  a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name && x.fillRule === b[i].fillRule && x.path === b[i].path && sameSegment(x.points, b[i].points));
 function sameContent(a: EditorState, b: EditorState): boolean {
   return (
     a.gridKind === b.gridKind && a.colsText === b.colsText && a.rowsText === b.rowsText && a.seed === b.seed &&
@@ -252,14 +259,19 @@ function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): E
       }
       // The name is checked as the panel would check a rename of a new polygon; its placeholder name starts with a space, which a trimmed name never does.
       checkPolygonName({ ...s, polygons: [...s.polygons, { id: s.nextId, name: " new", points: [], fillRule: "nonzero" }] }, s.nextId, edit.name);
-      const points = checkPoints(edit.points);
+      if (edit.points !== undefined && edit.path !== undefined) refuse("give either points or a path, not both");
+      if (edit.points === undefined && edit.path === undefined) refuse("give points or a path");
+      const points = edit.points !== undefined ? checkPoints(edit.points) : undefined;
+      const path = edit.path !== undefined ? checkPath(edit.path) : undefined;
       let next = step(s, { type: "addPolygon" });
       next = step(next, { type: "updatePolygon", id: s.nextId, patch: { name: edit.name.trim(), ...(edit.fillRule !== undefined ? { fillRule: edit.fillRule as FillRule } : {}) } });
-      return step(next, { type: "setPolygonPoints", id: s.nextId, points });
+      return path !== undefined ? step(next, { type: "setPolygonPath", id: s.nextId, path }) : step(next, { type: "setPolygonPoints", id: s.nextId, points: points! });
     }
     case "setPolygon": {
       const old = findPolygon(s, edit.name);
+      if (edit.points !== undefined && edit.path !== undefined) refuse("give either points or a path, not both");
       const points = edit.points !== undefined ? checkPoints(edit.points) : undefined;
+      const path = edit.path !== undefined ? checkPath(edit.path) : undefined;
       let next = s;
       if (edit.newName !== undefined) {
         checkPolygonName(s, old.id, edit.newName);
@@ -267,6 +279,7 @@ function applyOne(s: EditorState, edit: Edit, step: Step, warnings: string[]): E
         next = step(next, { type: "renamePolygon", id: old.id, name: edit.newName });
       }
       if (points !== undefined) next = step(next, { type: "setPolygonPoints", id: old.id, points });
+      if (path !== undefined) next = step(next, { type: "setPolygonPath", id: old.id, path });
       if (edit.fillRule !== undefined) next = step(next, { type: "updatePolygon", id: old.id, patch: { fillRule: edit.fillRule as FillRule } });
       return next;
     }

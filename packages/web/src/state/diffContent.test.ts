@@ -207,3 +207,14 @@ describe("diffContent layer names", () => {
     });
   });
 });
+
+describe("diffContent path polygons", () => {
+  const withPath = (id: number, name: string, path: string): PolygonState => ({ ...poly(id, name), path });
+  it("says when a path changed, when a polygon went from points to a path and back", () => {
+    const a = withPath(1, "Leaf", "M0 0 H1 V1 Z");
+    expect(diffContent(base({ polygons: [a] }), base({ polygons: [withPath(1, "Leaf", "M0 0 H2 V2 Z")] })).map((c) => c.label)).toEqual(["Polygon Leaf: path changed"]);
+    expect(diffContent(base({ polygons: [poly(1, "Leaf")] }), base({ polygons: [a] })).map((c) => c.label)).toEqual(["Polygon Leaf: now a path"]);
+    expect(diffContent(base({ polygons: [a] }), base({ polygons: [poly(1, "Leaf")] })).map((c) => c.label)).toEqual(["Polygon Leaf: now points"]);
+    expect(diffContent(base({ polygons: [a] }), base({ polygons: [{ ...a }] }))).toEqual([]);
+  });
+});

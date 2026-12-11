@@ -720,3 +720,39 @@ describe("setLayerHidden", () => {
     expect(r.state.layers[0]).toMatchObject({ hidden: true, name: "A" });
   });
 });
+
+describe("path polygons", () => {
+  const PATH = "M0 0 H10 V10 H0 Z";
+  it("addPolygon with a path stores the path and its flattened outline", () => {
+    const r = ok(scene(), [{ op: "addPolygon", name: " Box ", path: PATH }]);
+    expect(r.state.polygons).toEqual([{ id: scene().nextId, name: "Box", points: SQ, path: PATH, fillRule: "nonzero" }]);
+    const p = toPreset(r.state);
+    expect(p.ok && p.preset.polygons).toEqual([{ name: "Box", path: PATH, fillRule: "nonzero" }]);
+  });
+  it("addPolygon refuses a bad path with the position, a path with several outlines, and a missing one", () => {
+    expect(fails(scene(), [{ op: "addPolygon", name: "P", path: "M0 0 L1 x" }])[0].message).toBe("bad path: Expected a number, found 'x' at character 9");
+    expect(fails(scene(), [{ op: "addPolygon", name: "P", path: "M0 0 L1 0 L1 1 Z M5 5 L6 5 L6 6 Z" }])[0].message).toMatch(/^bad path: Only one outline/);
+    expect(fails(scene(), [{ op: "addPolygon", name: "P" } as Edit])[0].message).toBe("give points or a path");
+  });
+  it("setPolygon with a path makes a points polygon a path polygon, and points make it a points polygon again", () => {
+    const s = withPoly();
+    const r = ok(s, [{ op: "setPolygon", name: "Star", path: PATH }]);
+    expect(r.state.polygons[0]).toMatchObject({ name: "Star", path: PATH, points: SQ });
+    expect(r.state.polygons[0]).toEqual(step(s, { type: "setPolygonPath", id: s.polygons[0].id, path: PATH }).polygons[0]);
+    const back = ok(r.state, [{ op: "setPolygon", name: "Star", points: TRI }]).state.polygons[0];
+    expect(back.path).toBeUndefined();
+    expect(back.points).toEqual(TRI);
+    expect("path" in back).toBe(false);
+  });
+  it("setPolygon with a bad path is refused and the same path changes nothing", () => {
+    const s = ok(withPoly(), [{ op: "setPolygon", name: "Star", path: PATH }]).state;
+    expect(fails(s, [{ op: "setPolygon", name: "Star", path: "M0 0 L" }])[0].message).toMatch(/^bad path: /);
+    const r = ok(s, [{ op: "setPolygon", name: "Star", path: PATH }]);
+    expect(r.state).toBe(s);
+    expect(r.warnings).toEqual(["The edits changed nothing: the scene already had these values."]);
+  });
+  it("a layer can draw a path polygon, and the frame evaluates", () => {
+    const r = ok(scene(), [{ op: "addPolygon", name: "Box", path: PATH }, { op: "setShape", layer: 0, shape: "custom", polygon: "Box" }]);
+    expect(computeFrame(r.state).ok).toBe(true);
+  });
+});
