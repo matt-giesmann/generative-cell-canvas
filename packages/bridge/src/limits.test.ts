@@ -17,7 +17,7 @@ describe("BRIDGE_LIMITS", () => {
       maxPresetChars: 1_000_000,
       maxEditsPerBatch: 100,
       tabMutationsPerSecond: 10,
-      maxGridSide: 100,
+      maxGridSide: 10_000,
       minSeed: -2_147_483_648,
       maxSeed: 2_147_483_647,
     });

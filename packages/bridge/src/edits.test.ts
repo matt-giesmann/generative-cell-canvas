@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PRESET_LIMITS } from "@gcc/core";
+import { MAX_SIDE, PRESET_LIMITS } from "@gcc/core";
 import { BRIDGE_LIMITS } from "./limits";
 import { applyEditsParamsSchema, EDIT_OPS, editSchema } from "./edits";
 import { applyEditsResultSchema, METHODS, MUTATING, PARAMS, RESULTS } from "./protocol";
@@ -199,12 +199,13 @@ describe("edit operations", () => {
     expect(messageOf({ op: "setBackground" })).toContain("nothing to change");
   });
 
-  it("setGrid: the side is a whole number from 1 to the web cap, decided here once", () => {
-    expect(BRIDGE_LIMITS.maxGridSide).toBe(100);
+  it("setGrid: the side is a whole number from 1 to the sanity bound, decided here once", () => {
+    expect(BRIDGE_LIMITS.maxGridSide).toBe(10_000);
+    expect(BRIDGE_LIMITS.maxGridSide).toBe(MAX_SIDE);
     for (const key of ["cols", "rows"]) {
-      expect(editSchema.safeParse({ op: "setGrid", [key]: 100 }).success).toBe(true);
+      expect(editSchema.safeParse({ op: "setGrid", [key]: 10_000 }).success).toBe(true);
       expect(editSchema.safeParse({ op: "setGrid", [key]: 1 }).success).toBe(true);
-      expect(messageOf({ op: "setGrid", [key]: 101 })).toContain("at most 100");
+      expect(messageOf({ op: "setGrid", [key]: 10_001 })).toContain("at most 10000");
       expect(messageOf({ op: "setGrid", [key]: 0 })).toContain("at least 1");
       expect(editSchema.safeParse({ op: "setGrid", [key]: 1.5 }).success).toBe(false);
       expect(editSchema.safeParse({ op: "setGrid", [key]: "7" }).success).toBe(false);

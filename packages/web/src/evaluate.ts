@@ -1,5 +1,5 @@
 import {
-  createSquareGrid, createHexGrid, evaluateScene, FormulaError, PipelineError,
+  createSquareGrid, createHexGrid, evaluateScene, FormulaError, MAX_SIDE, PipelineError, PRESET_LIMITS,
   type EvaluatedScene, type Grid,
 } from "@gcc/core";
 import { toSceneSpec, toSliderValues, type EditorState } from "./state/editorState";
@@ -9,7 +9,8 @@ export type FrameInput = Pick<EditorState, "gridKind" | "colsText" | "rowsText" 
 
 export const SIZE = 600;
 export const MIN_DIM = 1;
-export const MAX_DIM = 100;
+/** A sanity bound per side (core's `MAX_SIDE`); the real limit is the cell-layer ceiling, see `cellLayerRefusal`. */
+export const MAX_DIM = MAX_SIDE;
 export const MAX_CANVAS_HEIGHT = 4000;
 /** Bounds for a requested picture width (sharp preview). */
 export const MIN_PREVIEW_WIDTH = 200;
@@ -36,7 +37,19 @@ export type FrameResult =
   | { ok: true; frame: Frame }
   | { ok: false; error: string; layerIndex?: number; property?: string; equation?: string; formula?: FormulaDetail };
 
-/** Parses a dimension input. Returns null for empty or non-numeric text, otherwise the value clamped to 1..100. */
+/**
+ * The refusal for a scene whose cells x layers is over the ceiling (`PRESET_LIMITS.cellLayers`), or null when it is
+ * within it. One text for the editor, the agent and the exports, so they never disagree.
+ */
+export function cellLayerRefusal(cols: number, rows: number, layers: number): string | null {
+  const work = cols * rows * layers;
+  const max = PRESET_LIMITS.cellLayers;
+  if (work <= max) return null;
+  const n = (v: number) => v.toLocaleString("en-US");
+  return `Too much work: ${n(cols)} x ${n(rows)} cells x ${n(layers)} ${layers === 1 ? "layer" : "layers"} = ${n(work)} cell-layers; the limit is ${n(max)}. Use a smaller grid or fewer layers.`;
+}
+
+/** Parses a dimension input. Returns null for empty or non-numeric text, otherwise the value clamped to 1..MAX_DIM (a sanity bound; see `cellLayerRefusal` for the real limit). */
 export function parseDim(raw: string): { value: number; clamped: boolean; rounded: boolean } | null {
   if (raw.trim() === "") return null;
   const n = Math.round(Number(raw));
@@ -90,6 +103,8 @@ export function computeFrame(state: FrameInput, targetWidth: number = SIZE, visi
   if (!cols || !rows) {
     return { ok: false, error: `${!cols ? "Columns" : "Rows"} must be a number from ${MIN_DIM} to ${MAX_DIM}` };
   }
+  const tooMuch = cellLayerRefusal(cols.value, rows.value, state.layers.length);
+  if (tooMuch) return { ok: false, error: tooMuch };
   try {
     const grid: Grid =
       state.gridKind === "square"

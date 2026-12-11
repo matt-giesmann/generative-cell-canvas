@@ -112,11 +112,24 @@ describe("parsePreset", () => {
   it("bounds cells x layers", () => {
     const circles = (n: number) => Array.from({ length: n }, () => ({ shape: "circle" }));
     const grid = (cols: number, rows: number) => ({ kind: "square", cols, rows });
-    expect(parsePreset({ ...GOOD(), grid: grid(2000, 1000), layers: circles(1) }).ok).toBe(true);
-    expect(errorsOf({ ...GOOD(), grid: grid(2000, 1000), layers: circles(3) })).toEqual([
-      "layers: Too much work: 2000000 cells x 3 layers; limit is 4000000 cell-layers",
+    expect(PRESET_LIMITS.cellLayers).toBe(1_500_000);
+    // exactly at the ceiling is allowed, one cell over is refused
+    expect(parsePreset({ ...GOOD(), grid: grid(1500, 1000), layers: circles(1) }).ok).toBe(true);
+    expect(parsePreset({ ...GOOD(), grid: grid(750, 1000), layers: circles(2) }).ok).toBe(true);
+    expect(errorsOf({ ...GOOD(), grid: grid(1501, 1000), layers: circles(1) })).toEqual([
+      "layers: Too much work: 1501000 cells x 1 layers; limit is 1500000 cell-layers",
     ]);
-    expect(parsePreset({ ...GOOD(), grid: grid(100, 100), layers: circles(32) }).ok).toBe(true);
+    expect(errorsOf({ ...GOOD(), grid: grid(2000, 1000), layers: circles(3) })).toEqual([
+      "layers: Too much work: 2000000 cells x 3 layers; limit is 1500000 cell-layers",
+    ]);
+    // no 100 x 100 clamp
+    expect(parsePreset({ ...GOOD(), grid: grid(150, 150), layers: circles(32) }).ok).toBe(true);
+  });
+
+  it("bounds each side", () => {
+    const grid = (cols: number, rows: number) => ({ kind: "square", cols, rows });
+    expect(parsePreset({ ...GOOD(), grid: grid(10_000, 1) }).ok).toBe(true);
+    expect(errorsOf({ ...GOOD(), grid: grid(10_001, 1) })).toEqual(["grid.cols: Grid too large: 10001 x 1; each side can be at most 10,000"]);
   });
 
   it("reports a huge non-integer dimension once", () => {

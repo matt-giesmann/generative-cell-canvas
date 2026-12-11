@@ -11,7 +11,7 @@ export const MCP_MAX_WIDTH = 1600;
 export const MCP_MAX_PIXELS = 3_000_000;
 /** The encoded PNG (before base64). */
 export const MCP_MAX_PNG_BYTES = 2_000_000;
-/** Cells x layers for a PNG render. The CLI default is 2,500,000. */
+/** Cells x layers for a PNG render. The CLI default is 1,500,000. */
 export const MCP_MAX_CELL_LAYERS = 250_000;
 /** Cells x layers when the SVG is also requested (SVG needs about 20 times its size in memory). */
 export const MCP_MAX_SVG_CELL_LAYERS = 10_000;

@@ -332,7 +332,7 @@ describe("handleLiveApplyEdits", () => {
     ["an unknown op", { edits: [{ op: "explode" }] }],
     ["an extra field", { edits: [{ op: "setSeed", seed: 1, extra: true }] }],
     ["seed 3000000000", { edits: [{ op: "setSeed", seed: 3000000000 }] }],
-    ["cols 101", { edits: [{ op: "setGrid", cols: 101 }] }],
+    ["cols 10001", { edits: [{ op: "setGrid", cols: 10_001 }] }],
     ["a negative layer", { edits: [{ op: "removeLayer", layer: -1 }] }],
     ["missing edits", {}],
     ["baseRevision -1", { edits, baseRevision: -1 }],
@@ -347,9 +347,9 @@ describe("handleLiveApplyEdits", () => {
 
   it("names the path of the problem in the refusal text", async () => {
     const b = new FakeBridge();
-    const t = text(await handleLiveApplyEdits({ edits: [{ op: "setSeed", seed: 1 }, { op: "setGrid", cols: 101 }] }, { bridge: b }));
+    const t = text(await handleLiveApplyEdits({ edits: [{ op: "setSeed", seed: 1 }, { op: "setGrid", cols: 10_001 }] }, { bridge: b }));
     expect(t).toContain("edits[1].cols");
-    expect(t).toContain("at most 100");
+    expect(t).toContain("at most 10000");
   });
 
   it("when live is switched off, says so and sends nothing", async () => {
@@ -432,7 +432,7 @@ describe("limits tie to the bridge package (drift guards)", () => {
 
   it("the edit batch and grid limits are the ones the schema enforces", () => {
     expect(BRIDGE_LIMITS.maxEditsPerBatch).toBe(100);
-    expect(BRIDGE_LIMITS.maxGridSide).toBe(100);
+    expect(BRIDGE_LIMITS.maxGridSide).toBe(10_000);
     const batch = (n: number) => ({ edits: Array.from({ length: n }, () => ({ op: "setSeed", seed: 1 })) });
     expect(applyEditsParamsSchema.safeParse(batch(BRIDGE_LIMITS.maxEditsPerBatch)).success).toBe(true);
     expect(applyEditsParamsSchema.safeParse(batch(BRIDGE_LIMITS.maxEditsPerBatch + 1)).success).toBe(false);
@@ -442,7 +442,7 @@ describe("limits tie to the bridge package (drift guards)", () => {
 describe("handleLiveApplyEdits: usage in refusals", () => {
   it("includes the usage of the failing op, once per op", async () => {
     const b = new FakeBridge();
-    const t = text(await handleLiveApplyEdits({ edits: [{ op: "setGrid", cols: 101 }, { op: "setGrid", rows: 0 }, { op: "setSeed", seed: 1.5 }] }, { bridge: b }));
+    const t = text(await handleLiveApplyEdits({ edits: [{ op: "setGrid", cols: 10_001 }, { op: "setGrid", rows: 0 }, { op: "setSeed", seed: 1.5 }] }, { bridge: b }));
     expect(t).toContain(describeEditOp("setGrid"));
     expect(t).toContain(describeEditOp("setSeed"));
     expect(t.split(describeEditOp("setGrid")).length).toBe(2);

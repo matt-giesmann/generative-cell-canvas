@@ -210,7 +210,7 @@ describe("export panel: PNG", () => {
     await user.clear(screen.getByLabelText("Rows"));
     openTab("Export");
     await user.click(pngButton());
-    expect((await panel().findByRole("alert")).textContent).toBe("Cannot export: Rows must be a number from 1 to 100");
+    expect((await panel().findByRole("alert")).textContent).toBe("Cannot export: Rows must be a number from 1 to 10000");
     expect(clicks).toEqual([]);
   });
 });

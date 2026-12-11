@@ -15,6 +15,7 @@ describe("core public API", () => {
   it("exports the remaining runtime values", () => {
     expect(typeof core.FUNCTION_ARITY).toBe("object");
     expect(core.MAX_CELLS).toBe(2_000_000);
+    expect(core.MAX_SIDE).toBe(10_000);
     expect(core.MAX_EXPORT_SIDE).toBe(16384);
     expect(core.SVG_MAX_BYTES).toBe(200_000_000);
     expect(typeof core.PipelineError).toBe("function");
@@ -48,6 +49,7 @@ describe("core public API", () => {
       "MAX_EXPORT_AREA",
       "MAX_EXPORT_SIDE",
       "MAX_EXPORT_WIDTH",
+      "MAX_SIDE",
       "MIN_EXPORT_WIDTH",
       "PATH_LIMITS",
       "PRESET_LIMITS",

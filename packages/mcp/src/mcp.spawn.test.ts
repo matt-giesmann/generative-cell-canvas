@@ -174,7 +174,7 @@ describe("tools over stdio", () => {
     const referenceBytes = JSON.stringify(reference).length;
     expect(referenceBytes, `get_edit_reference is ${referenceBytes} bytes`).toBeLessThan(EDIT_REFERENCE_BUDGET_BYTES);
     // A rejected edit still explains itself: the op's usage is in the error.
-    const refused = await running.client.callTool({ name: "live_apply_edits", arguments: { edits: [{ op: "setGrid", cols: 999 }] } });
+    const refused = await running.client.callTool({ name: "live_apply_edits", arguments: { edits: [{ op: "setGrid", cols: BRIDGE_LIMITS.maxGridSide + 1 }] } });
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain(describeEditOp("setGrid"));
     for (const n of [BRIDGE_LIMITS.maxEditsPerBatch, BRIDGE_LIMITS.maxGridSide, PRESET_LIMITS.layers, PRESET_LIMITS.sliders, PRESET_LIMITS.formulaLength]) {

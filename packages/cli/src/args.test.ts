@@ -88,7 +88,7 @@ describe("parseArgv: render", () => {
     expect(usage(["render", "a.json", "-o", "x.png", "--width", "0"])).toBe("--width must be from 1 to 100000 (got 0)");
     expect(usage(["render", "a.json", "-o", "x.png", "--width", "100001"])).toBe("--width must be from 1 to 100000 (got 100001)");
     expect(usage(["render", "a.json", "-o", "x.png", "--seed", "abc"])).toBe("--seed must be a number (got 'abc')");
-    expect(usage(["render", "a.json", "-o", "x.png", "--max-cell-layers", "5000000"])).toBe("--max-cell-layers must be from 1 to 4000000 (got 5000000)");
+    expect(usage(["render", "a.json", "-o", "x.png", "--max-cell-layers", "5000000"])).toBe("--max-cell-layers must be from 1 to 1500000 (got 5000000)");
     expect(usage(["render", "a.json", "-o", "x.png", "--colour", "red"])).toContain("--colour");
     expect(usage(["render", "a.json", "-o"])).toContain("-o");
   });

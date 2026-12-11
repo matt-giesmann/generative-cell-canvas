@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { computeFrame, parseDim, canvasSize, MAX_CANVAS_HEIGHT, MAX_PREVIEW_WIDTH, MIN_PREVIEW_WIDTH, SIZE } from "./evaluate";
+import { PRESET_LIMITS } from "@gcc/core";
 import { initialState, reducer, type EditorState } from "./state/editorState";
 
 const base = (): EditorState => initialState();
@@ -10,15 +11,17 @@ describe("parseDim", () => {
   it("accepts integers in range", () => {
     expect(parseDim("20")).toEqual({ value: 20, clamped: false, rounded: false });
   });
-  it("clamps to 1..100 and reports it", () => {
+  it("clamps to 1..10000 (a sanity bound) and reports it, but not at 100", () => {
     expect(parseDim("0")).toMatchObject({ value: 1, clamped: true });
-    expect(parseDim("5000")).toMatchObject({ value: 100, clamped: true });
+    expect(parseDim("5000")).toMatchObject({ value: 5000, clamped: false });
+    expect(parseDim("10000")).toMatchObject({ value: 10000, clamped: false });
+    expect(parseDim("10001")).toMatchObject({ value: 10000, clamped: true });
   });
   it("rounds fractions and reports it", () => {
     expect(parseDim("20.5")).toMatchObject({ value: 21, rounded: true, clamped: false });
   });
   it("reports only the clamp, not also the rounding, when both apply", () => {
-    expect(parseDim("200.5")).toEqual({ value: 100, clamped: true, rounded: false });
+    expect(parseDim("20000.5")).toEqual({ value: 10000, clamped: true, rounded: false });
     expect(parseDim("0.4")).toEqual({ value: 1, clamped: true, rounded: false });
   });
   it("rejects empty and non-numeric text", () => {
@@ -73,8 +76,8 @@ describe("computeFrame", () => {
     expect(r.ok && r.frame.warnings.join()).toMatch(/canvas height limited to 4000/);
   });
   it("shows a single warning for 200.5 columns", () => {
-    const r = computeFrame({ ...base(), colsText: "200.5" });
-    expect(r.ok && r.frame.warnings).toEqual(["columns limited to 100"]);
+    const r = computeFrame({ ...base(), colsText: "20000.5", rowsText: "1", layers: base().layers.slice(0, 1) });
+    expect(r.ok && r.frame.warnings).toEqual(["columns limited to 10000"]);
   });
   it("evaluates the default scene on a 600x600 canvas without warnings", () => {
     const r = computeFrame(base());
@@ -104,16 +107,16 @@ describe("computeFrame", () => {
     s = reducer(s, { type: "setRows", text: "100" });
     let r = computeFrame(s);
     expect(r.ok && r.frame.warnings.join(";")).toMatch(/canvas height limited to 4000 px; width reduced to 40 px/);
-    r = computeFrame(reducer(base(), { type: "setCols", text: "5000" }));
-    expect(r.ok && r.frame.warnings).toContain("columns limited to 100");
+    r = computeFrame({ ...reducer(base(), { type: "setCols", text: "20000" }), rowsText: "1", layers: base().layers.slice(0, 1) });
+    expect(r.ok && r.frame.warnings).toContain("columns limited to 10000");
     r = computeFrame(reducer(base(), { type: "setRows", text: "20.5" }));
     expect(r.ok && r.frame.warnings).toContain("rows rounded to 21");
   });
 
   it("reports bad columns and rows as errors", () => {
     const r = computeFrame(reducer(base(), { type: "setCols", text: "" }));
-    expect(r).toMatchObject({ ok: false, error: "Columns must be a number from 1 to 100" });
-    expect(computeFrame(reducer(base(), { type: "setRows", text: "x" }))).toMatchObject({ ok: false, error: "Rows must be a number from 1 to 100" });
+    expect(r).toMatchObject({ ok: false, error: "Columns must be a number from 1 to 10000" });
+    expect(computeFrame(reducer(base(), { type: "setRows", text: "x" }))).toMatchObject({ ok: false, error: "Rows must be a number from 1 to 10000" });
   });
 
   it("locates a formula error by layer and property", () => {
@@ -229,5 +232,22 @@ describe("computeFrame: view filter", () => {
     const r = computeFrame(s, 600, [0]);
     expect(r.ok).toBe(false);
     expect(!r.ok && r.layerIndex).toBe(2);
+  });
+});
+
+describe("the cell-layer ceiling", () => {
+  const one = () => ({ ...base(), layers: base().layers.slice(0, 1) });
+  it("draws exactly the ceiling and refuses one column over, with the numbers", () => {
+    expect(PRESET_LIMITS.cellLayers).toBe(1_500_000);
+    expect(computeFrame({ ...one(), colsText: "1500", rowsText: "1000" }).ok).toBe(true);
+    expect(computeFrame({ ...one(), colsText: "1501", rowsText: "1000" })).toEqual({
+      ok: false,
+      error: "Too much work: 1,501 x 1,000 cells x 1 layer = 1,501,000 cell-layers; the limit is 1,500,000. Use a smaller grid or fewer layers.",
+    });
+  });
+  it("accepts 150 x 150 (no 100 clamp) with no clamp warning", () => {
+    const r = computeFrame({ ...one(), colsText: "150", rowsText: "150" });
+    expect(r.ok && r.frame.grid.cols).toBe(150);
+    expect(r.ok && r.frame.warnings).toEqual([]);
   });
 });

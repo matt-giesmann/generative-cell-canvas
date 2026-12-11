@@ -56,10 +56,10 @@ describe("editor limits (defence in depth)", () => {
     expect(reducer(s, { type: "addSlider" })).toBe(s);
   });
 
-  it("loadPreset writes the clamped grid size, so screen, draft and export agree", () => {
-    const wide: Preset = { ...SHIPPED_PRESETS[0], grid: { kind: "square", cols: 300, rows: 150 } };
+  it("loadPreset keeps a grid over 100 x 100 as it is", () => {
+    const wide: Preset = { ...SHIPPED_PRESETS[0], layers: SHIPPED_PRESETS[0].layers.slice(0, 1), grid: { kind: "square", cols: 300, rows: 150 } };
     const s = reducer(start(), { type: "loadPreset", preset: wide });
-    expect([s.colsText, s.rowsText]).toEqual(["100", "100"]);
+    expect([s.colsText, s.rowsText]).toEqual(["300", "150"]);
   });
 });
 
@@ -461,14 +461,11 @@ describe("applyAgentPreset", () => {
     expect(s.agentUndo).toEqual({ before: content(s0), afterRevision: s.revision });
   });
 
-  it("clamps a grid over 100 x 100 like an import and says so", () => {
+  it("takes a grid over 100 x 100 as it is, without a warning", () => {
     const wide: Preset = { ...SHIPPED_PRESETS[0], grid: { kind: "square", cols: 150, rows: 20 } };
     const s = pushPreset(start(), wide);
-    expect(s.colsText).toBe("100");
-    expect(s.agentOutcome).toMatchObject({
-      ok: true,
-      warnings: ["The editor shows grids up to 100 x 100, so the grid is drawn at that size."],
-    });
+    expect(s.colsText).toBe("150");
+    expect(s.agentOutcome).toMatchObject({ ok: true, warnings: [] });
   });
 
   it("with a stale baseRevision changes nothing but the outcome", () => {
@@ -587,7 +584,7 @@ describe("applyAgentEdits", () => {
 
   it("an invalid batch is rejected whole: layers identical by reference, invalid_edit with the index", () => {
     const s0 = withSlider();
-    const s = edit(s0, [seedTo(5), { op: "addLayer" }, { op: "setGrid", cols: 101 }], "r4");
+    const s = edit(s0, [seedTo(5), { op: "addLayer" }, { op: "setGrid", cols: 10001 }], "r4");
     expect(s.layers).toBe(s0.layers);
     expect(s.sliders).toBe(s0.sliders);
     expect(s.seed).toBe(s0.seed);

@@ -108,15 +108,15 @@ describe("import from pasted JSON", () => {
     expect(screen.queryByLabelText("scale value")).toBeNull();
   });
 
-  it("says when a grid is larger than the editor shows", async () => {
+  it("takes a grid over 100 x 100 as it is", async () => {
     const user = setup();
     paste(JSON.stringify({ ...SHIPPED_PRESETS[0], name: "Wide", grid: { kind: "square", cols: 300, rows: 20 } }));
     await user.click(screen.getByRole("button", { name: "Import pasted JSON" }));
-    expect(screen.getByText(/The editor shows grids up to 100 x 100/)).toBeTruthy();
-    expect((screen.getByLabelText("Columns") as HTMLInputElement).value).toBe("100");
+    expect(screen.queryByText(/The editor shows grids up to/)).toBeNull();
+    expect((screen.getByLabelText("Columns") as HTMLInputElement).value).toBe("300");
     await user.click(screen.getByRole("button", { name: "Export JSON" }));
     const parsed = parsePreset(JSON.parse(await readFileText(blobs[0])));
-    expect(parsed.ok && [parsed.preset.grid.cols, parsed.preset.grid.rows]).toEqual([100, 20]);
+    expect(parsed.ok && [parsed.preset.grid.cols, parsed.preset.grid.rows]).toEqual([300, 20]);
   });
 });
 

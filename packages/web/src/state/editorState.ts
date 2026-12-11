@@ -1,6 +1,5 @@
 import { checkEquationName, checkGuideName, DEFAULT_BACKGROUND, guideVariableNames, parseGuidePath, pathToPoints, PipelineError, PRESET_LIMITS, renameVariable, SHIPPED_PRESETS, type Background, type FillRule, type Preset, type SceneSpec } from "@gcc/core";
 import type { Edit } from "@gcc/bridge";
-import { MAX_DIM, MIN_DIM } from "../evaluate";
 import { applyEdits } from "./agentEdits";
 
 export type GridKindChoice = "square" | "hex-flat" | "hex-pointy";
@@ -146,9 +145,8 @@ function polygonFromSpec(p: { name: string; points?: [number, number][]; path?: 
 export function presetToLoad(preset: Preset): PresetLoad {
   return {
     gridKind: preset.grid.kind,
-    // The editor shows at most MAX_DIM, so the text says what is drawn (and what a draft or export will hold).
-    colsText: String(Math.min(MAX_DIM, Math.max(MIN_DIM, preset.grid.cols))),
-    rowsText: String(Math.min(MAX_DIM, Math.max(MIN_DIM, preset.grid.rows))),
+    colsText: String(preset.grid.cols),
+    rowsText: String(preset.grid.rows),
     seed: preset.seed,
     background: { ...preset.background },
     layers: preset.layers.map((l) => ({ shape: l.shape, ...(l.polygon !== undefined ? { polygon: l.polygon } : {}), ...(l.name !== undefined ? { name: l.name } : {}), ...(l.hidden === true ? { hidden: true } : {}), formulas: { ...l.formulas } })),
@@ -257,9 +255,6 @@ function sourceOf(action: Action): ChangeSource {
   }
 }
 
-// A function, not a constant: evaluate.ts and this file import each other, so MAX_DIM may not exist yet when this module is first run.
-const gridClampWarning = () => `The editor shows grids up to ${MAX_DIM} x ${MAX_DIM}, so the grid is drawn at that size.`;
-
 function staleOutcome(state: EditorState, requestId: string, baseRevision: number): EditorState {
   return {
     ...state,
@@ -278,14 +273,13 @@ function reduceOne(state: EditorState, action: Action): EditorState {
     case "applyAgentPreset": {
       if (action.baseRevision !== undefined && action.baseRevision !== state.revision) return staleOutcome(state, action.requestId, action.baseRevision);
       const next = step(state, { type: "loadPreset", preset: action.preset });
-      const clamped = action.preset.grid.cols > MAX_DIM || action.preset.grid.rows > MAX_DIM;
       // Consecutive agent requests with nothing from the user in between keep the first snapshot.
       const before = state.agentUndo?.afterRevision === state.revision ? state.agentUndo.before : pickContent(state);
       return {
         ...next,
         // loadCount is only for loads the USER makes: it remounts the Scene panel and so discards an unapplied JSON draft
         loadCount: state.loadCount,
-        agentOutcome: { requestId: action.requestId, ok: true, applied: 1, warnings: clamped ? [gridClampWarning()] : [] },
+        agentOutcome: { requestId: action.requestId, ok: true, applied: 1, warnings: [] },
         // loadPreset always makes new layers and sliders arrays, so the wrapper bumps the revision by exactly one
         agentUndo: { before, afterRevision: state.revision + 1 },
       };

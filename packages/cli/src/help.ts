@@ -27,7 +27,7 @@ Options:
                       preset's; the file is not changed;
                       write a negative seed as --seed=-5
   --force             overwrite existing output files (the default is to refuse)
-  --max-cell-layers N allow up to N cells x layers (default 2500000, at most 4000000)
+  --max-cell-layers N allow up to N cells x layers (default 1500000, at most 1500000)
   -h, --help          show this help
 
 Large images print a warning on standard error and are still made; images beyond the

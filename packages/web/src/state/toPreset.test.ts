@@ -30,13 +30,13 @@ describe("toPreset", () => {
     expect(r.ok && r.preset.layers[0].formulas.rotation).toBe("pi / 4");
   });
 
-  it("saves the clamped grid size that is shown, and refuses empty or non-numeric size text", () => {
-    const big = reducer(start(), { type: "setCols", text: "500" });
+  it("saves the grid size that is shown, and refuses empty or non-numeric size text", () => {
+    const big = reducer(reducer(start(), { type: "setCols", text: "500" }), { type: "setRows", text: "2" });
     const r = toPreset(big);
-    expect(r.ok && r.preset.grid.cols).toBe(100);
+    expect(r.ok && r.preset.grid.cols).toBe(500);
     expect(toPreset(reducer(start(), { type: "setRows", text: "" }))).toEqual({
       ok: false,
-      errors: ["Rows must be a number from 1 to 100"],
+      errors: ["Rows must be a number from 1 to 10000"],
     });
   });
 

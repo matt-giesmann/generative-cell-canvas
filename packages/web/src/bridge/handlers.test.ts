@@ -274,12 +274,12 @@ describe("set_preset", () => {
     expect(h.state.revision).toBe(1);
   });
 
-  it("clamps an oversize grid and carries the warning", async () => {
+  it("takes a grid over 100 x 100 as it is", async () => {
     const h = harness();
     const preset = { ...plainPreset(0), grid: { kind: "square", cols: 150, rows: 10 } };
     const r = (await h.handler("set_preset", { preset })) as { warnings: string[]; frame: { cols: number } };
-    expect(r.warnings).toEqual([`The editor shows grids up to ${MAX_DIM} x ${MAX_DIM}, so the grid is drawn at that size.`]);
-    expect(r.frame.cols).toBe(100);
+    expect(r.warnings).toEqual([]);
+    expect(r.frame.cols).toBe(150);
   });
 
   it("replies with the error of the pushed scene when its formula does not compile", async () => {

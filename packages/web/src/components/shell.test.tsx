@@ -37,7 +37,7 @@ describe("App shell", () => {
     const ctx = contextOf(canvas());
     const drawsBefore = ctx.fillRect.mock.calls.length;
     await user.clear(screen.getByLabelText("Columns"));
-    expect(screen.getByRole("alert").textContent).toMatch(/Columns must be a number from 1 to 100/);
+    expect(screen.getByRole("alert").textContent).toMatch(/Columns must be a number from 1 to 10000/);
     expect(ctx.fillRect.mock.calls.length).toBe(drawsBefore); // nothing redrawn, previous image stays
     await user.type(screen.getByLabelText("Columns"), "8");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -48,8 +48,9 @@ describe("App shell", () => {
     render(<App />);
     openTab("Setup");
     const cols = screen.getByLabelText("Columns");
-    await user.clear(cols); await user.type(cols, "5000");
-    expect(screen.getByRole("status").textContent).toMatch(/columns limited to 100/);
+    await user.clear(cols); await user.type(cols, "20000");
+    await user.clear(screen.getByLabelText("Rows")); await user.type(screen.getByLabelText("Rows"), "1");
+    expect(screen.getByRole("status").textContent).toMatch(/columns limited to 10000/);
   });
 
   it("changes the seed and redraws", async () => {

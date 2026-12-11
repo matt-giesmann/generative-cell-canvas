@@ -39,8 +39,8 @@ describe("runCanvasJob", () => {
 
   it("carries the warnings of the frame", () => {
     const { make } = factory();
-    const out = runCanvasJob(job(reducer(initialState(), { type: "setCols", text: "500" })), make);
-    expect(out.ok && out.warnings).toContain("columns limited to 100");
+    const out = runCanvasJob(job(reducer(initialState(), { type: "setCols", text: "20000" })), make);
+    expect(out.ok && out.warnings).toContain("columns limited to 10000");
   });
 
   it("reports an error with the same fields as computeFrame, drawing nothing", () => {

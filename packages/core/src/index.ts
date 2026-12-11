@@ -6,6 +6,7 @@ export { createFunctions, FUNCTION_ARITY } from "./formula/functions";
 export type { FormulaFunctions } from "./formula/functions";
 export { createNoise } from "./formula/noise";
 export { createSquareGrid, MAX_CELLS } from "./grid/square";
+export { MAX_SIDE } from "./grid/dims";
 export { createHexGrid } from "./grid/hex";
 export type { HexOrientation } from "./grid/hex";
 export type { Cell, Grid, GridKind } from "./grid/types";

@@ -1,5 +1,6 @@
 import type { Dispatch } from "react";
 import { NumberField } from "./NumberField";
+import { MAX_DIM } from "../evaluate";
 import type { Action, EditorState, GridKindChoice } from "../state/editorState";
 
 const input = "w-full min-w-0 rounded border border-neutral-700 bg-neutral-900 px-2 py-1";
@@ -22,12 +23,12 @@ export function GridPanel({ state, dispatch }: { state: EditorState; dispatch: D
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor="cols">Columns</label>
-        <input id="cols" type="number" min={1} max={100} className={input} value={state.colsText}
+        <input id="cols" type="number" min={1} max={MAX_DIM} className={input} value={state.colsText}
           onChange={(e) => dispatch({ type: "setCols", text: e.target.value })} />
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor="rows">Rows</label>
-        <input id="rows" type="number" min={1} max={100} className={input} value={state.rowsText}
+        <input id="rows" type="number" min={1} max={MAX_DIM} className={input} value={state.rowsText}
           onChange={(e) => dispatch({ type: "setRows", text: e.target.value })} />
       </div>
       <div className="flex flex-col gap-1">

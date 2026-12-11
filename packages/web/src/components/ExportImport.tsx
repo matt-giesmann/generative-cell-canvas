@@ -1,6 +1,5 @@
 import { useState, type Dispatch } from "react";
 import { parsePreset, serializePreset, type Preset } from "@gcc/core";
-import { MAX_DIM } from "../evaluate";
 import { downloadText, readFileText, safeFileName } from "../files";
 import type { Action, EditorState } from "../state/editorState";
 import { toPreset } from "../state/toPreset";
@@ -51,9 +50,6 @@ export function ExportImport({ state, dispatch, name, onImported }: Props) {
     dispatch({ type: "loadPreset", preset });
     onImported(preset);
     const lines = [`Imported "${preset.name ?? source}".`];
-    if (preset.grid.cols > MAX_DIM || preset.grid.rows > MAX_DIM) {
-      lines.push(`The editor shows grids up to ${MAX_DIM} x ${MAX_DIM}, so the grid is drawn at that size.`);
-    }
     say("info", ...lines);
     return true;
   };

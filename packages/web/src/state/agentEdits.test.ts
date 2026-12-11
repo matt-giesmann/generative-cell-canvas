@@ -563,11 +563,11 @@ describe("grid, seed, background", () => {
     expect(r.state).toMatchObject({ gridKind: "hex-pointy", colsText: "7", rowsText: "9" });
     expect(ok(scene(), [{ op: "setGrid", cols: 100 }]).state.colsText).toBe("100");
   });
-  it("setGrid over 100 is refused, not clamped; so is a non-integer and a 0", () => {
-    expect(fails(scene(), [{ op: "setGrid", cols: 101 }])[0].message).toBe("cols must be a whole number from 1 to 100 (the editor draws at most 100 x 100), not 101");
-    expect(fails(scene(), [{ op: "setGrid", rows: 1000 }])[0].message).toContain("rows must be a whole number from 1 to 100");
-    expect(fails(scene(), [{ op: "setGrid", cols: 0 }])[0].message).toContain("cols must be a whole number from 1 to 100");
-    expect(fails(scene(), [{ op: "setGrid", cols: 2.5 }])[0].message).toContain("cols must be a whole number from 1 to 100");
+  it("setGrid over the side bound is refused, not clamped; so is a non-integer and a 0", () => {
+    expect(fails(scene(), [{ op: "setGrid", cols: 10001 }])[0].message).toBe("cols must be a whole number from 1 to 10000, not 10001");
+    expect(fails(scene(), [{ op: "setGrid", rows: 100000 }])[0].message).toContain("rows must be a whole number from 1 to 10000");
+    expect(fails(scene(), [{ op: "setGrid", cols: 0 }])[0].message).toContain("cols must be a whole number from 1 to 10000");
+    expect(fails(scene(), [{ op: "setGrid", cols: 2.5 }])[0].message).toContain("cols must be a whole number from 1 to 10000");
   });
   it("setSeed within the 32-bit range", () => {
     expect(ok(scene(), [{ op: "setSeed", seed: -5 }]).state.seed).toBe(-5);
@@ -754,5 +754,34 @@ describe("path polygons", () => {
   it("a layer can draw a path polygon, and the frame evaluates", () => {
     const r = ok(scene(), [{ op: "addPolygon", name: "Box", path: PATH }, { op: "setShape", layer: 0, shape: "custom", polygon: "Box" }]);
     expect(computeFrame(r.state).ok).toBe(true);
+  });
+});
+
+describe("the cell-layer ceiling", () => {
+  // scene() has 3 layers, so 500 x 1000 x 3 is exactly the ceiling of 1,500,000
+  it("allows exactly the ceiling and refuses one column over, with the numbers and what to reduce", () => {
+    ok(scene(), [{ op: "setGrid", cols: 500, rows: 1000 }]);
+    const errors = fails(scene(), [{ op: "setGrid", cols: 501, rows: 1000 }]);
+    expect(errors).toEqual([
+      { index: 0, message: "Too much work: 501 x 1,000 cells x 3 layers = 1,503,000 cell-layers; the limit is 1,500,000. Use a smaller grid or fewer layers." },
+    ]);
+  });
+
+  it("refuses an addLayer that goes over, and names that operation", () => {
+    const big = ok(scene(), [{ op: "setGrid", cols: 500, rows: 1000 }]);
+    if (!big.ok) return;
+    const errors = fails(big.state, [{ op: "setSeed", seed: 1 }, { op: "addLayer" }]);
+    expect(errors[0].index).toBe(1);
+    expect(errors[0].message).toContain("x 4 layers = 2,000,000 cell-layers");
+  });
+
+  it("judges the finished batch, so a big intermediate state is fine if the end is within the ceiling", () => {
+    // 1000 x 1000 x 3 layers is 3M in the middle; 1000 x 1000 x 1 layer is 1M at the end
+    ok(scene(), [{ op: "setGrid", cols: 1000, rows: 1000 }, { op: "removeLayer", layer: 2 }, { op: "removeLayer", layer: 1 }]);
+  });
+
+  it("is not stopped by a grid over 100 x 100", () => {
+    const r = ok(scene(), [{ op: "setGrid", cols: 150, rows: 150 }]);
+    expect(r.ok && r.state.colsText).toBe("150");
   });
 });

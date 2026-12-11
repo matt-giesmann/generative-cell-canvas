@@ -3,10 +3,11 @@ import { BRIDGE_LIMITS, type Edit } from "@gcc/bridge";
 import { pathToPoints } from "@gcc/core";
 import { validateEquationName, validateGuideName, validatePolygonName, type EditorState, type EquationState, type GuideState, type LayerState, type PolygonState, type SliderState, type StepAction } from "./editorState";
 import { toPreset } from "./toPreset";
+import { cellLayerRefusal, parseDim } from "../evaluate";
 
 /**
  * Applying an agent's batch of edit operations to the editor state (Phase 5c-2). Pure, atomic and stricter
- * than the UI: where the UI clamps or silently ignores (grid over 100, an invalid slider range, a 33rd layer),
+ * than the UI: where the UI clamps or silently ignores (a grid side over 10,000, an invalid slider range, a 33rd layer),
  * the agent is refused with a message, because a silent fix would make what the agent sees disagree with what it
  * asked for. Operations are validated in order against the working state, the first invalid one stops the batch
  * (one error per batch, with its 0-based index), and the result must still pass `toPreset` (core's `parsePreset`),
@@ -53,7 +54,7 @@ function checkedLayerName(name: string): string {
 }
 function checkSide(label: "cols" | "rows", n: number): void {
   const max = BRIDGE_LIMITS.maxGridSide;
-  if (!Number.isInteger(n) || n < 1 || n > max) refuse(`${label} must be a whole number from 1 to ${max} (the editor draws at most ${max} x ${max}), not ${n}`);
+  if (!Number.isInteger(n) || n < 1 || n > max) refuse(`${label} must be a whole number from 1 to ${max}, not ${n}`);
 }
 function findSlider(s: EditorState, name: string): SliderState {
   const found = s.sliders.find((x) => x.name === name);
@@ -378,6 +379,15 @@ export function applyEdits(state: EditorState, edits: readonly Edit[], step: Ste
     if (edits[i].op.endsWith("Equation")) lastEquationOp = i;
     if (edits[i].op.endsWith("Polygon")) lastPolygonOp = i;
     if (edits[i].op.endsWith("Guide")) lastGuideOp = i;
+  }
+  // The ceiling is checked on the finished batch, not per operation, so a batch may pass through a big intermediate
+  // state (raise the grid, then remove layers). The error points at the last operation that could have caused it.
+  const cols = parseDim(working.colsText);
+  const rows = parseDim(working.rowsText);
+  const tooMuch = cols && rows ? cellLayerRefusal(cols.value, rows.value, working.layers.length) : null;
+  if (tooMuch) {
+    const cause = edits.map((e) => e.op).reduce((last, op, i) => (op === "setGrid" || op === "addLayer" ? i : last), edits.length - 1);
+    return { ok: false, errors: [{ index: cause, message: tooMuch }] };
   }
   // The net: whatever the pre-checks missed, the result must be a scene core accepts.
   const preset = toPreset(working);
