@@ -13,8 +13,8 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
 
 ## Small follow-ups (from Phase 5c-2)
 
-- [ ] **MCP tool descriptions are at about 25.6 of 26 KB.** `tools/list` has about 400 bytes of room after the
-  polygon operations: another trim pass (the `live_apply_edits` description is about 6.6 KB) or a decision to raise the
+- [ ] **MCP tool descriptions are at about 25.6 of 26 KB.** `tools/list` has only about 62 bytes of room after the
+  polygon and path operations: another trim pass (the `live_apply_edits` description is about 6.6 KB) or a decision to raise the
   budget is needed before the next operation or tool.
 - [ ] **Formula-error location text.** `live_get_state` / `live_screenshot` still append "(characters a-b)" after an engine
   message that already says "(at char 5)" or "(chars 0-44)". The `live_apply_edits` reply is already deduplicated;
@@ -62,12 +62,22 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   - Drag coalescing in the Log tab: one drag, and a drag followed by an insert within the settle time, each became one
     entry (`points changed (7 -> 8)`), which is the intent; add a unit test that pins a drag's many reducer steps to a
     single Log entry.
+  - (Path mode added; the point-table items above apply to Points mode only.)
   - At a 480 px window the options pane is only about 195 px wide (the preview keeps 280 px), so the point table's y
     column and its remove buttons need a horizontal scroll and the editor shrinks to its 160 px minimum; consider letting
     the preview shrink or stacking the panes below a width.
   - Deleting a used polygon leaves the old picture on the canvas with the error line (the usual frame-error behaviour)
     and recovery means re-adding a polygon with exactly the same name, whose points start as a triangle; consider
     asking before removing a polygon that layers use.
+
+- [ ] **Path shapes follow-ups (Phase C).**
+  - Native curve output in SVG export (today the flattened outline of at most 256 points is written).
+  - Holes and several outlines in one custom shape (a path with more than one sub-path is refused now).
+  - A bezier handle editor for path entries.
+  - A parametric `arc` shape (angle, radii) as a built-in.
+  - Merge the custom-shape picker into the layer Shape dropdown in one step (today the Custom shapes panel is separate
+    and the dropdown only lists its entries under the Custom group).
+  - The Polygon selector in the Custom shapes panel is squeezed at 480 px, like the earlier narrow-pane note above.
 
 ## Ideas (change log)
 

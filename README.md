@@ -1,7 +1,7 @@
 # Generative Cell Canvas
 
 Draw generative art from formulas. A canvas is a grid of cells (square or hexagonal); every cell is drawn with one or
-more layers (a polygon, circle, oval, star, rounded rectangle, ring, or a custom polygon you draw), and every property of a layer (size, rotation, fill and stroke colour, number of
+more layers (a polygon, circle, oval, star, rounded rectangle, ring, or a custom shape you draw or paste as SVG path data), and every property of a layer (size, rotation, fill and stroke colour, number of
 sides, and so on) is a formula that can use the cell's position, a seed, noise, and your own sliders. Change a formula
 and the image redraws. Export as PNG (any size, e.g. 4K) or SVG.
 
@@ -70,7 +70,7 @@ status bar under the picture shows formula errors on every tab.
   (roundrect: corner radius, 0 to 1 of the shorter half-side). The editor shows only the properties of the selected
   shape; a formula for a property the shape does not use is kept, so switching shape back loses nothing (**Show unused
   properties** reveals them). `pnpm gcc list shapes` prints them.
-  A seventh shape, **custom**, draws a polygon you made in the Polygons panel (below): pick `Custom: <name>` in the
+  A seventh shape, **custom**, draws a shape you made in the Custom shapes panel (below): pick `Custom: <name>` in the
   layer's Shape select. It is scaled so its farthest point lies on the circumscribed radius (`size`), turned by
   `rotation`, filled by the polygon's fill rule and stroked like the star (`strokeAlign` offsets the edges with a
   miter, exact on simple outlines; on a concave polygon or with a large offset the stroke can cross itself).
@@ -97,7 +97,7 @@ status bar under the picture shows formula errors on every tab.
   an invalid or duplicate name shows a message and changes nothing. A circular reference is an error on the row and in
   the status bar. Removing an equation that is still used makes its uses report an unknown variable. Equations are
   saved in presets, Export JSON and Scene JSON; loading a preset replaces them.
-- **Polygons**: draw your own shape once and use it in any layer (the panel is after Equations; up to 16 polygons,
+- **Custom shapes** (the panel was called Polygons): draw your own shape once and use it in any layer (the panel is after Equations; up to 16 polygons,
   3 to 256 points each, names up to 40 characters). **Add polygon** makes a triangle; the name field renames it (layers
   that use it follow, one Log entry) and **Remove** deletes it. The point editor is a square from -1 to 1 around the cell
   centre (y points down, as on the canvas): drag a point to move it (the drag keeps working when the pointer leaves
@@ -113,6 +113,17 @@ status bar under the picture shows formula errors on every tab.
   picture reports `Layer 2: unknown polygon 'Name'`: add a polygon with exactly that name again, or pick another
   shape. Polygons are saved in presets, Export JSON, Scene JSON and the CLI/MCP renders; a preset without polygons is
   unchanged.
+  - **Path mode**: each entry has a **Points | Path** switch. In Path mode the shape is SVG path data (the `d`
+    attribute of an SVG path, as copied from an SVG editor): `M L H V C S Q T A Z`, absolute or relative, arcs included.
+    A small preview shows the outline and a bad path shows the error with the character position (the last good
+    path keeps drawing). Only one closed outline is supported (no holes or several sub-paths), at most 4000
+    characters and 512 segments. The path is fitted to the cell (longer side from -1 to 1, aspect kept) and drawn as a
+    flattened outline of at most 256 points, so **SVG export writes that flattened outline**, not native curves.
+    Switching Path to Points keeps the flattened points; switching back restores your path text if the points are
+    untouched, otherwise it writes the points as a line-only path.
+  - **Starter shapes** (menu above the panel): Leaf, Heart, Cross and Drop add ordinary editable path entries (named
+    `Heart`, `Heart 2`, ...).
+  - The layer **Shape** dropdown is grouped Basic (polygon, circle, oval), Shapes (star, roundrect, ring) and Custom.
 
 **Export**
 - **Export image**: PNG at a chosen size (transparent background optional) or SVG (large grids are refused for SVG).
