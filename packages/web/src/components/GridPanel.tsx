@@ -5,7 +5,7 @@ import type { Action, EditorState, GridKindChoice } from "../state/editorState";
 
 const input = "w-full min-w-0 rounded border border-neutral-700 bg-neutral-900 px-2 py-1";
 
-export function GridPanel({ state, dispatch }: { state: EditorState; dispatch: Dispatch<Action> }) {
+export function GridPanel({ state, dispatch, sizeNote }: { state: EditorState; dispatch: Dispatch<Action>; sizeNote?: string | null }) {
   return (
     <section className="grid grid-cols-2 items-end gap-2 text-sm">
       <div className="col-span-2 flex flex-col gap-1">
@@ -38,6 +38,7 @@ export function GridPanel({ state, dispatch }: { state: EditorState; dispatch: D
         onClick={() => dispatch({ type: "setSeed", seed: Math.floor(Math.random() * 1_000_000) })}>
         Random seed
       </button>
+      {sizeNote && <p className="col-span-2 text-amber-300">{sizeNote}</p>}
     </section>
   );
 }

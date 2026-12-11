@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeFrame, parseDim, canvasSize, MAX_CANVAS_HEIGHT, MAX_PREVIEW_WIDTH, MIN_PREVIEW_WIDTH, SIZE } from "./evaluate";
+import { computeFrame, inputSizeWarning, sizeWarning, parseDim, canvasSize, MAX_CANVAS_HEIGHT, MAX_PREVIEW_WIDTH, MIN_PREVIEW_WIDTH, SIZE } from "./evaluate";
 import { PRESET_LIMITS } from "@gcc/core";
 import { initialState, reducer, type EditorState } from "./state/editorState";
 
@@ -249,5 +249,24 @@ describe("the cell-layer ceiling", () => {
     const r = computeFrame({ ...one(), colsText: "150", rowsText: "150" });
     expect(r.ok && r.frame.grid.cols).toBe(150);
     expect(r.ok && r.frame.warnings).toEqual([]);
+  });
+});
+
+describe("sizeWarning", () => {
+  it("is silent at 10,000 cell-layers and warns one over", () => {
+    expect(sizeWarning(100, 100, 1)).toBeNull();
+    expect(sizeWarning(101, 100, 1)).toBe("Large scene: 10,100 cell-layers (101 x 100 cells x 1 layer); drawing may take several seconds.");
+    expect(sizeWarning(50, 50, 4)).toBeNull();
+    expect(sizeWarning(50, 50, 5)).not.toBeNull();
+  });
+  it("gives an estimate from the last measured time per cell-layer", () => {
+    expect(sizeWarning(1000, 1000, 1, 0.005)).toContain("drawing will probably take about 5.0 s.");
+    expect(sizeWarning(1000, 1000, 1, 0.02)).toContain("about 20 s.");
+    expect(sizeWarning(150, 150, 1, 0.001)).toContain("under a second");
+  });
+  it("inputSizeWarning reads the size text and the layer count, and ignores unreadable text", () => {
+    const s = base();
+    expect(inputSizeWarning({ ...s, colsText: "150", rowsText: "150", layers: s.layers.slice(0, 1) })).toContain("22,500 cell-layers");
+    expect(inputSizeWarning({ ...s, colsText: "", rowsText: "150" })).toBeNull();
   });
 });

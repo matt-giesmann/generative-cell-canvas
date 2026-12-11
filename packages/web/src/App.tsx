@@ -13,6 +13,7 @@ import { usePreviewWidth } from "./usePreviewWidth";
 import { OptionsTabs } from "./components/OptionsTabs";
 import { CanvasView } from "./components/CanvasView";
 import { RenderBoundary } from "./components/RenderBoundary";
+import { inputSizeWarning } from "./evaluate";
 import { StatusBar } from "./components/StatusBar";
 import { GridPanel } from "./components/GridPanel";
 import { BackgroundPanel } from "./components/BackgroundPanel";
@@ -77,6 +78,9 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
     if (result.ok) setFrame(result);
   }, [result]);
 
+  // From the committed input plus the last measured picture, so it needs no extra evaluation or re-render.
+  const sizeNote = inputSizeWarning(input, frame?.msPerCellLayer);
+
   const changeLog = useChangeLog(state, result, { settleMs: logSettleMs });
 
   const [tab, setTab] = useState("gen");
@@ -116,7 +120,7 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
         <main ref={paneRef} className="flex flex-col gap-2" aria-busy={pending}>
           <RenderBar preview={preview} onPreviewChange={choosePreview} badge={agentEnabled ? <AgentBadge bridge={bridge} /> : undefined} spotlight={spotlight} />
           <RenderBoundary resetKey={frame}><CanvasView frame={frame} mode={preview} /></RenderBoundary>
-          <StatusBar error={result.ok ? null : result.error} warnings={result.ok ? result.warnings : []} pending={pending} />
+          <StatusBar error={result.ok ? null : result.error} warnings={[...(result.ok ? result.warnings : []), ...(sizeNote ? [sizeNote] : [])]} pending={pending} />
         </main>
       }
       right={
@@ -132,7 +136,7 @@ export function App({ frameDelayMs = 0, store: injected, exportStorage, bridgeSo
                   <>
                     {agentEnabled && <AgentPanel key={`link-${arrived.n}`} bridge={bridge} initialLink={arrived.link} />}
                     <PresetsPanel state={state} dispatch={dispatch} store={store} name={name} onNameChange={setName} startupNotice={draft.notice} autosaveNote={autosaveNote} />
-                    <GridPanel state={state} dispatch={dispatch} />
+                    <GridPanel state={state} dispatch={dispatch} sizeNote={sizeNote} />
                     <BackgroundPanel state={state} dispatch={dispatch} />
                     <ScenePanel key={`scene-${state.loadCount}`} state={state} dispatch={dispatch} />
                   </>

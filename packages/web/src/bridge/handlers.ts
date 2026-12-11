@@ -1,6 +1,6 @@
 import { BRIDGE_LIMITS as L, type ApplyEditsParams, type ApplyEditsResult, type FrameInfo, type Method, type ScreenshotResult, type SetPresetResult, type StateResult } from "@gcc/bridge";
 import { parsePreset } from "@gcc/core";
-import type { FrameInput, FrameResult } from "../evaluate";
+import { sizeWarning, type FrameInput, type FrameResult } from "../evaluate";
 import { ExportError } from "../export/errors";
 import { frameForExport } from "../export/frameForExport";
 import { renderPng } from "../export/png";
@@ -29,7 +29,8 @@ const PAUSED_TEXT = "The user has paused agent control. Ask them to press Resume
 function frameInfo(input: FrameInput, r: FrameResult): FrameInfo {
   if (r.ok) {
     const { grid, warnings } = r.frame;
-    return { ok: true, cols: grid.cols, rows: grid.rows, cellLayers: grid.cols * grid.rows * input.layers.length, warnings: [...warnings] };
+    const slow = sizeWarning(grid.cols, grid.rows, input.layers.length);
+    return { ok: true, cols: grid.cols, rows: grid.rows, cellLayers: grid.cols * grid.rows * input.layers.length, warnings: slow ? [...warnings, slow] : [...warnings] };
   }
   return {
     ok: false,

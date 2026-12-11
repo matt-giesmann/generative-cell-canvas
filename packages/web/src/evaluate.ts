@@ -49,6 +49,29 @@ export function cellLayerRefusal(cols: number, rows: number, layers: number): st
   return `Too much work: ${n(cols)} x ${n(rows)} cells x ${n(layers)} ${layers === 1 ? "layer" : "layers"} = ${n(work)} cell-layers; the limit is ${n(max)}. Use a smaller grid or fewer layers.`;
 }
 
+/** Above this many cell-layers the editor and the agent are told the scene may be slow (from the measurements in the grid limits design doc). */
+export const WARN_CELL_LAYERS = 10_000;
+
+/**
+ * The "this may be slow" warning for a scene of this size, or null at or below `WARN_CELL_LAYERS`. With
+ * `msPerCellLayer` (measured on the last large picture) it gives a time estimate; without, a generic text.
+ */
+export function sizeWarning(cols: number, rows: number, layers: number, msPerCellLayer?: number): string | null {
+  const work = cols * rows * layers;
+  if (work <= WARN_CELL_LAYERS) return null;
+  const head = `Large scene: ${work.toLocaleString("en-US")} cell-layers (${cols.toLocaleString("en-US")} x ${rows.toLocaleString("en-US")} cells x ${layers} ${layers === 1 ? "layer" : "layers"})`;
+  if (msPerCellLayer === undefined || !(msPerCellLayer > 0)) return `${head}; drawing may take several seconds.`;
+  const seconds = (work * msPerCellLayer) / 1000;
+  return `${head}; drawing will probably take ${seconds < 1 ? "under a second" : `about ${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} s`}.`;
+}
+
+/** `sizeWarning` for an editor input (null when the size text is not a number, or the scene is small). */
+export function inputSizeWarning(input: Pick<FrameInput, "colsText" | "rowsText" | "layers">, msPerCellLayer?: number): string | null {
+  const cols = parseDim(input.colsText);
+  const rows = parseDim(input.rowsText);
+  return cols && rows ? sizeWarning(cols.value, rows.value, input.layers.length, msPerCellLayer) : null;
+}
+
 /** Parses a dimension input. Returns null for empty or non-numeric text, otherwise the value clamped to 1..MAX_DIM (a sanity bound; see `cellLayerRefusal` for the real limit). */
 export function parseDim(raw: string): { value: number; clamped: boolean; rounded: boolean } | null {
   if (raw.trim() === "") return null;

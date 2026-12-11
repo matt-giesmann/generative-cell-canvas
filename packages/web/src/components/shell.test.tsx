@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App";
 import { contextOf } from "../test/fakeCanvas";
@@ -51,6 +51,20 @@ describe("App shell", () => {
     await user.clear(cols); await user.type(cols, "20000");
     await user.clear(screen.getByLabelText("Rows")); await user.type(screen.getByLabelText("Rows"), "1");
     expect(screen.getByRole("status").textContent).toMatch(/columns limited to 10000/);
+  });
+
+  it("warns about a large scene next to the grid inputs and in the status bar, and not about a small one", async () => {
+    render(<App />);
+    openTab("Setup");
+    expect(screen.queryByText(/Large scene/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Columns"), { target: { value: "150" } });
+    fireEvent.change(screen.getByLabelText("Rows"), { target: { value: "150" } });
+    const notes = await screen.findAllByText(/Large scene: \d[\d,]* cell-layers/);
+    expect(notes).toHaveLength(2); // the grid panel and the status bar
+    expect(screen.getByRole("status").textContent).toMatch(/Large scene/);
+    fireEvent.change(screen.getByLabelText("Columns"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("Rows"), { target: { value: "10" } });
+    expect(screen.queryByText(/Large scene/)).toBeNull();
   });
 
   it("changes the seed and redraws", async () => {

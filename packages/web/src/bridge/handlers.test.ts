@@ -274,6 +274,15 @@ describe("set_preset", () => {
     expect(h.state.revision).toBe(1);
   });
 
+  it("carries the large-scene warning in the frame of a set_preset reply, and not for a small scene", async () => {
+    const h = harness();
+    const small = (await h.handler("set_preset", { preset: plainPreset(0) })) as { frame: { warnings: string[] } };
+    expect(small.frame.warnings.some((w) => w.startsWith("Large scene"))).toBe(false);
+    const big = { ...plainPreset(0), grid: { kind: "square", cols: 150, rows: 100 }, layers: (plainPreset(0).layers as unknown[]).slice(0, 1) };
+    const r = (await h.handler("set_preset", { preset: big })) as { frame: { warnings: string[] } };
+    expect(r.frame.warnings).toContain("Large scene: 15,000 cell-layers (150 x 100 cells x 1 layer); drawing may take several seconds.");
+  });
+
   it("takes a grid over 100 x 100 as it is", async () => {
     const h = harness();
     const preset = { ...plainPreset(0), grid: { kind: "square", cols: 150, rows: 10 } };

@@ -77,3 +77,18 @@ describe("runCanvasJob", () => {
     expect(!out.ok && out.error).toMatch(/2d/i);
   });
 });
+
+describe("msPerCellLayer", () => {
+  const one = (cols: string, rows: string) => {
+    const s = reducer(reducer(initialState(), { type: "setCols", text: cols }), { type: "setRows", text: rows });
+    return { ...s, layers: s.layers.slice(0, 1) };
+  };
+  it("is measured only above the warning size", () => {
+    const { make } = factory();
+    const small = runCanvasJob(job(one("10", "10")), make);
+    const large = runCanvasJob(job(one("120", "100")), make);
+    expect(small.ok && small.msPerCellLayer).toBeUndefined();
+    expect(large.ok && typeof large.msPerCellLayer).toBe("number");
+    expect(large.ok && (large.msPerCellLayer ?? 0) > 0).toBe(true);
+  });
+});
