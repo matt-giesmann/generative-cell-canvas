@@ -112,3 +112,7 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   across layers like equations (see the equation cache); reuse the path parser and flattener, but guides must allow
   open paths and several sub-paths; first UI is a text box with a preview, later drawing directly on the canvas with
   draggable points; needs an agent op and the MCP tools/list has about 62 bytes of headroom, so trim wording first.
+  Decisions so far: guide coordinates are 0 to 1 across the picture (resolution independent, same as `u` and `v`).
+  Distance is signed for closed paths (negative inside, positive outside) and plain unsigned for open ones; this
+  replaces a separate `_in` variable. The variable help text says "signed for closed paths; use abs(river_d) for an
+  unsigned distance" (the editor help already lists variables with one-line descriptions, add these there).
