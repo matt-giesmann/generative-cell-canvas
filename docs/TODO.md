@@ -55,6 +55,17 @@ follow-ups for finished phases live in `docs/plans/2026-12-02-generative-cell-ca
   not offer a link to a local MCP server. Decide the switch (env var at build time vs a URL/config flag) and make sure
   the bridge client code cannot run when it is off (no connect from a hash link either).
 
+- [ ] **Organise the extras in the Gen config tab.** The tab stacks the layer row and editor, then Sliders, Equations,
+  Polygons and Guides in one long column. Group the extras into sub-tabs inside Gen config (for example Layer, Sliders,
+  Equations, Custom shapes, Guides), reusing the options-tab component. Check: the error pointers that jump to a layer,
+  equation or polygon still land on the right sub-tab, the agent's panel-opening behaviour, and narrow-pane layout.
+- [ ] **A reference dictionary of everything formulas can use.** Something to open and browse or search: every function
+  (noise, `fbm`, `ridged` and the other noise functions, `mix`, `smoothstep`, ...), constant and variable (including the hex
+  ones and the guide variables), with signature, description and an example, plus the user's own sliders, equations and
+  guides. The data already exists (`FUNCTION_DOCS`, `VARIABLE_DOCS`, `CONSTANT_DOCS` in core feed the editor's autocomplete
+  and hover; `pnpm gcc list functions` and the MCP `get_formula_reference` print it), so this is mostly a panel or tab with
+  search, plus click-to-insert into the focused formula. Related: the "reference equations" feature.
+
 ## Shapes
 
 - [ ] **More shape ideas (not built).** heart, leaf/petal, cross/plus, arc/line segment; each needs a registry entry,
